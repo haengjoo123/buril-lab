@@ -182,6 +182,34 @@ describe("stopwatch", () => {
     });
     vi.unstubAllGlobals();
   });
+  it("runs several stopwatches apart, and deletes one with undo", async () => {
+    const { element, getDoc } = await mount(<TimerTool stopwatch />, "stopwatch", {
+      clocks: [],
+    });
+    const stored = () => getDoc().data.clocks as Clock[];
+    // One stopwatch alone cannot be deleted.
+    expect(labelled(element, "Delete Stopwatch")).toBeNull();
+    await act(() => button(element, "Add stopwatch").click());
+    expect(stored().map((c) => c.name)).toEqual(["Stopwatch", "Stopwatch 2"]);
+    expect(names(element)).toEqual(["Stopwatch", "Stopwatch 2"]);
+    const panel = (name: string) =>
+      [...element.querySelectorAll("section")].find(
+        (section) => section.querySelector("h2")?.textContent === name
+      )!;
+    await act(() => button(panel("Stopwatch"), "Start").click());
+    await wait(1000);
+    await act(() => button(panel("Stopwatch 2"), "Start").click());
+    await wait(500);
+    await act(() => button(panel("Stopwatch"), "Pause").click());
+    expect(stored()[0]).toMatchObject({ running: false, elapsed: 1500 });
+    expect(stored()[1]).toMatchObject({ running: true, started: START + 1000 });
+    await act(() => labelled(element, "Delete Stopwatch").click());
+    expect(stored().map((c) => c.name)).toEqual(["Stopwatch 2"]);
+    expect(labelled(element, "Delete Stopwatch 2")).toBeNull();
+    await act(() => button(element, "Undo").click());
+    expect(stored().map((c) => c.name)).toEqual(["Stopwatch", "Stopwatch 2"]);
+    expect(stored()[0].elapsed).toBe(1500);
+  });
   it("shows hundredths from animation frames while running", async () => {
     const { element } = await mount(<TimerTool stopwatch />, "stopwatch", {
       clocks: [],
