@@ -152,6 +152,17 @@ function StopwatchReadout({ clock }: { clock: Clock }) {
     </>
   );
 }
+/** How many stopwatches one workspace keeps side by side. */
+const MAX_STOPWATCHES = 20;
+/** Colors given to added stopwatches in turn, so that each is told apart at a glance. */
+const STOPWATCH_COLORS = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#d97706",
+  "#9333ea",
+  "#0891b2",
+];
 /** Laps drawn as bars; more than this and the bars stop being comparable at a glance. */
 const LAP_BARS = 20;
 function LapTable({ clock }: { clock: Clock }) {
@@ -430,7 +441,12 @@ export default function TimerTool({
     }));
     offerUndo(
       stopwatch
-        ? t("스톱워치를 초기화했습니다.", "Stopwatch reset.")
+        ? clocks.length > 1
+          ? t(
+              `“${clock.name}” 스톱워치를 초기화했습니다.`,
+              `Reset “${clock.name}”.`
+            )
+          : t("스톱워치를 초기화했습니다.", "Stopwatch reset.")
         : over
         ? t(
             `“${clock.name}” 타이머의 종료를 확인했습니다.`,
@@ -444,15 +460,20 @@ export default function TimerTool({
     );
   };
   const remove = (clock: Clock) => {
-    const index = d.clocks.findIndex((row) => row.id === clock.id),
-      notified = deviceEnabled(ctx.repo.owner, clock.id);
-    setDeviceEnabled(ctx.repo.owner, clock.id, false);
+    const index = clocks.findIndex((row) => row.id === clock.id),
+      notified = !stopwatch && deviceEnabled(ctx.repo.owner, clock.id);
+    if (!stopwatch) setDeviceEnabled(ctx.repo.owner, clock.id, false);
     set((old) => ({
       ...old,
-      clocks: old.clocks.filter((row) => row.id !== clock.id),
+      clocks: stored(old).filter((row) => row.id !== clock.id),
     }));
     offerUndo(
-      t(`“${clock.name}” 타이머를 삭제했습니다.`, `Deleted “${clock.name}”.`),
+      stopwatch
+        ? t(
+            `“${clock.name}” 스톱워치를 삭제했습니다.`,
+            `Deleted “${clock.name}”.`
+          )
+        : t(`“${clock.name}” 타이머를 삭제했습니다.`, `Deleted “${clock.name}”.`),
       () => {
         set((old) =>
           old.clocks.some((row) => row.id === clock.id)
@@ -470,6 +491,28 @@ export default function TimerTool({
       }
     );
   };
+  /** Another stopwatch below the others, with the next name and color. */
+  const addStopwatch = () =>
+    set((old) => {
+      const list = stored(old);
+      if (list.length >= MAX_STOPWATCHES) return old;
+      // The next number no other stopwatch is called by.
+      const taken = new Set(list.map((row) => row.name));
+      let number = list.length + 1;
+      while (taken.has(`${t("스톱워치", "Stopwatch")} ${number}`)) number++;
+      return {
+        ...old,
+        clocks: [
+          ...list,
+          {
+            ...initialClock,
+            id: crypto.randomUUID(),
+            name: `${t("스톱워치", "Stopwatch")} ${number}`,
+            color: STOPWATCH_COLORS[list.length % STOPWATCH_COLORS.length],
+          },
+        ],
+      };
+    });
   const add = () => {
     if (!(duration > 0) || !Number.isFinite(duration)) return;
     const id = crypto.randomUUID();
@@ -791,7 +834,7 @@ export default function TimerTool({
                 >
                   {over ? t("종료 확인", "Dismiss") : t("초기화", "Reset")}
                 </button>
-                {!stopwatch && (
+                {(!stopwatch || clocks.length > 1) && (
                   <button
                     className="tool-timer-x-side"
                     aria-label={t(`${c.name} 삭제`, `Delete ${c.name}`)}
@@ -841,6 +884,16 @@ export default function TimerTool({
           </Panel>
         );
       })}
+      {stopwatch && (
+        <button
+          className="tool-timer-x-add"
+          disabled={clocks.length >= MAX_STOPWATCHES}
+          onClick={addStopwatch}
+        >
+          <Plus size={18} aria-hidden="true" />
+          {t("스톱워치 추가", "Add stopwatch")}
+        </button>
+      )}
       <div className="tool-timer-x-undo">{undoBar}</div>
     </div>
   );

@@ -194,11 +194,13 @@ const guides: Partial<Record<ToolId, [string[], string[]]>> = {
       "시작을 누르면 바로 측정합니다. 정지한 뒤 재개하면 이어서 측정합니다.",
       "측정 중에 랩을 누르면 그 구간의 시간과 누적 시간이 기록됩니다. 기록은 복사하거나 CSV로 내보낼 수 있습니다.",
       "초기화하면 시간과 랩 기록이 지워집니다. 바로 나타나는 실행 취소로 되돌릴 수 있습니다.",
+      "스톱워치 추가로 여러 개를 따로 측정할 수 있습니다. 이름과 색상을 바꿔 구분하고, 둘 이상일 때는 삭제할 수 있습니다.",
     ],
     [
       "Press Start to begin timing. After a pause, Resume continues from where it stopped.",
       "While it runs, Lap records the time of that lap and the total. Copy the laps or export them as CSV.",
       "Reset clears the time and the laps. Undo, offered right after, brings them back.",
+      "Add stopwatch times several things separately. Rename or recolor each to tell them apart; with more than one, each can be deleted.",
     ],
   ],
   alarm: [
