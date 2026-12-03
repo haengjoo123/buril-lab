@@ -298,14 +298,14 @@ const KoreanCookies: React.FC = () => (
             <List items={[
                 '로그인 세션 유지를 위한 인증 토큰',
                 '언어, 화면 테마, 온보딩 진행, 안전 안내 확인 상태 등 사용 환경 설정',
-                '게스트 검색 분석 데이터를 직접 삭제할 수 있게 하는 무작위 삭제 토큰(개인정보처리방침 참고)',
+                '게스트 검색 분석에 쓰는 무작위 ID와, 그 데이터를 직접 삭제할 수 있게 하는 무작위 삭제 토큰(개인정보처리방침 참고)',
                 '앱을 빠르게 열고 오프라인에서도 쓸 수 있게 하는 서비스 워커 캐시',
             ]} />
         </Section>
 
         <Section title="3. 외부 리소스">
             <Paragraph>
-                화면 글꼴을 불러오기 위해 Google Fonts와 jsDelivr에 접속합니다. 이 과정에서 해당 제공자에게 IP 주소, 브라우저 정보 등
+                화면 글꼴을 불러오기 위해 jsDelivr에 접속합니다. 이 과정에서 해당 제공자에게 IP 주소, 브라우저 정보 등
                 요청에 필요한 기술 정보가 전달될 수 있습니다.
             </Paragraph>
         </Section>
@@ -335,14 +335,14 @@ const EnglishCookies: React.FC = () => (
             <List items={[
                 'Authentication tokens that keep you signed in',
                 'Preferences such as language, theme, onboarding progress, and safety notice acknowledgement',
-                'A random deletion token that lets you delete guest search analytics yourself (see the Privacy Policy)',
+                'A random ID used for guest search analytics, and a random deletion token that lets you delete that data yourself (see the Privacy Policy)',
                 'Service worker cache that makes the app open quickly and work offline',
             ]} />
         </Section>
 
         <Section title="3. External resources">
             <Paragraph>
-                Fonts are loaded from Google Fonts and jsDelivr. These providers may receive technical request information such as your IP
+                Fonts are loaded from jsDelivr. This provider may receive technical request information such as your IP
                 address and browser details.
             </Paragraph>
         </Section>

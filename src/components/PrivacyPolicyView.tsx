@@ -36,7 +36,7 @@ export const PrivacyPolicyView: React.FC<PrivacyPolicyViewProps> = ({ onBack }) 
                         {isKorean ? '개인정보처리방침' : 'Privacy Policy'}
                     </h1>
                     <p className="text-sm text-slate-400">
-                        {isKorean ? '최종 수정일: 2026년 11월 27일' : 'Last updated: November 27, 2026'}
+                        {isKorean ? '최종 수정일: 2026년 11월 29일' : 'Last updated: November 29, 2026'}
                     </p>
                 </div>
 
@@ -221,7 +221,17 @@ const KoreanPolicy: React.FC = () => (
             </ul>
         </Section>
 
-        <Section title="8. 계정과 데이터 삭제 방법" id="delete-account">
+        <Section title="8. 쿠키 및 자동 수집 장치">
+            <ul className="list-disc pl-5 text-slate-400 space-y-2 text-[15px]">
+                <li>BurilLab은 쿠키를 설정하지 않으며, 광고·리타기팅·사이트 간 추적을 위한 쿠키, 광고 SDK, 외부 분석 도구를 사용하지 않습니다.</li>
+                <li>로그인 세션, 언어·테마 등 사용 환경 설정, 게스트 검색 분석용 무작위 ID와 삭제 토큰, 오프라인 사용을 위한 캐시는 이 기기의 브라우저·앱 저장소(localStorage, sessionStorage, 캐시)에 보관합니다. 자세한 항목은{' '}
+                    <a href="/cookies" className="text-blue-400 hover:text-blue-300 hover:underline">쿠키 및 저장소 안내</a>에서 확인할 수 있습니다.</li>
+                <li>거부 방법: 브라우저 설정의 사이트 데이터 삭제 메뉴(앱은 앱 데이터 삭제 또는 재설치)로 저장된 정보를 지울 수 있습니다. 지우면 로그아웃되고 설정이 초기화되며, 저장소를 차단하면 로그인 등 일부 기능을 사용할 수 없습니다.</li>
+                <li>추적·광고 목적의 쿠키나 도구를 도입하게 되면 사용 전에 이 방침을 갱신하고 선택할 수 있는 동의 절차를 마련합니다.</li>
+            </ul>
+        </Section>
+
+        <Section title="9. 계정과 데이터 삭제 방법" id="delete-account">
             <p className="text-slate-400 text-[15px] leading-relaxed">
                 사용자는 언제든지 앱 안에서 직접 계정 삭제를 요청할 수 있습니다.
             </p>
@@ -240,7 +250,7 @@ const KoreanPolicy: React.FC = () => (
             </p>
         </Section>
 
-        <Section title="9. 사용자 권리와 문의">
+        <Section title="10. 사용자 권리와 문의">
             <p className="text-slate-400 text-[15px] leading-relaxed">
                 개인정보 열람, 정정, 삭제, 처리 중지를 요청하려면 아래 연락처로 문의해 주세요.
             </p>
@@ -355,7 +365,17 @@ const EnglishPolicy: React.FC = () => (
             </ul>
         </Section>
 
-        <Section title="8. How to Delete Your Account and Data" id="delete-account-en">
+        <Section title="8. Cookies and Automatic Collection">
+            <ul className="list-disc pl-5 text-slate-400 space-y-2 text-[15px]">
+                <li>BurilLab does not set cookies and does not use cookies, advertising SDKs, or third-party analytics tools for advertising, retargeting, or cross-site tracking.</li>
+                <li>The sign-in session, preferences such as language and theme, the random ID and deletion token for guest search analytics, and the cache for offline use are kept in this device’s browser or app storage (localStorage, sessionStorage, and cache). See{' '}
+                    <a href="/cookies" className="text-blue-400 hover:text-blue-300 hover:underline">Cookies &amp; Storage</a> for details.</li>
+                <li>How to refuse: clear the stored data from your browser’s site data settings (in the app, clear the app data or reinstall). Clearing it signs you out and resets your preferences, and blocking storage stops sign-in and some other features from working.</li>
+                <li>If tracking or advertising cookies or tools are ever introduced, this policy will be updated and an opt-in choice provided before they are used.</li>
+            </ul>
+        </Section>
+
+        <Section title="9. How to Delete Your Account and Data" id="delete-account-en">
             <p className="text-slate-400 text-[15px] leading-relaxed">
                 You can request account deletion directly in the app at any time.
             </p>
@@ -374,7 +394,7 @@ const EnglishPolicy: React.FC = () => (
             </p>
         </Section>
 
-        <Section title="9. Your Rights and Contact">
+        <Section title="10. Your Rights and Contact">
             <p className="text-slate-400 text-[15px] leading-relaxed">
                 To request access, correction, deletion, or restriction of your personal information, contact us below.
             </p>

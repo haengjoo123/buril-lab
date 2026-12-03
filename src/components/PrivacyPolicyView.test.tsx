@@ -28,7 +28,7 @@ describe('PrivacyPolicyView app usage disclosure', () => {
   it('discloses server-stored onboarding, safety, and purchase intent records in Korean', () => {
     const html = renderToStaticMarkup(<PrivacyPolicyView onBack={vi.fn()} />)
 
-    expect(html).toContain('최종 수정일: 2026년 11월 27일')
+    expect(html).toContain('최종 수정일: 2026년 11월 29일')
     expect(html).not.toContain('로컬 저장 정보')
     expect(html).toContain('온보딩 진행 기록')
     expect(html).toContain('검색어 원문은 저장하지 않음')
@@ -40,7 +40,7 @@ describe('PrivacyPolicyView app usage disclosure', () => {
     expect(html).toContain('5. 앱 이용 기록')
     expect(html).toContain('연구실을 나가도 기록의 연구실 연결은 그대로 남습니다')
     expect(html).toContain('이전 버전의 앱은 온보딩 검색 단계의 검색어 원문도 함께 저장했습니다')
-    expect(sectionTitles(html)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(sectionTitles(html)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   })
 
   it('discloses feedback context and lab management records in Korean', () => {
@@ -97,11 +97,32 @@ describe('PrivacyPolicyView app usage disclosure', () => {
     expect(english).toContain('purchase intent, and agent mode usage records have no separate automatic deletion period')
   })
 
+  it('discloses automatic collection devices, how to refuse them, and links the storage notice', () => {
+    const korean = renderToStaticMarkup(<PrivacyPolicyView onBack={vi.fn()} />)
+
+    expect(korean).toContain('8. 쿠키 및 자동 수집 장치')
+    expect(korean).toContain('BurilLab은 쿠키를 설정하지 않으며')
+    expect(korean).toContain('게스트 검색 분석용 무작위 ID와 삭제 토큰')
+    expect(korean).toContain('거부 방법:')
+    expect(korean).toContain('href="/cookies"')
+    expect(korean).toContain('9. 계정과 데이터 삭제 방법')
+
+    i18nState.language = 'en'
+    const english = renderToStaticMarkup(<PrivacyPolicyView onBack={vi.fn()} />)
+
+    expect(english).toContain('8. Cookies and Automatic Collection')
+    expect(english).toContain('BurilLab does not set cookies')
+    expect(english).toContain('the random ID and deletion token for guest search analytics')
+    expect(english).toContain('How to refuse:')
+    expect(english).toContain('href="/cookies"')
+    expect(english).toContain('9. How to Delete Your Account and Data')
+  })
+
   it('keeps the English policy in step with the Korean one', () => {
     i18nState.language = 'en'
     const html = renderToStaticMarkup(<PrivacyPolicyView onBack={vi.fn()} />)
 
-    expect(html).toContain('Last updated: November 27, 2026')
+    expect(html).toContain('Last updated: November 29, 2026')
     expect(html).not.toContain('stored locally')
     expect(html).toContain('Onboarding progress records')
     expect(html).toContain('the search text itself is not stored')
@@ -113,6 +134,6 @@ describe('PrivacyPolicyView app usage disclosure', () => {
     expect(html).toContain('5. App Usage Records')
     expect(html).toContain('the lab link stays on these records even after you leave the lab')
     expect(html).toContain('Earlier versions of the app also stored the raw text of the onboarding search')
-    expect(sectionTitles(html)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(sectionTitles(html)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   })
 })
