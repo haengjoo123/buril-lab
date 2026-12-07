@@ -24,6 +24,7 @@ import { onRequestPost as analyzeInventoryImport } from './functions/api/ai/inve
 import { createAgentModeHandler } from './functions/api/agent/mode'
 import { createAgentQueryHandler } from './functions/api/agent/query'
 import { pdfJsAssets } from './scripts/vite-pdfjs-assets'
+import { lazyLocales } from './scripts/vite-lazy-locales'
 
 const disabledAutomaticClientEnvPrefix = 'BURIL_AUTO_ENV_DISABLED_'
 
@@ -695,6 +696,7 @@ export default defineConfig(({ mode }) => {
   plugins: [
     localAdminApiPlugin(env),
     pdfJsAssets(),
+    lazyLocales(),
     react(),
     tailwindcss(),
     VitePWA({

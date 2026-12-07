@@ -8,7 +8,7 @@ import { AdaptiveViewportProvider } from './components/AdaptiveViewportProvider'
 import { NativeLaunchSplash } from './components/NativeLaunchSplash.tsx'
 const ReloadPrompt = lazy(() => import('./components/ReloadPrompt'))
 
-import './locales/i18n'; // i18n 초기화
+import { i18nReady } from './locales/i18n'; // i18n 초기화
 
 const isNativeApp = Capacitor.isNativePlatform()
 const shouldEnablePwaPrompt = import.meta.env.PROD && !isNativeApp
@@ -46,18 +46,23 @@ function cleanupNativeServiceWorker() {
 
 cleanupNativeServiceWorker()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <AdaptiveViewportProvider>
-    <BrowserRouter>
-      <App />
-      {shouldShowLaunchSplash ? <NativeLaunchSplash /> : null}
-    </BrowserRouter>
-    </AdaptiveViewportProvider>
-    {shouldEnablePwaPrompt ? (
-      <Suspense fallback={null}>
-        <ReloadPrompt />
-      </Suspense>
-    ) : null}
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root')!)
+
+// The active language is a separate chunk. Rendering before it arrives would show raw keys.
+void i18nReady.then(() => {
+  root.render(
+    <StrictMode>
+      <AdaptiveViewportProvider>
+      <BrowserRouter>
+        <App />
+        {shouldShowLaunchSplash ? <NativeLaunchSplash /> : null}
+      </BrowserRouter>
+      </AdaptiveViewportProvider>
+      {shouldEnablePwaPrompt ? (
+        <Suspense fallback={null}>
+          <ReloadPrompt />
+        </Suspense>
+      ) : null}
+    </StrictMode>,
+  )
+})
