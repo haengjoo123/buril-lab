@@ -1,5 +1,6 @@
 import { resolveRuntimeConfig, type RuntimeConfigEnv } from '../_runtimeConfig'
 import { runAfterResponse } from '../_shared/background'
+import { mapWithConcurrency } from '../_shared/concurrency'
 import { fetchKoshaXml, isKoshaTimeout } from '../_shared/koshaUpstream'
 
 interface Env extends RuntimeConfigEnv {
@@ -72,26 +73,6 @@ async function fetchSection(env: Env, chemId: string, sectionNumber: number): Pr
   }
 
   return lastResponse || { sectionNumber, status: 503, body: '' }
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  limit: number,
-  mapper: (value: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(values.length)
-  let nextIndex = 0
-
-  async function worker() {
-    while (nextIndex < values.length) {
-      const index = nextIndex
-      nextIndex += 1
-      results[index] = await mapper(values[index])
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(limit, values.length) }, worker))
-  return results
 }
 
 /**

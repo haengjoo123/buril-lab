@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { postJson } from './internalApi';
+import { getSessionUserId } from './sessionUser';
 
 export interface SearchHistoryEntry {
     id: string;
@@ -10,13 +11,13 @@ export interface SearchHistoryEntry {
 
 export const searchHistoryService = {
     async getRecentSearches(limit: number = 5): Promise<string[]> {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return [];
+        const userId = await getSessionUserId();
+        if (!userId) return [];
 
         const { data, error } = await supabase
             .from('user_search_history')
             .select('query')
-            .eq('user_id', user.id)
+            .eq('user_id', userId)
             .order('searched_at', { ascending: false })
             .limit(limit * 2); // Fetch more in case of duplicates
 
@@ -40,14 +41,14 @@ export const searchHistoryService = {
         const normalized = query.trim();
         if (!normalized) return;
 
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
+        const userId = await getSessionUserId();
+        if (!userId) return;
 
         // Use RPC or simply insert. We'll rely on fetching order (time) to resolve sorting.
         const { error } = await supabase
             .from('user_search_history')
             .insert({
-                user_id: user.id,
+                user_id: userId,
                 query: normalized,
             });
 
@@ -57,13 +58,13 @@ export const searchHistoryService = {
     },
 
     async removeSearch(query: string) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
+        const userId = await getSessionUserId();
+        if (!userId) return;
 
         const { error } = await supabase
             .from('user_search_history')
             .delete()
-            .eq('user_id', user.id)
+            .eq('user_id', userId)
             .eq('query', query);
 
         if (error) {
@@ -77,13 +78,13 @@ export const searchHistoryService = {
     },
 
     async clearHistory() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
+        const userId = await getSessionUserId();
+        if (!userId) return;
 
         const { error } = await supabase
             .from('user_search_history')
             .delete()
-            .eq('user_id', user.id);
+            .eq('user_id', userId);
 
         if (error) {
             console.error('Error clearing search history:', error);

@@ -1,7 +1,6 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Menu, Settings, ShoppingBag } from 'lucide-react';
 import logo from '../assets/burillab_app_icon.png';
-import { SettingsModal } from './SettingsModal';
 import { useTranslation } from 'react-i18next';
 import { LabContextSwitcher } from './LabContextSwitcher';
 import { DesktopSideNav } from './DesktopSideNav';
@@ -9,6 +8,10 @@ import { MobileSideNav } from './MobileSideNav';
 import { AdaptiveContentContext, useAdaptiveLayout } from '../hooks/useAdaptiveLayout';
 import { intersectRegion, navigationMode, resolvePaneGeometry } from '../utils/adaptiveLayout';
 import type { AppTab } from '../hooks/useAppUiState';
+import { lazyNamed, preloadWhenIdle } from '../utils/lazyNamed';
+
+const loadSettingsModal = () => import('./SettingsModal');
+const SettingsModal = lazyNamed(loadSettingsModal, 'SettingsModal');
 
 interface MainLayoutProps {
     children: React.ReactNode;
@@ -51,6 +54,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const closeMenu = useCallback(() => setIsMenuOpen(false), []);
+    // Settings opens from a tap; fetch it while idle so the tap does not wait on the network.
+    useEffect(() => preloadWhenIdle([loadSettingsModal]), []);
     const hasCartItems = cartCount > 0;
     const cartBadgeText = cartCount > 99 ? '99+' : String(cartCount);
     const menuLabel = isAdmin && adminAttentionCount > 0
@@ -154,13 +159,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             </div>
             {isMenuOpen && mode === 'bottom' && onTabClick && <MobileSideNav activeTab={activeTab} isAdmin={isAdmin} adminAttentionCount={adminAttentionCount} userEmail={userEmail} recentSearches={recentSearches} onTabClick={onTabClick} onRecentSearchClick={onRecentSearchClick} onRemoveRecentSearch={onRemoveRecentSearch} onSettingsClick={() => setIsSettingsOpen(true)} onClose={closeMenu} triggerRef={menuButtonRef} />}
             {isSettingsOpen && (
-                <SettingsModal
-                    isAuthenticated={Boolean(userEmail)}
-                    userEmail={userEmail}
-                    onSignOut={onSignOut}
-                    onClose={() => setIsSettingsOpen(false)}
-                    feedbackSourceScreen={onTabClick ? activeTab : undefined}
-                />
+                <Suspense fallback={null}>
+                    <SettingsModal
+                        isAuthenticated={Boolean(userEmail)}
+                        userEmail={userEmail}
+                        onSignOut={onSignOut}
+                        onClose={() => setIsSettingsOpen(false)}
+                        feedbackSourceScreen={onTabClick ? activeTab : undefined}
+                    />
+                </Suspense>
             )}
         </div>
     );

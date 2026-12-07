@@ -23,24 +23,22 @@ const IDLE_DOT_TRAIL = createIdleDotTrail()
 
 export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetProps) {
   const { t } = useTranslation()
-  const {
-    isOpen,
-    status,
-    recordingLevels,
-    transcriptText,
-    resolvedText,
-    answerText,
-    error,
-    clarification,
-    isRecordingSupported,
-    closeSheet,
-    setContext,
-    startRecording,
-    stopRecordingAndSubmit,
-    stopSpeaking,
-    submitCorrection,
-    cancelCurrentTurn,
-  } = useVoiceAgentStore()
+  const isOpen = useVoiceAgentStore((state) => state.isOpen)
+  const status = useVoiceAgentStore((state) => state.status)
+  const recordingLevels = useVoiceAgentStore((state) => state.recordingLevels)
+  const transcriptText = useVoiceAgentStore((state) => state.transcriptText)
+  const resolvedText = useVoiceAgentStore((state) => state.resolvedText)
+  const answerText = useVoiceAgentStore((state) => state.answerText)
+  const error = useVoiceAgentStore((state) => state.error)
+  const clarification = useVoiceAgentStore((state) => state.clarification)
+  const isRecordingSupported = useVoiceAgentStore((state) => state.isRecordingSupported)
+  const closeSheet = useVoiceAgentStore((state) => state.closeSheet)
+  const setContext = useVoiceAgentStore((state) => state.setContext)
+  const startRecording = useVoiceAgentStore((state) => state.startRecording)
+  const stopRecordingAndSubmit = useVoiceAgentStore((state) => state.stopRecordingAndSubmit)
+  const stopSpeaking = useVoiceAgentStore((state) => state.stopSpeaking)
+  const submitCorrection = useVoiceAgentStore((state) => state.submitCorrection)
+  const cancelCurrentTurn = useVoiceAgentStore((state) => state.cancelCurrentTurn)
   const [dotTrail, setDotTrail] = useState<number[]>(() => createIdleDotTrail())
   const latestLevelRef = useRef(0)
 

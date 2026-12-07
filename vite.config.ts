@@ -641,6 +641,18 @@ export default defineConfig(({ mode }) => {
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // React and the bundler's own runtime helpers must have their own chunk.
+          // Left unassigned, Rollup hoists them into three-vendor (which also
+          // uses them), and then every first visit downloads the whole 3D
+          // engine before the app can start.
+          if (
+            id.includes('vite/preload-helper') ||
+            id.includes('commonjsHelpers') ||
+            /node_modules\/(?:react|react-dom|scheduler|zustand|use-sync-external-store)\//.test(id)
+          ) {
+            return 'react-vendor'
+          }
+
           if (id.includes('node_modules/xlsx')) {
             return 'xlsx-vendor'
           }

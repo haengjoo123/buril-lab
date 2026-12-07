@@ -223,49 +223,47 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     /** 시약 정보 입력 모달: 이름 입력란 — 모달 열릴 때 자동 포커스해 ghost click 흡수 */
     const placementNameInputRef = React.useRef<HTMLInputElement>(null);
 
-    const {
-        mode,
-        setMode,
-        addShelf,
-        removeShelf,
-        addVerticalPanel,
-        removeVerticalPanel,
-        shelves,
-        setDraggedTemplate,
-        draggedTemplate,
-        cabinetWidth,
-        cabinetHeight,
-        cabinetDepth,
-        cabinetAspectRatio,
-        setCabinetDimensions,
-        setCabinetDepth,
-        setCabinetAspectRatio,
-        setFocusedShelfId,
-        loadCabinet,
-        saveCabinet,
-        cabinetName,
-        isLoadingCabinet,
-        cabinetSaveError,
-        clearCabinet,
-        pendingPlacement,
-        setPendingPlacement,
-        placeReagent,
-        autoPlaceReagent,
-        autoPlaceResult,
-        clearAutoPlaceResult,
-        compatibilityPlanPreview,
-        isBuildingCompatibilityPlan,
-        isApplyingCompatibilityPlan,
-        buildCompatibilityPlan,
-        applyCompatibilityPlan,
-        clearCompatibilityPlan,
-        selectedReagentId,
-        setSelectedReagentId,
-        layoutUndoStack,
-        layoutRedoStack,
-        undoCabinetLayout,
-        redoCabinetLayout,
-    } = useFridgeStore();
+    const mode = useFridgeStore((state) => state.mode);
+    const setMode = useFridgeStore((state) => state.setMode);
+    const addShelf = useFridgeStore((state) => state.addShelf);
+    const removeShelf = useFridgeStore((state) => state.removeShelf);
+    const addVerticalPanel = useFridgeStore((state) => state.addVerticalPanel);
+    const removeVerticalPanel = useFridgeStore((state) => state.removeVerticalPanel);
+    const shelves = useFridgeStore((state) => state.shelves);
+    const setDraggedTemplate = useFridgeStore((state) => state.setDraggedTemplate);
+    const draggedTemplate = useFridgeStore((state) => state.draggedTemplate);
+    const cabinetWidth = useFridgeStore((state) => state.cabinetWidth);
+    const cabinetHeight = useFridgeStore((state) => state.cabinetHeight);
+    const cabinetDepth = useFridgeStore((state) => state.cabinetDepth);
+    const cabinetAspectRatio = useFridgeStore((state) => state.cabinetAspectRatio);
+    const setCabinetDimensions = useFridgeStore((state) => state.setCabinetDimensions);
+    const setCabinetDepth = useFridgeStore((state) => state.setCabinetDepth);
+    const setCabinetAspectRatio = useFridgeStore((state) => state.setCabinetAspectRatio);
+    const setFocusedShelfId = useFridgeStore((state) => state.setFocusedShelfId);
+    const loadCabinet = useFridgeStore((state) => state.loadCabinet);
+    const saveCabinet = useFridgeStore((state) => state.saveCabinet);
+    const cabinetName = useFridgeStore((state) => state.cabinetName);
+    const isLoadingCabinet = useFridgeStore((state) => state.isLoadingCabinet);
+    const cabinetSaveError = useFridgeStore((state) => state.cabinetSaveError);
+    const clearCabinet = useFridgeStore((state) => state.clearCabinet);
+    const pendingPlacement = useFridgeStore((state) => state.pendingPlacement);
+    const setPendingPlacement = useFridgeStore((state) => state.setPendingPlacement);
+    const placeReagent = useFridgeStore((state) => state.placeReagent);
+    const autoPlaceReagent = useFridgeStore((state) => state.autoPlaceReagent);
+    const autoPlaceResult = useFridgeStore((state) => state.autoPlaceResult);
+    const clearAutoPlaceResult = useFridgeStore((state) => state.clearAutoPlaceResult);
+    const compatibilityPlanPreview = useFridgeStore((state) => state.compatibilityPlanPreview);
+    const isBuildingCompatibilityPlan = useFridgeStore((state) => state.isBuildingCompatibilityPlan);
+    const isApplyingCompatibilityPlan = useFridgeStore((state) => state.isApplyingCompatibilityPlan);
+    const buildCompatibilityPlan = useFridgeStore((state) => state.buildCompatibilityPlan);
+    const applyCompatibilityPlan = useFridgeStore((state) => state.applyCompatibilityPlan);
+    const clearCompatibilityPlan = useFridgeStore((state) => state.clearCompatibilityPlan);
+    const selectedReagentId = useFridgeStore((state) => state.selectedReagentId);
+    const setSelectedReagentId = useFridgeStore((state) => state.setSelectedReagentId);
+    const layoutUndoStack = useFridgeStore((state) => state.layoutUndoStack);
+    const layoutRedoStack = useFridgeStore((state) => state.layoutRedoStack);
+    const undoCabinetLayout = useFridgeStore((state) => state.undoCabinetLayout);
+    const redoCabinetLayout = useFridgeStore((state) => state.redoCabinetLayout);
 
     // Entering place mode always brings up the reagent tray.
     if (mode !== lastSeenMode) {

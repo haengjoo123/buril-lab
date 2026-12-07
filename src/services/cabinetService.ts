@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { supabase } from './supabaseClient';
+import { getSessionUserId } from './sessionUser';
 import type { ShelfData, ReagentPlacement } from '../types/fridge';
 import { normalizeTemplateFromDb } from '../utils/normalizeTemplateFromDb';
 import { v4 as uuidv4 } from 'uuid';
@@ -376,17 +377,17 @@ export const cabinetService = {
         if (!query.trim()) return [];
 
         const { currentLabId } = useLabStore.getState();
-        const { data: userData } = await supabase.auth.getUser();
 
-        // 1. Fetch accessible cabinets
+        // 1. Fetch accessible cabinets. This runs on every search, so the user
+        // id is only looked up for the personal space, and from the local session.
         const cabinetsQuery = supabase.from('cabinets').select('id, name');
         if (currentLabId) {
             cabinetsQuery.eq('lab_id', currentLabId);
-        } else if (userData.user?.id) {
-            cabinetsQuery.eq('user_id', userData.user.id);
-            cabinetsQuery.is('lab_id', null);
         } else {
-            return []; // No access
+            const userId = await getSessionUserId();
+            if (!userId) return []; // No access
+            cabinetsQuery.eq('user_id', userId);
+            cabinetsQuery.is('lab_id', null);
         }
 
         const { data: cabinets, error: cabinetsError } = await cabinetsQuery;

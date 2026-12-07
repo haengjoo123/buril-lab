@@ -1,12 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useLabStore } from '../store/useLabStore';
 import { LAB_MEMBERSHIP_LIMIT, labService } from '../services/labService';
 import { Check, ChevronDown, Plus, Users, User, X } from 'lucide-react';
-import { LabManagementModal, type EnteredLab, type LabEnteredKind } from './LabManagementModal';
+import type { EnteredLab, LabEnteredKind } from './LabManagementModal';
 import { LabInviteButton } from './LabInviteButton';
 import { useTranslation } from 'react-i18next';
 import { resolveLabSegmentAction } from './labContextSegment';
 import { readLabJoinTarget, withoutLabJoinParams, type LabJoinTarget } from './labInvite';
+import { lazyNamed, preloadWhenIdle } from '../utils/lazyNamed';
+
+const loadLabManagementModal = () => import('./LabManagementModal');
+const LabManagementModal = lazyNamed(loadLabManagementModal, 'LabManagementModal');
 
 // Same shape as SegmentedControl: a 44px hit area with the visible pill inset by 4px,
 // so the switcher matches the 44px header buttons instead of growing to 50px on touch.
@@ -26,10 +30,19 @@ type ManageRequest = { initialView: 'menu' | 'create'; joinTarget?: LabJoinTarge
 
 export const LabContextSwitcher: React.FC = () => {
     const { t } = useTranslation();
-    const { currentLabId, lastLabId, setCurrentLabId, myLabs, setMyLabs, labsLoaded, markLabsLoaded } = useLabStore();
+    const currentLabId = useLabStore((state) => state.currentLabId);
+    const lastLabId = useLabStore((state) => state.lastLabId);
+    const setCurrentLabId = useLabStore((state) => state.setCurrentLabId);
+    const myLabs = useLabStore((state) => state.myLabs);
+    const setMyLabs = useLabStore((state) => state.setMyLabs);
+    const labsLoaded = useLabStore((state) => state.labsLoaded);
+    const markLabsLoaded = useLabStore((state) => state.markLabsLoaded);
     const [isOpen, setIsOpen] = useState(false);
     const [manage, setManage] = useState<ManageRequest | null>(null);
     const [entered, setEntered] = useState<{ lab: EnteredLab; kind: LabEnteredKind; at: number } | null>(null);
+
+    // The lab dialog opens from a tap; fetch it while idle so the tap does not wait on the network.
+    useEffect(() => preloadWhenIdle([loadLabManagementModal]), []);
 
     useEffect(() => {
         // Invite link (?joinLab=…&lab=…): consume it once, then join or switch after labs load.
@@ -228,12 +241,14 @@ export const LabContextSwitcher: React.FC = () => {
             )}
 
             {manage && (
-                <LabManagementModal
-                    initialView={manage.initialView}
-                    joinTarget={manage.joinTarget}
-                    onClose={() => setManage(null)}
-                    onLabEntered={(lab, kind) => setEntered({ lab, kind, at: Date.now() })}
-                />
+                <Suspense fallback={null}>
+                    <LabManagementModal
+                        initialView={manage.initialView}
+                        joinTarget={manage.joinTarget}
+                        onClose={() => setManage(null)}
+                        onLabEntered={(lab, kind) => setEntered({ lab, kind, at: Date.now() })}
+                    />
+                </Suspense>
             )}
         </div>
     );

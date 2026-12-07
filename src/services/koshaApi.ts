@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { XMLParser } from 'fast-xml-parser'
+import type { XMLParser } from 'fast-xml-parser'
 import type { MsdsSection } from '../types'
 import { getJson } from './internalApi'
 import i18n from '../locales/i18n';
@@ -29,7 +29,20 @@ export interface KoshaMsdsResult {
 }
 
 const msdsPendingRequests = new Map<number, Promise<KoshaMsdsResult>>()
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' })
+
+// The XML parser is only needed once an MSDS document is opened, so it stays
+// out of the entry bundle and is fetched alongside the first MSDS request.
+let parserPromise: Promise<XMLParser> | null = null
+function loadParser(): Promise<XMLParser> {
+  parserPromise ??= import('fast-xml-parser')
+    .then((module) => new module.XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' }))
+    .catch((error) => {
+      // Let the next MSDS request retry instead of caching a failed chunk load.
+      parserPromise = null
+      throw error
+    })
+  return parserPromise
+}
 
 const msdsSectionNames = () => Array.from({ length: 16 }, (_, i) => i18n.t(`msc_kosha_section_${i + 1}`))
 
@@ -49,6 +62,9 @@ export async function fetchKoshaMsds(chemId: number): Promise<KoshaMsdsResult> {
 
 async function fetchKoshaMsdsDocument(chemId: number): Promise<KoshaMsdsResult> {
   const paddedId = String(chemId).padStart(6, '0')
+  const parserRequest = loadParser()
+  // Awaited only on the path that parses; a link-only answer must not fail on it.
+  parserRequest.catch(() => {})
   const response = await getJson<KoshaMsdsApiResponse>(
     `/api/kosha/msds?chemId=${encodeURIComponent(paddedId)}&policy=20260824.2`,
     { cache: 'no-store' },
@@ -61,6 +77,7 @@ async function fetchKoshaMsdsDocument(chemId: number): Promise<KoshaMsdsResult> 
       missingSections: Array.from({ length: KOSHA_MSDS_SECTION_COUNT }, (_, index) => index + 1),
     }
   }
+  const parser = await parserRequest
   const responseSections = response.sections || []
   const missingSections = new Set(response.missingSections || [])
   const sections: MsdsSection[] = []

@@ -59,7 +59,10 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
     const { t, i18n } = useTranslation();
     const entryView: ModalView = joinTarget ? 'search' : initialView;
     const [view, setView] = useState<ModalView>(entryView);
-    const { myLabs, setMyLabs, currentLabId, setCurrentLabId } = useLabStore();
+    const myLabs = useLabStore((state) => state.myLabs);
+    const setMyLabs = useLabStore((state) => state.setMyLabs);
+    const currentLabId = useLabStore((state) => state.currentLabId);
+    const setCurrentLabId = useLabStore((state) => state.setCurrentLabId);
     const formDefaults = useMemo(() => resolveLabFormDefaults(myLabs), [myLabs]);
 
     const [query, setQuery] = useState(joinTarget?.labName ?? '');

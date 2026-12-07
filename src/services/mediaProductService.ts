@@ -43,19 +43,16 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
     const searchTerm = query.trim();
 
     try {
-        // If exact product number search
-        if (exactProductNumber || /^[A-Za-z0-9-]+$/.test(searchTerm)) {
-            const { data: numberResults, error: numberError } = await supabase
+        // A term that could be a product number is looked up as one. Most such
+        // terms are ordinary names or CAS numbers that match no product number,
+        // so this runs alongside the name search below instead of ahead of it.
+        const numberQuery = exactProductNumber || /^[A-Za-z0-9-]+$/.test(searchTerm)
+            ? supabase
                 .from('products')
                 .select('*')
                 .contains('product_numbers', [searchTerm.toUpperCase()])
-                .limit(limit);
-
-            if (!numberError && numberResults && numberResults.length > 0) {
-                const brands = [...new Set(numberResults.map(p => p.brand).filter(Boolean) as string[])];
-                return { products: numberResults, brands, totalCount: numberResults.length };
-            }
-        }
+                .limit(limit)
+            : null;
 
         // Build product query
         let queryBuilder = supabase.from('products').select('*', { count: 'exact' });
@@ -100,11 +97,19 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
         brandQuery = brandQuery.not('brand', 'is', null);
         // We do NOT apply the brandFilter or limit to this query
 
-        // Execute both queries in parallel
-        const [productResponse, brandResponse] = await Promise.all([
+        // Execute all queries in parallel
+        const [numberResponse, productResponse, brandResponse] = await Promise.all([
+            numberQuery,
             queryBuilder,
             brandQuery
         ]);
+
+        // An exact product number match wins over the name search.
+        if (numberResponse && !numberResponse.error && numberResponse.data && numberResponse.data.length > 0) {
+            const numberResults = numberResponse.data;
+            const brands = [...new Set(numberResults.map(p => p.brand).filter(Boolean) as string[])];
+            return { products: numberResults, brands, totalCount: numberResults.length };
+        }
 
         const { data, error, count } = productResponse;
 

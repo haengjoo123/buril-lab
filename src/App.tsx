@@ -1,4 +1,4 @@
-import { useEffect, useCallback, lazy, Suspense, useRef, useState } from 'react';
+import { useEffect, useCallback, lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -7,21 +7,22 @@ import { MainLayout } from './components/MainLayout';
 import { SearchTabView } from './components/SearchTabView';
 import { VoiceAgentSheet } from './components/VoiceAgentSheet';
 import { openVoiceAgentSheet } from './components/openVoiceAgentSheet';
-import { GatewayLanding } from './components/GatewayLanding';
 
 const Scanner = lazy(() => import('./components/Scanner'));
 import type { ScannerSelectionMeta } from './components/Scanner';
 
-import { CartView } from './components/CartView';
 import { WasteV2DisabledCartView } from './components/WasteV2DisabledCartView';
-import { isAgentModeEnabled, isWasteV2Enabled, isLabToolsEnabled } from './config/featureFlags';
+import {
+  isAgentModeEnabled,
+  isDailyInspectionEnabled,
+  isDeviceRemindersEnabled,
+  isLabToolsEnabled,
+  isQrLabelsEnabled,
+  isWasteV2Enabled,
+} from './config/featureFlags';
 import { useAgentMode } from './features/agent/useAgentMode';
 import { useWasteChemicalEnrichment } from './hooks/useWasteChemicalEnrichment';
-import { AuthView } from './components/AuthView';
-import { ResetPasswordView } from './components/ResetPasswordView';
 import { SafetyDisclaimer, hasCurrentSafetyAcknowledgement } from './components/SafetyDisclaimer';
-import { PrivacyPolicyView } from './components/PrivacyPolicyView';
-import { LegalDocumentView } from './components/LegalDocumentView';
 import { applyDocumentMeta, getDocumentMeta, getLegalDocumentKind } from './utils/seo';
 import type { CabinetSearchResult } from './services/cabinetService';
 import type { InventoryItem } from './services/inventoryService';
@@ -35,16 +36,15 @@ import { useAppUiState, type AppTab } from './hooks/useAppUiState';
 import { useSearchFlow } from './hooks/useSearchFlow';
 import { useLabAdminAttentionCount } from './hooks/useLabAdminAttentionCount';
 import { useLabStore } from './store/useLabStore';
-import { isDailyInspectionEnabled, isDeviceRemindersEnabled, isQrLabelsEnabled } from './config/featureFlags';
 import { useReminderSync } from './features/reminders/useReminderSync';
 import { qrTargetRoute, type QrTarget } from './features/qrLabels/qrPayload';
 import { useQrSpaceSwitch } from './features/qrLabels/useQrSpaceSwitch';
 import { useOnboardingStore, type OnboardingMissionKey } from './store/useOnboardingStore';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
-import { OnboardingMissionPanel } from './components/onboarding/OnboardingMissionPanel';
 import { SafetyCenterShell } from './features/safety-center/SafetyCenterShell';
 import { isAuthRequiredPath, sanitizeReturnTo } from './utils/authRoutes';
+import { lazyNamed, preloadWhenIdle } from './utils/lazyNamed';
 import {
   getLegacyLabAppRedirect,
   isOpsPath,
@@ -56,37 +56,67 @@ import { focusCabinetItem } from './services/cabinetFocusService';
 import { useActionToast } from './components/admin/ActionToast';
 import { analyticsService } from './services/analyticsService';
 import { recordSearchAction } from './services/searchAnalyticsService';
-import type { VoiceQueryResponse, VoiceUiAction } from './utils/voiceAgent';
+import type { VoiceQueryContext, VoiceQueryResponse, VoiceUiAction } from './utils/voiceAgent';
 import {
   requiresSolidSlurryWasteBatch,
   type WasteBatchDisposalReason,
 } from './features/fridge/reagentDisposalFlow';
 
-const WasteLogView = lazy(() =>
-  import('./components/WasteLogView').then((module) => ({ default: module.WasteLogView }))
-);
-const FridgeView = lazy(() =>
-  import('./features/fridge/FridgeView').then((module) => ({ default: module.FridgeView }))
-);
-const CabinetListView = lazy(() =>
-  import('./features/fridge/CabinetListView').then((module) => ({ default: module.CabinetListView }))
-);
-const InventoryListView = lazy(() =>
-  import('./features/inventory/InventoryListView').then((module) => ({ default: module.InventoryListView }))
-);
-const LabAdminView = lazy(() =>
-  import('./features/admin/LabAdminView').then((module) => ({ default: module.LabAdminView }))
-);
-const SafetyCenterWorkspace = lazy(() =>
-  import('./features/safety-center/SafetyCenterWorkspace').then((module) => ({ default: module.SafetyCenterWorkspace }))
-);
-const OpsConsoleView = lazy(() =>
-  import('./features/ops/OpsConsoleView').then((module) => ({ default: module.OpsConsoleView }))
-);
+// Screens that are not part of the first paint of the lab app load on demand,
+// so the entry bundle stays small. Loaders are kept as functions so a chunk can
+// also be requested ahead of the render that needs it.
+const loadGatewayLanding = () => import('./components/GatewayLanding');
+const loadAuthView = () => import('./components/AuthView');
+const loadResetPasswordView = () => import('./components/ResetPasswordView');
+const loadPrivacyPolicyView = () => import('./components/PrivacyPolicyView');
+const loadLegalDocumentView = () => import('./components/LegalDocumentView');
+const loadCartView = () => import('./components/CartView');
 
-const isNativeApp = Capacitor.isNativePlatform();
+const GatewayLanding = lazyNamed(loadGatewayLanding, 'GatewayLanding');
+const AuthView = lazyNamed(loadAuthView, 'AuthView');
+const ResetPasswordView = lazyNamed(loadResetPasswordView, 'ResetPasswordView');
+const PrivacyPolicyView = lazyNamed(loadPrivacyPolicyView, 'PrivacyPolicyView');
+const LegalDocumentView = lazyNamed(loadLegalDocumentView, 'LegalDocumentView');
+const CartView = lazyNamed(loadCartView, 'CartView');
+const OnboardingMissionPanel = lazyNamed(
+  () => import('./components/onboarding/OnboardingMissionPanel'),
+  'OnboardingMissionPanel',
+);
+const WasteLogView = lazyNamed(() => import('./components/WasteLogView'), 'WasteLogView');
+const FridgeView = lazyNamed(() => import('./features/fridge/FridgeView'), 'FridgeView');
+const CabinetListView = lazyNamed(() => import('./features/fridge/CabinetListView'), 'CabinetListView');
+const InventoryListView = lazyNamed(() => import('./features/inventory/InventoryListView'), 'InventoryListView');
+const LabAdminView = lazyNamed(() => import('./features/admin/LabAdminView'), 'LabAdminView');
+const SafetyCenterWorkspace = lazyNamed(
+  () => import('./features/safety-center/SafetyCenterWorkspace'),
+  'SafetyCenterWorkspace',
+);
+const OpsConsoleView = lazyNamed(() => import('./features/ops/OpsConsoleView'), 'OpsConsoleView');
 const ToolsWorkspace = lazy(() => import('./features/tools/ToolsWorkspace'));
 const ToolsRuntime = lazy(() => import('./features/tools/ToolsRuntime'));
+
+const isNativeApp = Capacitor.isNativePlatform();
+
+/**
+ * Start fetching the screen for the address the app opened on while the
+ * session is still being restored, instead of after it.
+ */
+function preloadEntryRoute(pathname: string) {
+  const load =
+    pathname === '/' ? (isNativeApp ? null : loadGatewayLanding)
+    : pathname === '/login' ? loadAuthView
+    : pathname === '/reset-password' ? loadResetPasswordView
+    : pathname === '/privacy' ? loadPrivacyPolicyView
+    : getLegalDocumentKind(pathname) ? loadLegalDocumentView
+    : null;
+  // A failed warm-up is not an error: the render that needs the screen imports it again.
+  void load?.().catch(() => {});
+}
+
+if (typeof window !== 'undefined') {
+  preloadEntryRoute(window.location.pathname);
+}
+
 const onboardingPlatform = isNativeApp ? 'native' : 'web';
 
 function TabContentFallback() {
@@ -105,7 +135,7 @@ function FullScreenLoader() {
   );
 }
 
-function App() {
+function AppContent() {
   const { t, i18n } = useTranslation();
   const { session, user, isLoading: isAuthLoading, signIn, signUp, requestPasswordReset, signOut } = useAuth();
   const navigate = useNavigate();
@@ -119,7 +149,11 @@ function App() {
   const parkedBatchCount = useWasteStore((state) => state.parkedBatches.length);
   const wasteDraftCount = parkedBatchCount + (cart.length > 0 ? 1 : 0);
   const setWasteScope = useWasteStore((state) => state.setScope);
-  const { recentSearches, addSearchHistory, removeSearchHistory, clearSearchHistory, loadSearchHistory } = useWasteStore();
+  const recentSearches = useWasteStore((state) => state.recentSearches);
+  const addSearchHistory = useWasteStore((state) => state.addSearchHistory);
+  const removeSearchHistory = useWasteStore((state) => state.removeSearchHistory);
+  const clearSearchHistory = useWasteStore((state) => state.clearSearchHistory);
+  const loadSearchHistory = useWasteStore((state) => state.loadSearchHistory);
   const [isSafetyAcknowledged, setIsSafetyAcknowledged] = useState(() => {
     try {
       return hasCurrentSafetyAcknowledgement(window.localStorage);
@@ -258,6 +292,16 @@ function App() {
       setIsCartOpen(true);
     },
   });
+  // The sheet copies this into its store whenever it changes, so it must only
+  // change when one of its values does, not on every render of the app.
+  const voiceLanguage = i18n.language.startsWith('ko') ? 'ko' : 'en';
+  const voiceScreen = activeTab === 'cabinet' ? 'cabinet' : 'search';
+  const voiceContext = useMemo<VoiceQueryContext>(() => ({
+    screen: voiceScreen,
+    cabinetId: activeCabinetId || undefined,
+    labId: currentLabId || undefined,
+    language: voiceLanguage,
+  }), [voiceScreen, activeCabinetId, currentLabId, voiceLanguage]);
   // Red "확인할 일" count on the admin tab: cached per lab, never reloaded on a mere tab switch,
   // and only loaded inside the lab app (not on the gateway, legal or center pages).
   const adminAttentionCount = useLabAdminAttentionCount({
@@ -386,6 +430,13 @@ function App() {
   const isLabRoute = isLabAppPath(location.pathname);
   const isCenterRoute = isSafetyCenterPath(location.pathname);
   const isOpsRoute = isOpsPath(location.pathname);
+
+  // Warm the screen the next tap most likely opens, so it appears without a network wait.
+  useEffect(() => {
+    if (isAuthLoading || !isLabRoute) return undefined;
+    const loaders = !isAuthenticated ? [loadAuthView] : isWasteV2Enabled ? [loadCartView] : [];
+    return preloadWhenIdle(loaders);
+  }, [isAuthLoading, isAuthenticated, isLabRoute]);
   const legacyLabAppRedirect = getLegacyLabAppRedirect(location.pathname);
   const legacyOpsRedirect = isFeedbackAdminRoute ? '/ops/feedback' : null;
   const nativeGatewayRedirect = isNativeApp && isGatewayRoute ? labAppRoute() : null;
@@ -434,11 +485,14 @@ function App() {
     };
   }, [isCartOpen, isScanning, navigate, setIsCartOpen, setIsScanning, t]);
 
+  // Keyed on the user, not the session object: a token refresh replaces the
+  // session but leaves the search history unchanged.
+  const sessionUserId = session?.user?.id ?? null;
   useEffect(() => {
-    if (session) {
+    if (sessionUserId) {
       loadSearchHistory();
     }
-  }, [session, loadSearchHistory]);
+  }, [sessionUserId, loadSearchHistory]);
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -908,18 +962,20 @@ function App() {
       {user?.id && (isLabToolsEnabled) && <Suspense fallback={null}><ToolsRuntime ownerId={user.id}/></Suspense>}
 
       {isWelcomeOpen && isOnboardingRemoteChecked && !isScanning && (
-        <OnboardingMissionPanel
-          activeTab={activeTab}
-          cartCount={cart.length}
-          hasSearchResult={Boolean(result)}
-          isNativeApp={isNativeApp}
-          onRunSampleSearch={() => {
-            setScanSelection(null);
-            navigateWithFreshFilters('Acetone');
-          }}
-          onOpenScanner={() => setIsScanning(true)}
-          onNavigateTab={handleOnboardingNavigateTab}
-        />
+        <Suspense fallback={null}>
+          <OnboardingMissionPanel
+            activeTab={activeTab}
+            cartCount={cart.length}
+            hasSearchResult={Boolean(result)}
+            isNativeApp={isNativeApp}
+            onRunSampleSearch={() => {
+              setScanSelection(null);
+              navigateWithFreshFilters('Acetone');
+            }}
+            onOpenScanner={() => setIsScanning(true)}
+            onNavigateTab={handleOnboardingNavigateTab}
+          />
+        </Suspense>
       )}
 
       {isScanning && (
@@ -942,26 +998,28 @@ function App() {
 
       {isCartOpen && isAuthenticated && (
         isWasteV2Enabled ? (
-          <CartView
-            onClose={() => setIsCartOpen(false)}
-            onDisposed={incrementLogRefreshKey}
-            onOpenLogs={(wasteLogId, openCorrection = false) => navigate(wasteLogId
-              ? `${labAppRoute('/logs')}?record=${encodeURIComponent(wasteLogId)}${openCorrection ? '&correct=1' : ''}`
-              : labAppRoute('/logs'))}
-            onAddComponent={() => {
-              setIsAddingWasteComponent(true);
-              setWasteComponentSearchRequestKey((requestKey) => requestKey + 1);
-              setIsCartOpen(false);
-              handleTabClick('search');
-            }}
-            onContinueSearch={() => {
-              // The recorded batch is already cleared: plain search, input focused.
-              setIsAddingWasteComponent(false);
-              setWasteComponentSearchRequestKey((requestKey) => requestKey + 1);
-              setIsCartOpen(false);
-              handleTabClick('search');
-            }}
-          />
+          <Suspense fallback={null}>
+            <CartView
+              onClose={() => setIsCartOpen(false)}
+              onDisposed={incrementLogRefreshKey}
+              onOpenLogs={(wasteLogId, openCorrection = false) => navigate(wasteLogId
+                ? `${labAppRoute('/logs')}?record=${encodeURIComponent(wasteLogId)}${openCorrection ? '&correct=1' : ''}`
+                : labAppRoute('/logs'))}
+              onAddComponent={() => {
+                setIsAddingWasteComponent(true);
+                setWasteComponentSearchRequestKey((requestKey) => requestKey + 1);
+                setIsCartOpen(false);
+                handleTabClick('search');
+              }}
+              onContinueSearch={() => {
+                // The recorded batch is already cleared: plain search, input focused.
+                setIsAddingWasteComponent(false);
+                setWasteComponentSearchRequestKey((requestKey) => requestKey + 1);
+                setIsCartOpen(false);
+                handleTabClick('search');
+              }}
+            />
+          </Suspense>
         ) : (
           <WasteV2DisabledCartView
             onClose={() => setIsCartOpen(false)}
@@ -1182,15 +1240,23 @@ function App() {
       </MainLayout>
 
       <VoiceAgentSheet
-        currentContext={{
-          screen: activeTab === 'cabinet' ? 'cabinet' : 'search',
-          cabinetId: activeCabinetId || undefined,
-          labId: currentLabId || undefined,
-          language: i18n.language.startsWith('ko') ? 'ko' : 'en',
-        }}
+        currentContext={voiceContext}
         onUiAction={handleVoiceUiAction}
       />
     </>
+  );
+}
+
+/**
+ * Route screens load on demand. One boundary above the whole app means a
+ * navigation keeps the current screen until the next one is ready, and the
+ * first load shows the same full-screen loader as session restore does.
+ */
+function App() {
+  return (
+    <Suspense fallback={<FullScreenLoader />}>
+      <AppContent />
+    </Suspense>
   );
 }
 

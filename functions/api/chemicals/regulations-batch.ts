@@ -73,9 +73,15 @@ export const onRequestPost = async (context: FunctionContext): Promise<Response>
   const cache = (caches as CacheStorage & { default: Cache }).default
   const backfill: Array<readonly [string, StoredRegulationLookup]> = []
   const misses: string[] = []
-  for (const cas of casNumbers.filter((value) => !stored.has(value))) {
+  // The edge lookups do not depend on each other, so they run together. Their
+  // answers are still applied in request order, which decides who goes upstream.
+  const unstored = casNumbers.filter((value) => !stored.has(value))
+  const edgeLookups = await Promise.all(unstored.map(async (cas) => {
     const cached = await cache.match(regulationEdgeCacheKey(origin, cas))
-    const lookup = cached ? asStoredRegulationLookup(await cached.json().catch(() => null)) : null
+    return cached ? asStoredRegulationLookup(await cached.json().catch(() => null)) : null
+  }))
+  for (const [index, cas] of unstored.entries()) {
+    const lookup = edgeLookups[index]
     if (lookup) {
       results[cas] = lookup
       backfill.push([cas, lookup])
