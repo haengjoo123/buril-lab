@@ -527,9 +527,11 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                 {children}
             </div>
 
-            {/* Camera actions share a bottom dock, separate from the mode switcher above. */}
+            {/* Camera actions share a bottom dock, separate from the mode switcher above.
+                On wide screens the edit panel or reagent tray hugs the bottom, so the dock
+                stacks above it (FridgeView publishes --cabinet-bottom-overlay). */}
             {isCameraOffFit && (
-                <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-end">
+                <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-end wide:bottom-[calc(var(--cabinet-bottom-overlay,-0.5rem)+1.25rem)]">
                   <div role="group" aria-label={t('cabinet_camera_controls')}
                     className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
                     <button

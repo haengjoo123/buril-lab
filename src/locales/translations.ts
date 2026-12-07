@@ -4480,7 +4480,7 @@ export const translations = {
         cabinet_remove_shelf: "Remove Shelf",
         cabinet_add_vertical_panel: "Add Vertical Panel",
         cabinet_remove_vertical_panel: "Remove Vertical Panel",
-        cabinet_vertical_panel: "Vertical Divider Position",
+        cabinet_vertical_panel: "Divider Position",
         cabinet_vertical_panel_hint: "Vertical dividers apply to all shelves.",
         cabinet_mode_view: "View",
         cabinet_mode_edit: "Edit",
