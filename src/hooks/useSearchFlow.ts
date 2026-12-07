@@ -336,8 +336,9 @@ export function useSearchFlow({
 
     // Don't search if query is too short, or if it matches the last executed search (meaning the user already searched it)
     if (trimmedQuery.length < 2 || (isLastSearch && !isNotFoundQuery)) {
-      setSuggestions([]);
-      setFormChoices([]);
+      // Keep the same empty list: a new one would re-render the app on every keystroke.
+      setSuggestions((current) => (current.length > 0 ? [] : current));
+      setFormChoices((current) => (current.length > 0 ? [] : current));
       setIsSuggestionsLoading(false);
       return;
     }

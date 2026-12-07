@@ -39,7 +39,13 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
     compatMarks,
 }) => {
     const { t } = useTranslation();
-    const { draggedTemplate, draggedItem, shelves, moveReagent, setDraggedTemplate, setDraggedItem, setPendingPlacement } = useFridgeStore();
+    const draggedTemplate = useFridgeStore((state) => state.draggedTemplate);
+    const draggedItem = useFridgeStore((state) => state.draggedItem);
+    const shelves = useFridgeStore((state) => state.shelves);
+    const moveReagent = useFridgeStore((state) => state.moveReagent);
+    const setDraggedTemplate = useFridgeStore((state) => state.setDraggedTemplate);
+    const setDraggedItem = useFridgeStore((state) => state.setDraggedItem);
+    const setPendingPlacement = useFridgeStore((state) => state.setPendingPlacement);
     const [ghostPos, setGhostPos] = useState<number | null>(null);
     const [ghostDepthPos, setGhostDepthPos] = useState<number>(50);
     const [isValid, setIsValid] = useState(true);

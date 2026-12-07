@@ -64,7 +64,8 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     const layout = useAdaptiveLayout();
     const [activePane, setActivePane] = useState<'primary' | 'detail'>('primary');
 
-    const { currentLabId, myLabs } = useLabStore();
+    const currentLabId = useLabStore((state) => state.currentLabId);
+    const myLabs = useLabStore((state) => state.myLabs);
     const currentRole = myLabs.find(m => m.lab_id === currentLabId)?.role;
     const canCreateCabinet = !error && (!currentLabId || currentRole === 'admin');
 
@@ -289,41 +290,48 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
             return acc;
         }, {});
 
-        try {
-            const { data, error } = await supabase
-                .from('cabinet_items')
-                .select('cabinet_id')
-                .in('cabinet_id', cabinetIds);
+        // The two counts are independent: load them together, each with its own failure handling.
+        const loadInventoryCounts = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('cabinet_items')
+                    .select('cabinet_id')
+                    .in('cabinet_id', cabinetIds);
 
-            if (error) throw error;
+                if (error) throw error;
 
-            (data || []).forEach((row) => {
-                const cabinetId = row.cabinet_id;
-                if (cabinetId && nextStats[cabinetId]) {
-                    nextStats[cabinetId].inventoryCount += 1;
-                }
-            });
-        } catch (err) {
-            console.error('Failed to load cabinet inventory counts:', err);
-        }
+                (data || []).forEach((row) => {
+                    const cabinetId = row.cabinet_id;
+                    if (cabinetId && nextStats[cabinetId]) {
+                        nextStats[cabinetId].inventoryCount += 1;
+                    }
+                });
+            } catch (err) {
+                console.error('Failed to load cabinet inventory counts:', err);
+            }
+        };
 
-        try {
-            const { data, error } = await supabase
-                .from('cabinet_activity_logs')
-                .select('cabinet_id')
-                .in('cabinet_id', cabinetIds);
+        const loadHistoryCounts = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('cabinet_activity_logs')
+                    .select('cabinet_id')
+                    .in('cabinet_id', cabinetIds);
 
-            if (error) throw error;
+                if (error) throw error;
 
-            (data || []).forEach((row) => {
-                const cabinetId = row.cabinet_id;
-                if (cabinetId && nextStats[cabinetId]) {
-                    nextStats[cabinetId].historyCount += 1;
-                }
-            });
-        } catch (err) {
-            console.error('Failed to load cabinet history counts:', err);
-        }
+                (data || []).forEach((row) => {
+                    const cabinetId = row.cabinet_id;
+                    if (cabinetId && nextStats[cabinetId]) {
+                        nextStats[cabinetId].historyCount += 1;
+                    }
+                });
+            } catch (err) {
+                console.error('Failed to load cabinet history counts:', err);
+            }
+        };
+
+        await Promise.all([loadInventoryCounts(), loadHistoryCounts()]);
 
         if (isCurrentRequest()) setCabinetStats(nextStats);
     };

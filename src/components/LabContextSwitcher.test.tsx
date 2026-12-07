@@ -11,7 +11,7 @@ vi.mock('react-i18next', () => ({
 }))
 
 vi.mock('../store/useLabStore', () => ({
-  useLabStore: () => labStoreState.current,
+  useLabStore: (selector: (state: Record<string, unknown>) => unknown) => selector(labStoreState.current),
 }))
 
 vi.mock('../services/labService', () => ({

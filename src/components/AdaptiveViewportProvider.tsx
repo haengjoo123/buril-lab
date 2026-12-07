@@ -21,11 +21,26 @@ function readViewport(previous?: AdaptiveViewport): AdaptiveViewport {
   return { viewport, visibleViewport, segments, activeRegion };
 }
 
+const sameRegion = (a: ViewportRegion, b: ViewportRegion) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** Viewport events also fire when nothing changed (address bar, scroll); those must not re-render every layout consumer. */
+function sameViewport(a: AdaptiveViewport, b: AdaptiveViewport) {
+  return sameRegion(a.viewport, b.viewport)
+    && sameRegion(a.visibleViewport, b.visibleViewport)
+    && sameRegion(a.activeRegion, b.activeRegion)
+    && a.segments.length === b.segments.length
+    && a.segments.every((region, index) => sameRegion(region, b.segments[index]));
+}
+
 export function AdaptiveViewportProvider({ children }: { children: ReactNode }) {
   const [value, setValue] = useState(() => readViewport());
   useEffect(() => {
     let frame = 0;
-    const refresh = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setValue(previous => readViewport(previous))); };
+    const refresh = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setValue(previous => {
+      const next = readViewport(previous);
+      return sameViewport(previous, next) ? previous : next;
+    })); };
     const activate = (event: Event) => {
       // Keep an open dialog on its original segment while interacting with it.
       const target = event.target;

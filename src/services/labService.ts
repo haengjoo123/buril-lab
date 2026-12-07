@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import i18n from '../locales/i18n';
 import { supabase } from './supabaseClient';
+import { getSessionUserId } from './sessionUser';
 import { InternalApiError, postJson } from './internalApi';
 import type { Lab, LabMember } from '../store/useLabStore';
 
@@ -234,10 +235,11 @@ export const labService = {
     },
 
     async getMyLabs(): Promise<LabMember[]> {
-        const { data: userData } = await supabase.auth.getUser();
-        if (!userData.user) return [];
+        // Runs on every app start; the local session saves an auth round trip before the query.
+        const userId = await getSessionUserId();
+        if (!userId) return [];
 
-        return fetchMyLabMemberships(userData.user.id);
+        return fetchMyLabMemberships(userId);
     },
 
     async searchLabs(query: string): Promise<(Lab & { has_password?: boolean })[]> {

@@ -45,12 +45,21 @@ export function OnboardingSpotlight({ selector, title, description }: Onboarding
                 }
 
                 const nextRect = target.getBoundingClientRect();
-                setRect({
-                    top: nextRect.top,
-                    left: nextRect.left,
-                    width: nextRect.width,
-                    height: nextRect.height,
-                });
+                // Any DOM change triggers this; only a rect that moved should re-render.
+                setRect((previous) => (
+                    previous
+                    && previous.top === nextRect.top
+                    && previous.left === nextRect.left
+                    && previous.width === nextRect.width
+                    && previous.height === nextRect.height
+                        ? previous
+                        : {
+                            top: nextRect.top,
+                            left: nextRect.left,
+                            width: nextRect.width,
+                            height: nextRect.height,
+                        }
+                ));
             });
         };
 

@@ -202,6 +202,9 @@ function applyQuickUsageOverrides(
     });
 }
 
+// One shared collator: `localeCompare(…, 'ko')` builds a new one on every comparison of a sort.
+const koCollator = new Intl.Collator('ko');
+
 function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: InventorySortOption): number {
     if (sortBy === 'expiry_asc') {
         const expiryA = getExpiryStatus(getTrackedManufacturerDate(a));
@@ -209,7 +212,7 @@ function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: Inven
         const daysLeftA = expiryA ? expiryA.daysLeft : Number.POSITIVE_INFINITY;
         const daysLeftB = expiryB ? expiryB.daysLeft : Number.POSITIVE_INFINITY;
         if (daysLeftA !== daysLeftB) return daysLeftA - daysLeftB;
-        return a.name.localeCompare(b.name, 'ko');
+        return koCollator.compare(a.name, b.name);
     }
 
     if (sortBy === 'location_asc') {
@@ -223,25 +226,25 @@ function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: Inven
         const locationNameB = b.storage_type === 'cabinet'
             ? (b.cabinet_name || '')
             : (b.storage_location_name || '');
-        const locationCompare = locationNameA.localeCompare(locationNameB, 'ko');
+        const locationCompare = koCollator.compare(locationNameA, locationNameB);
         if (locationCompare !== 0) return locationCompare;
 
         const shelfLevelA = typeof a.shelf_level === 'number' ? a.shelf_level : Number.POSITIVE_INFINITY;
         const shelfLevelB = typeof b.shelf_level === 'number' ? b.shelf_level : Number.POSITIVE_INFINITY;
         if (shelfLevelA !== shelfLevelB) return shelfLevelA - shelfLevelB;
 
-        return a.name.localeCompare(b.name, 'ko');
+        return koCollator.compare(a.name, b.name);
     }
 
     if (sortBy === 'name_asc') {
-        return a.name.localeCompare(b.name, 'ko');
+        return koCollator.compare(a.name, b.name);
     }
 
     if (sortBy === 'remaining_asc') {
         const remainingA = a.remaining_percent ?? 100;
         const remainingB = b.remaining_percent ?? 100;
         if (remainingA !== remainingB) return remainingA - remainingB;
-        return a.name.localeCompare(b.name, 'ko');
+        return koCollator.compare(a.name, b.name);
     }
 
     const createdAtDiff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
@@ -249,7 +252,7 @@ function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: Inven
         return sortBy === 'created_at_asc' ? createdAtDiff : -createdAtDiff;
     }
 
-    return a.name.localeCompare(b.name, 'ko');
+    return koCollator.compare(a.name, b.name);
 }
 
 function buildInventoryGroups(sourceItems: InventoryItem[], sortBy: InventorySortOption): InventoryGroup[] {
@@ -277,7 +280,8 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const { t, i18n } = useTranslation();
     const showOnboardingGuide = useOnboardingStore((state) => state.hasCompletedWelcome && !state.hasSkippedOnboarding && !state.seenGuides.inventory);
     const markGuideSeen = useOnboardingStore((state) => state.markGuideSeen);
-    const { currentLabId, myLabs } = useLabStore();
+    const currentLabId = useLabStore((state) => state.currentLabId);
+    const myLabs = useLabStore((state) => state.myLabs);
     const currentMembership = currentLabId ? myLabs.find((membership) => membership.lab_id === currentLabId) ?? null : null;
     const layout = useAdaptiveLayout();
     const isMobileInventory = layout.activeRegion.width < 600 && !layout.twoPane;
@@ -334,6 +338,8 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const [wasteBatchErrors, setWasteBatchErrors] = useState<Record<string, string>>({});
     const [isSelectMode, setIsSelectMode] = useState(false);
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+    // Every row asks whether it is selected; a set keeps that from scanning the whole selection per row.
+    const selectedIdSet = useMemo(() => new Set(selectedItemIds), [selectedItemIds]);
     const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState(false);
     const [isBulkDeleting, setIsBulkDeleting] = useState(false);
     const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
@@ -773,7 +779,10 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 .filter((group) => group.cardCount > 1)
                 .map((group) => group.id)
         );
-        setExpandedGroupIds((prev) => prev.filter((groupId) => visibleGroupIdSet.has(groupId)));
+        setExpandedGroupIds((prev) => {
+            const next = prev.filter((groupId) => visibleGroupIdSet.has(groupId));
+            return next.length === prev.length ? prev : next;
+        });
     }, [visibleGroups]);
 
     useEffect(() => {
@@ -1047,7 +1056,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         casNumber: item.cas_number,
         location: storageLabelOf(item),
     });
-    const selectedItemsForLabels = items.filter((item) => selectedItemIds.includes(item.id)).map(toLabelItem);
+    const selectedItemsForLabels = items.filter((item) => selectedIdSet.has(item.id)).map(toLabelItem);
     const stocktakeItems = useMemo<StocktakeItem[]>(() => items.map((item) => ({
         id: item.id,
         name: item.name,
@@ -1713,7 +1722,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     };
 
     const toggleSelectionForIds = (itemIds: string[]) => {
-        const isAllSelected = itemIds.every((itemId) => selectedItemIds.includes(itemId));
+        const isAllSelected = itemIds.every((itemId) => selectedIdSet.has(itemId));
         const nextSelectedIds = isAllSelected
             ? selectedItemIds.filter((itemId) => !itemIds.includes(itemId))
             : Array.from(new Set([...selectedItemIds, ...itemIds]));
@@ -1762,7 +1771,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const handleSelectAllFiltered = () => {
         if (visibleItems.length === 0) return;
         const filteredIds = visibleItems.map(item => item.id);
-        const isAllSelected = filteredIds.every(id => selectedItemIds.includes(id));
+        const isAllSelected = filteredIds.every(id => selectedIdSet.has(id));
         if (isAllSelected) {
             const nextSelectedIds = selectedItemIds.filter(id => !filteredIds.includes(id));
             if (nextSelectedIds.length === 0) {
@@ -2265,7 +2274,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                             >
                                 <input
                                     type="checkbox"
-                                    checked={selectedItemIds.includes(item.id)}
+                                    checked={selectedIdSet.has(item.id)}
                                     onChange={() => toggleItemSelection(item.id)}
                                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                 />
@@ -2368,7 +2377,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const renderGroupedInventoryCard = (group: InventoryGroup) => {
         const isExpanded = expandedGroupIds.includes(group.id);
         const groupItemIds = group.items.map((item) => item.id);
-        const selectedCount = groupItemIds.filter((itemId) => selectedItemIds.includes(itemId)).length;
+        const selectedCount = groupItemIds.filter((itemId) => selectedIdSet.has(itemId)).length;
         const isAllSelected = selectedCount === groupItemIds.length;
         const groupBorderClass = getGroupBorderClass(group);
         const uniqueStorageLabels = Array.from(new Set(group.items.map(getStorageSummaryText)));
@@ -3265,7 +3274,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                                                     <td className="px-2 py-3">
                                                         <input
                                                             type="checkbox"
-                                                            checked={selectedItemIds.includes(item.id)}
+                                                            checked={selectedIdSet.has(item.id)}
                                                             onChange={(event) => {
                                                                 event.stopPropagation();
                                                                 if (!isSelectMode) setIsSelectMode(true);

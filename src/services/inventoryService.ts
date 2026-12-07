@@ -4,6 +4,7 @@
  */
 
 import { supabase } from './supabaseClient';
+import { getSessionUserId } from './sessionUser';
 import i18n from '../locales/i18n';
 import { useLabStore } from '../store/useLabStore';
 import { getCurrentUserDisplayName } from '../utils/userDisplayName';
@@ -219,15 +220,6 @@ interface LinkedCabinetCasSyncInput {
 
 const ACTOR_NAME_CACHE_TTL_MS = 5 * 60 * 1_000;
 let actorNameCache: { key: string; expiresAt: number; promise: Promise<string | null> } | null = null;
-
-async function getSessionUserId(): Promise<string | null> {
-    try {
-        const { data } = await supabase.auth.getSession();
-        return data.session?.user?.id ?? null;
-    } catch {
-        return null;
-    }
-}
 
 async function resolveInventoryActor(labId: string | null): Promise<{ userId: string | null; actorName: string | null }> {
     const userId = await getSessionUserId();

@@ -269,13 +269,13 @@ useGLTF.preload('/models/reagents/square bottle.glb');
 
 export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shelfDepth = 2, isGhost, isValid = true, dimmed = false, isDarkMode = false, compatMark }) => {
     const setDraggedItem = useFridgeStore(s => s.setDraggedItem);
-    const draggedItem = useFridgeStore(s => s.draggedItem);
-    const highlightedItemId = useFridgeStore(s => s.highlightedItemId);
     const mode = useFridgeStore(s => s.mode);
-    const isBeingDragged = draggedItem?.id === item.id;
-    const isHighlighted = Array.isArray(highlightedItemId)
-        ? highlightedItemId.includes(item.id)
-        : highlightedItemId === item.id;
+    // Select the answers, not the values: a drag or a highlight then re-renders
+    // only the bottle it concerns instead of every bottle in the cabinet.
+    const isBeingDragged = useFridgeStore(s => s.draggedItem?.id === item.id);
+    const isHighlighted = useFridgeStore(s => (Array.isArray(s.highlightedItemId)
+        ? s.highlightedItemId.includes(item.id)
+        : s.highlightedItemId === item.id));
 
     const setSelectedReagentId = useFridgeStore(s => s.setSelectedReagentId);
     const setHighlightedItemId = useFridgeStore(s => s.setHighlightedItemId);
