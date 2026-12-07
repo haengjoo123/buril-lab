@@ -1,6 +1,6 @@
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { CabinetTrash } from './components/CabinetTrash';
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect } from 'react';
 import { ReagentEditPanel } from './ReagentEditPanel';
 import { useFridgeStore } from '../../store/fridgeStore';
 import { AlertCircle, Atom, Box, Camera, ChevronDown, ChevronUp, Factory, FlaskConical, Info, Layers, Minus, MoreVertical, PencilRuler, Plus, Ratio, SplitSquareVertical, Tag, ArrowLeft, Save, Loader2, ScanLine, CheckCircle2, ShieldAlert, Trash2, X, Undo2, Redo2, type LucideIcon } from 'lucide-react';
@@ -159,6 +159,8 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     const [lastSeenMode, setLastSeenMode] = useState(() => useFridgeStore.getState().mode);
     const [isTrayMenuOpen, setIsTrayMenuOpen] = useState(false);
     const trayMenuRef = React.useRef<HTMLDivElement>(null);
+    const primaryPaneRef = React.useRef<HTMLDivElement>(null);
+    const bottomOverlayRef = React.useRef<HTMLDivElement>(null);
     const hasLoadedOnceRef = React.useRef(false);
     const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
     const [isClearSecondConfirmOpen, setIsClearSecondConfirmOpen] = useState(false);
@@ -1207,6 +1209,22 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         { type: 'D', label: t('cabinet_container_vial'), color: '#cbd5e1' },
     ];
 
+    // The edit panel and reagent tray sit near the bottom of the viewport. Their height is
+    // published as a CSS variable so the camera dock can stack above them on wide screens.
+    useLayoutEffect(() => {
+        const pane = primaryPaneRef.current;
+        const overlay = bottomOverlayRef.current;
+        if (!pane || !overlay) return;
+        const publish = () => pane.style.setProperty('--cabinet-bottom-overlay', `${overlay.offsetHeight}px`);
+        publish();
+        const observer = new ResizeObserver(publish);
+        observer.observe(overlay);
+        return () => {
+            observer.disconnect();
+            pane.style.removeProperty('--cabinet-bottom-overlay');
+        };
+    }, [mode]);
+
     return (
         <div className="w-full h-full relative flex flex-col bg-gray-50 overflow-clip dark:bg-slate-950">
             {/* Header Toolbar */}
@@ -1301,7 +1319,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
 
             {/* Main 3D Viewport */}
             <AdaptivePaneLayout layout={layout} activePane={selectedReagentId ? 'detail' : 'primary'} onBack={() => setSelectedReagentId(null)} className="fridge-panes relative flex min-h-0 w-full flex-1 flex-col bg-slate-100 dark:bg-slate-950">
-                <div data-pane="primary" className="relative min-h-0 flex-1 overflow-hidden">
+                <div ref={primaryPaneRef} data-pane="primary" className="relative min-h-0 flex-1 overflow-hidden">
                 {isLoadingCabinet && (
                     <div className="absolute inset-0 flex items-center justify-center bg-white/50 z-20 dark:bg-slate-950/50">
                         <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
@@ -1438,7 +1456,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                 {/* Edit Mode Overlay */}
 
                 {mode === 'EDIT' && (
-                    <div className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-2 pointer-events-none z-20">
+                    <div ref={bottomOverlayRef} className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-2 pointer-events-none z-20 wide:bottom-3">
                         {isEditPanelVisible ? (
                             <div className="relative bg-white/90 backdrop-blur pointer-events-auto p-4 rounded-xl shadow-lg border flex flex-col gap-4 max-w-md w-full mx-4">
                                 {/* 접기 버튼 - 우측 상단 */}
@@ -1450,46 +1468,46 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                     <ChevronDown size={18} />
                                 </button>
                                 <div className="flex flex-col gap-3 mt-6">
-                                    {/* 버튼 행 - 4개의 버튼이 모바일에서 한 줄에 들어가도록 최적화 */}
-                                    <div className="flex justify-between sm:justify-center items-end gap-x-2 sm:gap-x-6 w-full px-1">
+                                    {/* 버튼 행 - 같은 폭의 4칸. 영어처럼 긴 이름은 칸 안에서 두 줄로 접힌다. */}
+                                    <div className="grid w-full grid-cols-4 items-start gap-x-1 px-1">
                                         <button
                                             onClick={() => { const before = useFridgeStore.getState().shelves.length; addShelf(); if (useFridgeStore.getState().shelves.length === before) showToast(t('msc_fridge_shelf_no_height'), 'error'); else void autoSave(); }}
-                                            className="flex flex-col items-center gap-1.5 text-gray-600 hover:text-blue-600 transition-colors group shrink-0"
+                                            className="flex min-w-0 flex-col items-center gap-1.5 text-gray-600 hover:text-blue-600 transition-colors group"
                                         >
-                                            <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-blue-500 group-hover:bg-blue-50 transition-all">
+                                            <div className="w-10 h-10 shrink-0 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-blue-500 group-hover:bg-blue-50 transition-all">
                                                 <Plus size={20} />
                                             </div>
-                                            <span className="whitespace-nowrap text-3xs sm:text-xs font-medium">{t('cabinet_add_shelf')}</span>
+                                            <span className="text-center text-3xs leading-tight font-medium [word-break:keep-all] sm:text-xs">{t('cabinet_add_shelf')}</span>
                                         </button>
                                         <button
                                             onClick={handleRemoveLastShelf}
                                             disabled={shelves.length <= 1}
-                                            className="flex flex-col items-center gap-1.5 text-gray-600 hover:text-red-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600 shrink-0"
+                                            className="flex min-w-0 flex-col items-center gap-1.5 text-gray-600 hover:text-red-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600"
                                         >
-                                            <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-red-500 group-hover:bg-red-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
+                                            <div className="w-10 h-10 shrink-0 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-red-500 group-hover:bg-red-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
                                                 <Minus size={20} />
                                             </div>
-                                            <span className="whitespace-nowrap text-3xs sm:text-xs font-medium">{t('cabinet_remove_shelf')}</span>
+                                            <span className="text-center text-3xs leading-tight font-medium [word-break:keep-all] sm:text-xs">{t('cabinet_remove_shelf')}</span>
                                         </button>
                                         <button
                                             onClick={() => { if (verticalPanelPos >= 1 && verticalPanelPos <= 99) { addVerticalPanel(verticalPanelPos); autoSave(); } }}
                                             disabled={shelves.length === 0}
-                                            className="flex flex-col items-center gap-1.5 text-gray-600 hover:text-indigo-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600 shrink-0"
+                                            className="flex min-w-0 flex-col items-center gap-1.5 text-gray-600 hover:text-indigo-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600"
                                         >
-                                            <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-indigo-500 group-hover:bg-indigo-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
+                                            <div className="w-10 h-10 shrink-0 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-indigo-500 group-hover:bg-indigo-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
                                                 <SplitSquareVertical size={20} className="rotate-90" />
                                             </div>
-                                            <span className="whitespace-nowrap text-3xs sm:text-xs font-medium">{t('cabinet_add_vertical_panel')}</span>
+                                            <span className="text-center text-3xs leading-tight font-medium [word-break:keep-all] sm:text-xs">{t('cabinet_add_vertical_panel')}</span>
                                         </button>
                                         <button
                                             onClick={() => { removeVerticalPanel(); autoSave(); }}
                                             disabled={shelves.every(s => s.dividers.length === 0)}
-                                            className="flex flex-col items-center gap-1.5 text-gray-600 hover:text-orange-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600 shrink-0"
+                                            className="flex min-w-0 flex-col items-center gap-1.5 text-gray-600 hover:text-orange-600 transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600"
                                         >
-                                            <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-orange-500 group-hover:bg-orange-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
+                                            <div className="w-10 h-10 shrink-0 bg-gray-100 rounded-full flex items-center justify-center border group-hover:border-orange-500 group-hover:bg-orange-50 transition-all group-disabled:hover:border-gray-300 group-disabled:hover:bg-gray-100">
                                                 <SplitSquareVertical size={20} className="rotate-90" />
                                             </div>
-                                            <span className="whitespace-nowrap text-3xs sm:text-xs font-medium">{t('cabinet_remove_vertical_panel')}</span>
+                                            <span className="text-center text-3xs leading-tight font-medium [word-break:keep-all] sm:text-xs">{t('cabinet_remove_vertical_panel')}</span>
                                         </button>
                                     </div>
 
@@ -1502,7 +1520,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                             {isBuildingCompatibilityPlan ? <Loader2 size={12} className="animate-spin" /> : <Layers size={12} />}
                                             {isBuildingCompatibilityPlan ? t('cabinet_auto_place_loading') : t('cabinet_auto_place_button')}
                                         </button>
-                                        <div className="w-px h-5 bg-gray-200 mx-0.5" />
                                         <div className="flex items-center gap-1.5 px-2 py-1 bg-gray-50 border border-gray-200 rounded-lg">
                                             <span className="text-3xs sm:text-xs text-gray-500 font-medium whitespace-nowrap">{t('cabinet_vertical_panel')}</span>
                                             <div className="flex items-center gap-0.5 bg-white border border-gray-200 px-1.5 py-0.5 rounded">
@@ -1521,9 +1538,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
 
                                 {/* 가로/세로/폭 크기 입력 - 한 줄 */}
                                 <div className="flex flex-col gap-2 pt-2 border-t border-gray-200">
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex items-center gap-1 shrink-0">
-                                            <span className="text-xs font-medium text-gray-600 w-8">{t('cabinet_width')}</span>
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <span className="whitespace-nowrap text-xs font-medium text-gray-600">{t('cabinet_width')}</span>
                                             <NumberInput
                                                 min={4}
                                                 max={20}
@@ -1532,8 +1549,8 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                                 className="w-14 px-1.5 py-1 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-300 focus:border-blue-400"
                                             />
                                         </div>
-                                        <div className="flex items-center gap-1 shrink-0">
-                                            <span className="text-xs font-medium text-gray-600 w-8">{t('cabinet_height')}</span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <span className="whitespace-nowrap text-xs font-medium text-gray-600">{t('cabinet_height')}</span>
                                             <NumberInput
                                                 min={2}
                                                 max={15}
@@ -1542,8 +1559,8 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                                 className="w-14 px-1.5 py-1 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-300 focus:border-blue-400"
                                             />
                                         </div>
-                                        <div className="flex items-center gap-1 shrink-0">
-                                            <span className="text-xs font-medium text-gray-600 w-8">{t('cabinet_depth')}</span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <span className="whitespace-nowrap text-xs font-medium text-gray-600">{t('cabinet_depth')}</span>
                                             <NumberInput
                                                 min={1}
                                                 max={4}
@@ -1581,9 +1598,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                     </div>
                 )}
 
-                {/* Keep the bottom camera dock clear when the placement tray is open. */}
+                {/* On wide screens the camera dock stacks above this tray instead. */}
                 {mode === 'PLACE' && (
-                    <div className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-2 pointer-events-none z-20 wide:bottom-20">
+                    <div ref={bottomOverlayRef} className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-2 pointer-events-none z-20 wide:bottom-3">
                         {isReagentTrayVisible ? (
                             <div className="relative bg-white/90 backdrop-blur pointer-events-auto p-4 rounded-xl shadow-lg border flex flex-col gap-2 max-w-full w-full mx-4 z-20">
                                 <button
