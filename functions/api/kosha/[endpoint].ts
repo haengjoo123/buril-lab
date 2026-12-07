@@ -1,4 +1,5 @@
 import { resolveRuntimeConfig, type RuntimeConfigEnv } from '../_runtimeConfig'
+import { fetchKoshaXml } from '../_shared/koshaUpstream'
 
 interface Env extends RuntimeConfigEnv {
   KOSHA_API_KEY?: string
@@ -49,16 +50,10 @@ export const onRequestGet = async (context: {
 
   const upstreamUrl = `${KOSHA_BASE_URL}/${endpoint}?${upstreamParams.toString()}`
 
-  const upstreamResponse = await fetch(upstreamUrl, {
-    method: 'GET',
-    headers: {
-      'Accept': 'application/xml,text/xml;q=0.9,*/*;q=0.8',
-    },
-  })
+  // A hung upstream call times out and fails like any other upstream network error.
+  const upstreamResponse = await fetchKoshaXml(upstreamUrl)
 
-  const body = await upstreamResponse.text()
-
-  return textResponse(body, {
+  return textResponse(upstreamResponse.body, {
     status: upstreamResponse.status,
   })
 }

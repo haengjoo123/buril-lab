@@ -127,7 +127,8 @@ it('leaves the legacy result and its cache in charge in shadow', async () => {
     reason: 'reference',
   })
   await Promise.all(jobs)
-  expect(jobs).toHaveLength(1)
+  // The legacy cache write and the shadow comparison both finish after the response.
+  expect(jobs).toHaveLength(2)
   expect(cache.write).toHaveBeenCalledTimes(1)
   expect(cache.write.mock.calls[0][2]).toMatch(/^classify:v3:/)
 })

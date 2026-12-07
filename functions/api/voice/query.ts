@@ -29,6 +29,7 @@ import {
   sanitizeVoiceReagentQuery,
 } from '../../../src/utils/voiceQueryParsing'
 import { json } from './_shared'
+import { runAfterResponse } from '../_shared/background'
 import {
   buildAliasMap,
   buildAliasUpsertRows,
@@ -881,7 +882,8 @@ export const onRequestPost = async (context: {
 
     if (!topMatch) {
       const clarification = buildClarification('no_match', extracted.reagentQuery, language, [])
-      await insertFeedback(supabase, labId, {
+      // The answer does not depend on the feedback row; it is written after the response.
+      await runAfterResponse(context, 'voice.query.feedback', insertFeedback(supabase, labId, {
         rawInput: rawText,
         normalizedQuery: extracted.reagentQuery,
         intent: extracted.intent,
@@ -893,7 +895,7 @@ export const onRequestPost = async (context: {
           learnedQueryAliases,
           queryVariants,
         },
-      })
+      }))
 
       const response: VoiceQueryResponse = {
         resolvedText: extracted.reagentQuery,
@@ -919,7 +921,7 @@ export const onRequestPost = async (context: {
         closeMatches.map(({ match }) => match),
       )
 
-      await insertFeedback(supabase, labId, {
+      await runAfterResponse(context, 'voice.query.feedback', insertFeedback(supabase, labId, {
         rawInput: rawText,
         normalizedQuery: extracted.reagentQuery,
         intent: extracted.intent,
@@ -937,7 +939,7 @@ export const onRequestPost = async (context: {
             score,
           })),
         },
-      })
+      }))
 
       const response: VoiceQueryResponse = {
         resolvedText: extracted.reagentQuery,
@@ -957,24 +959,28 @@ export const onRequestPost = async (context: {
 
     const chosenMatch = topMatch.match
     const existingAliases = aliasMap.get(getMatchKeyForAlias(chosenMatch)) || []
-    const generatedAliases = existingAliases.length >= 4
-      ? []
-      : await generateAliasesForMatch(context.env, chosenMatch, safetyIdentifier)
-    const aliasesToPersist = dedupeAliasTerms([
-      extracted.reagentQuery,
-      ...learnedQueryAliases,
-      ...generatedAliases,
-    ])
-    await persistAliases(
-      supabase,
-      chosenMatch,
-      aliasesToPersist,
-      {
-        source: body.source,
-        transcriptMeta: body.transcriptMeta || null,
-        intent: extracted.intent,
-      },
-    )
+    // Alias learning calls PubChem, KOSHA and OpenAI and only feeds later
+    // queries, so it runs after the response instead of holding it back.
+    const learnAliases = async () => {
+      const generatedAliases = existingAliases.length >= 4
+        ? []
+        : await generateAliasesForMatch(context.env, chosenMatch, safetyIdentifier)
+      const aliasesToPersist = dedupeAliasTerms([
+        extracted.reagentQuery,
+        ...learnedQueryAliases,
+        ...generatedAliases,
+      ])
+      await persistAliases(
+        supabase,
+        chosenMatch,
+        aliasesToPersist,
+        {
+          source: body.source,
+          transcriptMeta: body.transcriptMeta || null,
+          intent: extracted.intent,
+        },
+      )
+    }
     const answerText = await buildAnswerText(extracted.intent, chosenMatch, language)
     const response: VoiceQueryResponse = {
       resolvedText: extracted.reagentQuery,
@@ -989,6 +995,7 @@ export const onRequestPost = async (context: {
       clarification: null,
     }
 
+    await runAfterResponse(context, 'voice.query.aliases', learnAliases())
     return json(response)
   } catch (error) {
     return internalErrorResponse('voice.query', error, 502)

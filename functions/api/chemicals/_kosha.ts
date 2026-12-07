@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser'
 import type { ChemicalReferencePhLookup } from '../../../src/types'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import { parseKoshaPhDetail } from '../../../src/utils/koshaPh'
+import { KOSHA_FETCH_TIMEOUT_MS } from '../_shared/koshaUpstream'
 import type { ChemicalCacheEnv } from './_cache'
 import {
   createChemicalLeaseOwnerToken,
@@ -46,7 +47,7 @@ interface CachedReferencePhPayload extends Record<string, unknown> {
 }
 
 const KOSHA_BASE_URL = 'https://msds.kosha.or.kr/openapi/service/msdschem'
-const FETCH_TIMEOUT_MS = 6_000
+const FETCH_TIMEOUT_MS = KOSHA_FETCH_TIMEOUT_MS
 const MAX_FETCH_ATTEMPTS = 2
 const IDENTITY_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const IDENTITY_NEGATIVE_TTL_MS = 60 * 60 * 1000

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { json } from '../_shared/json'
 import { readAICache, stableCacheKey, writeAICache, type AICacheEnv } from './_cache'
+import { runAfterResponse } from '../_shared/background'
 import {
   createSafetyIdentifier,
   getRequestUserId,
@@ -825,6 +826,7 @@ export const onRequestPost = async (context: {
   request: Request
   env: Env
   data?: Record<string, unknown>
+  waitUntil?: (task: Promise<unknown>) => void
 }) => {
   let input: DisposalGuideRequestInput
   try {
@@ -876,10 +878,10 @@ export const onRequestPost = async (context: {
 
     const parsed = result.data
 
-    await writeAICache(context.env, 'disposal_guide', cacheKey, {
+    await runAfterResponse(context, 'ai.disposal_guide.cache', writeAICache(context.env, 'disposal_guide', cacheKey, {
       schemaVersion: 4,
       aiResponse: parsed,
-    } satisfies CachedGuidePayload)
+    } satisfies CachedGuidePayload))
 
     return json(buildStructuredDisposalGuide(input, parsed, {
       availability: 'available',

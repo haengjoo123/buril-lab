@@ -195,6 +195,58 @@ describe('GET /api/chemicals/regulations', () => {
     expect((put.mock.calls[0][1] as Response).headers.get('Cache-Control')).toBe('public, s-maxage=604800')
   })
 
+  it('answers before the cache writes finish when the runtime offers waitUntil', async () => {
+    const { put } = stubCache()
+    let finishPut!: () => void
+    let putFinished = false
+    put.mockImplementation(() => new Promise<void>((resolve) => {
+      finishPut = () => { putFinished = true; resolve() }
+    }))
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify(kecoPayload), { status: 200 })))
+
+    // The same request without waitUntil still waits for the writes; its body is the reference.
+    put.mockResolvedValueOnce(undefined)
+    const awaited = await (await onRequestGet({ request: request('7647-01-0'), env: { KECO_API_KEY: 'key' } })).json()
+    put.mockClear()
+    storeRegulations.mockClear()
+
+    const background: Promise<unknown>[] = []
+    const response = await onRequestGet({
+      request: request('7647-01-0'),
+      env: { KECO_API_KEY: 'key' },
+      waitUntil: (task) => { background.push(task) },
+    })
+
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.json()).toEqual(awaited)
+    expect(background).toHaveLength(1)
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(storeRegulations).toHaveBeenCalledTimes(1)
+    expect(putFinished).toBe(false)
+
+    finishPut()
+    await Promise.all(background)
+    expect(putFinished).toBe(true)
+  })
+
+  it('warms the edge from the database cache in the background', async () => {
+    const stored = { status: 'not_found' } as const
+    readStoredRegulations.mockResolvedValueOnce(new Map([['7647-01-0', stored]]))
+    const { put } = stubCache()
+    const background: Promise<unknown>[] = []
+
+    const response = await onRequestGet({
+      request: request('7647-01-0'),
+      env: { KECO_API_KEY: 'key' },
+      waitUntil: (task) => { background.push(task) },
+    })
+
+    await expect(response.json()).resolves.toEqual(stored)
+    expect(background).toHaveLength(1)
+    await Promise.all(background)
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
   it('stores a definitive upstream answer in the database cache', async () => {
     stubCache()
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(kecoPayload), { status: 200 })))

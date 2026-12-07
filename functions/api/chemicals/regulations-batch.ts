@@ -1,3 +1,4 @@
+import { runAfterResponse } from '../_shared/background'
 import { json } from '../_shared/json'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import type { ChemicalRegulationBatchResponse, ChemicalRegulationBatchResult } from '../../../src/utils/chemicalRegulations'
@@ -17,6 +18,7 @@ interface FunctionContext {
   request: Request
   env: RegulationEnv
   data: Record<string, unknown>
+  waitUntil?: (task: Promise<unknown>) => void
 }
 
 export const MAX_BATCH_CAS = 100
@@ -108,9 +110,9 @@ export const onRequestPost = async (context: FunctionContext): Promise<Response>
   }
   await Promise.all(Array.from({ length: Math.min(UPSTREAM_CONCURRENCY, upstream.length) }, worker))
 
-  await Promise.all([
+  await runAfterResponse(context, 'chemicals.regulations_batch.cache', Promise.all([
     storeRegulations(context.env, [...backfill, ...fetched]),
     ...fetched.map(([cas, lookup]) => cache.put(regulationEdgeCacheKey(origin, cas), edgeCachedRegulationResponse(lookup))),
-  ])
+  ]))
   return respond({ results })
 }
