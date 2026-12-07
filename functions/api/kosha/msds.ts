@@ -1,5 +1,7 @@
 import { resolveRuntimeConfig, type RuntimeConfigEnv } from '../_runtimeConfig'
+import { runAfterResponse } from '../_shared/background'
 import { mapWithConcurrency } from '../_shared/concurrency'
+import { fetchKoshaXml, isKoshaTimeout } from '../_shared/koshaUpstream'
 
 interface Env extends RuntimeConfigEnv {
   KOSHA_API_KEY?: string
@@ -52,18 +54,17 @@ async function fetchSection(env: Env, chemId: string, sectionNumber: number): Pr
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     try {
-      const response = await fetch(upstreamUrl, {
-        headers: { Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.8' },
-      })
-      const body = await response.text()
-      lastResponse = { sectionNumber, status: response.status, body }
+      const response = await fetchKoshaXml(upstreamUrl)
+      lastResponse = { sectionNumber, status: response.status, body: response.body }
 
       if (response.ok || !shouldRetry(response.status) || attempt === RETRY_DELAYS_MS.length) {
         return lastResponse
       }
-    } catch {
+    } catch (error) {
       lastResponse = { sectionNumber, status: 503, body: '' }
-      if (attempt === RETRY_DELAYS_MS.length) {
+      // A call that already used its whole time limit is not retried: repeating
+      // it would keep the user waiting several times longer for a hung upstream.
+      if (isKoshaTimeout(error) || attempt === RETRY_DELAYS_MS.length) {
         return lastResponse
       }
     }
@@ -82,6 +83,7 @@ async function fetchSection(env: Env, chemId: string, sectionNumber: number): Pr
 export const onRequestGet = async (context: {
   request: Request
   env: Env
+  waitUntil?: (task: Promise<unknown>) => void
 }) => {
   const { koshaContentMode } = await resolveRuntimeConfig(context.env)
   if (koshaContentMode === 'link_only') {
@@ -143,7 +145,7 @@ export const onRequestGet = async (context: {
   if (complete) {
     const edgeCachedResponse = response.clone()
     edgeCachedResponse.headers.set('Cache-Control', 'public, s-maxage=86400')
-    await cache.put(cacheKey, edgeCachedResponse)
+    await runAfterResponse(context, 'kosha.msds.cache', cache.put(cacheKey, edgeCachedResponse))
   }
 
   return response

@@ -5,6 +5,7 @@ export { classificationSchema, CLASSIFICATION_MAX_OUTPUT_TOKENS, VALID_CATEGORIE
 import { classificationFormulaEvidence, identityEvidenceBlocks, identityEvidenceSchema, lookupClassificationIdentity, strictFormulaKey, type ClassificationIdentityEvidence } from './_classificationEvidence'
 import { json } from '../_shared/json'
 import { readAICache, stableCacheKey, writeAICache, type AICacheEnv } from './_cache'
+import { runAfterResponse } from '../_shared/background'
 import {
   createSafetyIdentifier,
   getRequestUserId,
@@ -93,6 +94,7 @@ const legacyClassify = async (context: {
   env: Env
   data?: Record<string, unknown>
   bounded?: boolean
+  waitUntil?: (task: Promise<unknown>) => void
 }) => {
   if (!isOpenAIResponsesConfigured(context.env)) {
     return json({ error: 'OpenAI Responses is not configured.' }, { status: 500 })
@@ -134,7 +136,7 @@ const legacyClassify = async (context: {
     const category = parsed.category
 
     if (category !== 'UNKNOWN') {
-      await writeAICache(context.env, 'classify', cacheKey, { category })
+      await runAfterResponse(context, 'ai.classify.cache', writeAICache(context.env, 'classify', cacheKey, { category }))
     }
 
     return json({
@@ -243,8 +245,8 @@ export const onRequestPost = async (context: { request: Request; env: Env; data?
   const category = (result.value.choice ?? 'UNKNOWN') as ValidCategory
   const payload = { category, confidence: result.value.decision?.confidence ?? result.value.confidence ?? 0,
     reason: 'AI 보조 분류이며 최종 확인이 필요합니다.', ...(result.value.decision ? { decision: result.value.decision } : {}) }
-  if (category !== 'UNKNOWN') await writeAICache(context.env, 'classify', cacheKey, routed
-    ? { ...payload, provider: result.value.provider, policyVersion: task.policyVersion, identityReference: result.value.identityReference } : payload)
+  if (category !== 'UNKNOWN') await runAfterResponse(context, 'ai.classify.cache', writeAICache(context.env, 'classify', cacheKey, routed
+    ? { ...payload, provider: result.value.provider, policyVersion: task.policyVersion, identityReference: result.value.identityReference } : payload))
   return json({ ...payload, responseSource: 'ai' })
 }
 

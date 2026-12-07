@@ -305,3 +305,163 @@ describe('voice query lab scope', () => {
     expect(from).toHaveBeenCalledWith('lab_members')
   })
 })
+
+describe('voice query work that follows the response', () => {
+  const env = {
+    ...openAIEnv,
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_ANON_KEY: 'anon-key',
+  }
+  const acetoneRow = {
+    id: 'inv-1',
+    lab_id: LAB_ID,
+    name: 'Acetone',
+    brand: null,
+    product_number: null,
+    cas_number: '67-64-1',
+    capacity: '500 mL',
+    expiry_date: null,
+    manufacturer_date_type: 'unlabeled',
+    remaining_percent: 40,
+    storage_type: 'cabinet',
+    cabinet_id: null,
+    storage_location_id: null,
+    cabinets: null,
+    storage_locations: null,
+  }
+  const request = () => createRequest({
+    text: 'Where is acetone?',
+    source: 'typed',
+    context: { labId: LAB_ID, language: 'en' },
+  })
+
+  function stubLab(inventory: unknown[]) {
+    const upsert = vi.fn().mockResolvedValue({ error: null })
+    const insert = vi.fn().mockResolvedValue({ error: null })
+    createClientMock.mockReturnValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null }),
+      },
+      from: vi.fn((table: string) => Object.assign(new QueryBuilder(table === 'lab_members'
+        ? { data: { lab_id: LAB_ID }, error: null }
+        : { data: table === 'inventory' ? inventory : [], error: null }), { upsert, insert })),
+    })
+    return { upsert, insert }
+  }
+
+  /** Intent extraction answers at once; the alias reference lookup waits for `referenceGate`. */
+  function stubUpstreams(referenceGate: Promise<void> = Promise.resolve()) {
+    const referenceCalls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (!url.includes('api.openai.com')) {
+        referenceCalls.push(url)
+        await referenceGate
+        return new Response('{}', { status: 404 })
+      }
+      const body = typeof init?.body === 'string' ? init.body : ''
+      return body.includes('Generate reagent search aliases')
+        ? openAIResponse({ aliases: ['아세톤'] })
+        : openAIResponse({
+          intent: 'location',
+          reagentQuery: 'acetone',
+          queryAliases: [],
+          casNumber: '',
+          language: 'en',
+          confidence: 0.95,
+        })
+    }))
+    return referenceCalls
+  }
+
+  beforeEach(() => {
+    createClientMock.mockReset()
+    vi.restoreAllMocks()
+  })
+
+  it('answers a match before alias learning finishes, with the same body as before', async () => {
+    const awaitedLab = stubLab([acetoneRow])
+    stubUpstreams()
+    const awaitedResponse = await onRequestPost({ request: request(), env })
+    // Without waitUntil the learning still completes before the response.
+    expect(awaitedLab.upsert).toHaveBeenCalledTimes(1)
+    const awaited = await awaitedResponse.json()
+
+    const { upsert } = stubLab([acetoneRow])
+    let openGate!: () => void
+    const referenceCalls = stubUpstreams(new Promise<void>((resolve) => { openGate = resolve }))
+    const background: Promise<unknown>[] = []
+    const response = await onRequestPost({ request: request(), env, waitUntil: (task) => { background.push(task) } })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).toEqual(awaited)
+    expect(body).toMatchObject({
+      resolvedText: 'acetone',
+      intent: 'location',
+      speech: { mode: 'remote_audio' },
+      match: { source: 'inventory', id: 'inv-1', name: 'Acetone', labId: LAB_ID },
+      clarification: null,
+    })
+    expect(Object.keys(body as object).sort()).toEqual(
+      ['answerText', 'clarification', 'intent', 'match', 'resolvedText', 'speech', 'uiAction'],
+    )
+    // The response is out while the reference lookup is still waiting.
+    expect(background).toHaveLength(1)
+    expect(referenceCalls).toHaveLength(1)
+    expect(upsert).not.toHaveBeenCalled()
+
+    openGate()
+    await Promise.all(background)
+    expect(upsert).toHaveBeenCalledTimes(1)
+    const rows = upsert.mock.calls[0][0] as Array<{ source_item_id: string; lab_id: string; alias: string }>
+    expect(rows.every((row) => row.source_item_id === 'inv-1' && row.lab_id === LAB_ID)).toBe(true)
+    expect(rows.map((row) => row.alias)).toEqual(expect.arrayContaining(['Acetone', '아세톤']))
+  })
+
+  it('keeps the answer when alias learning fails after the response', async () => {
+    const { upsert } = stubLab([acetoneRow])
+    upsert.mockRejectedValue(new Error('database unavailable'))
+    stubUpstreams()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const background: Promise<unknown>[] = []
+
+    const response = await onRequestPost({ request: request(), env, waitUntil: (task) => { background.push(task) } })
+    await Promise.all(background)
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ match: { id: 'inv-1' }, clarification: null })
+    expect(warn.mock.calls.some(([message]) => String(message).includes('voice.query.aliases'))).toBe(true)
+  })
+
+  it('answers a no-match clarification before the feedback row is written', async () => {
+    const awaitedLab = stubLab([])
+    stubUpstreams()
+    const awaitedResponse = await onRequestPost({ request: request(), env })
+    expect(awaitedLab.insert).toHaveBeenCalledTimes(1)
+    const awaited = await awaitedResponse.json()
+
+    const { insert } = stubLab([])
+    let finishInsert!: () => void
+    let insertFinished = false
+    insert.mockImplementation(() => new Promise((resolve) => {
+      finishInsert = () => { insertFinished = true; resolve({ error: null }) }
+    }))
+    stubUpstreams()
+    const background: Promise<unknown>[] = []
+    const response = await onRequestPost({ request: request(), env, waitUntil: (task) => { background.push(task) } })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).toEqual(awaited)
+    expect(body).toMatchObject({ match: null, uiAction: { type: 'clarify' }, speech: { mode: 'none' } })
+    expect(background).toHaveLength(1)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(insert.mock.calls[0][0]).toMatchObject({ failure_reason: 'no_match', lab_id: LAB_ID })
+    expect(insertFinished).toBe(false)
+
+    finishInsert()
+    await Promise.all(background)
+    expect(insertFinished).toBe(true)
+  })
+})

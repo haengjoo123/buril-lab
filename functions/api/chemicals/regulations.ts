@@ -1,3 +1,4 @@
+import { runAfterResponse } from '../_shared/background'
 import { json } from '../_shared/json'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import type { ChemicalRegulationLookup } from '../../../src/utils/chemicalRegulations'
@@ -19,7 +20,11 @@ const noStore = (body: unknown, status = 200) =>
  * Definitive answers are kept at the edge and in the database cache; upstream
  * failures are not cached so a later request can recover.
  */
-export const onRequestGet = async (context: { request: Request; env: RegulationEnv }) => {
+export const onRequestGet = async (context: {
+  request: Request
+  env: RegulationEnv
+  waitUntil?: (task: Promise<unknown>) => void
+}) => {
   const requestUrl = new URL(context.request.url)
   const casNumber = normalizeCasNumber(requestUrl.searchParams.get('cas'))
   if (!casNumber) {
@@ -43,7 +48,7 @@ export const onRequestGet = async (context: { request: Request; env: RegulationE
 
   const stored = (await readStoredRegulations(context.env, [casNumber])).get(casNumber)
   if (stored) {
-    await cache.put(cacheKey, edgeCachedRegulationResponse(stored))
+    await runAfterResponse(context, 'chemicals.regulations.cache', cache.put(cacheKey, edgeCachedRegulationResponse(stored)))
     return noStore(stored)
   }
 
@@ -53,9 +58,9 @@ export const onRequestGet = async (context: { request: Request; env: RegulationE
     return noStore({ status: 'unavailable' } satisfies ChemicalRegulationLookup)
   }
 
-  await Promise.all([
+  await runAfterResponse(context, 'chemicals.regulations.cache', Promise.all([
     storeRegulations(context.env, [[casNumber, outcome.lookup]]),
     cache.put(cacheKey, edgeCachedRegulationResponse(outcome.lookup)),
-  ])
+  ]))
   return noStore(outcome.lookup)
 }

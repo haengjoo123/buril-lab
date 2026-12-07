@@ -102,6 +102,42 @@ describe('POST /api/chemicals/regulations-batch', () => {
     expect(put).toHaveBeenCalledTimes(2)
   })
 
+  it('answers before the cache writes finish when the runtime offers waitUntil', async () => {
+    const { put } = stubCache()
+    const upstream = vi.fn(async (url: string) => new Response(JSON.stringify(kecoPayload(new URL(url).searchParams.get('searchNm')!))))
+    vi.stubGlobal('fetch', upstream)
+    const awaited = await (await post({ cas: [HCL, ETHANOL] })).json()
+    put.mockClear()
+    storeRegulations.mockClear()
+
+    let finishStore!: () => void
+    let storeFinished = false
+    storeRegulations.mockImplementation(() => new Promise<void>((resolve) => {
+      finishStore = () => { storeFinished = true; resolve() }
+    }))
+    const background: Promise<unknown>[] = []
+    const response = await onRequestPost({
+      request: new Request('https://example.test/api/chemicals/regulations-batch', {
+        method: 'POST',
+        body: JSON.stringify({ cas: [HCL, ETHANOL] }),
+      }),
+      env: { KECO_API_KEY: 'key' },
+      data: { userId: 'user-1' },
+      waitUntil: (task) => { background.push(task) },
+    })
+
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await response.json()).toEqual(awaited)
+    expect(background).toHaveLength(1)
+    expect(storeRegulations.mock.calls[0][1].map(([cas]) => cas).sort()).toEqual([ETHANOL, HCL].sort())
+    expect(put).toHaveBeenCalledTimes(2)
+    expect(storeFinished).toBe(false)
+
+    finishStore()
+    await Promise.all(background)
+    expect(storeFinished).toBe(true)
+  })
+
   it('looks up a bounded number upstream and leaves the rest pending', async () => {
     stubCache()
     const upstream = vi.fn(async (url: string) => new Response(JSON.stringify(kecoPayload(new URL(url).searchParams.get('searchNm')!))))
