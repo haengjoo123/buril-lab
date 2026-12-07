@@ -294,25 +294,23 @@ export const CartView: React.FC<CartViewProps> = ({
     const currentLabName = useLabStore((state) =>
         state.myLabs.find((membership) => membership.lab_id === state.currentLabId)?.lab?.name
     );
-    const {
-        batch,
-        removeFromCart,
-        updateComponent,
-        setMatrix,
-        setTotalAmount,
-        setMeasuredPh,
-        confirmSingleContainer,
-        setAdditionalComponentsStatus,
-        setFluorideContainerStatus,
-        parkedBatches,
-        parkCurrentBatch,
-        restoreParkedBatch,
-        deleteParkedBatch,
-        previousMatrix,
-        rememberCurrentMatrix,
-        applyPreviousMatrix,
-        clearCart,
-    } = useWasteStore();
+    const batch = useWasteStore((state) => state.batch);
+    const removeFromCart = useWasteStore((state) => state.removeFromCart);
+    const updateComponent = useWasteStore((state) => state.updateComponent);
+    const setMatrix = useWasteStore((state) => state.setMatrix);
+    const setTotalAmount = useWasteStore((state) => state.setTotalAmount);
+    const setMeasuredPh = useWasteStore((state) => state.setMeasuredPh);
+    const confirmSingleContainer = useWasteStore((state) => state.confirmSingleContainer);
+    const setAdditionalComponentsStatus = useWasteStore((state) => state.setAdditionalComponentsStatus);
+    const setFluorideContainerStatus = useWasteStore((state) => state.setFluorideContainerStatus);
+    const parkedBatches = useWasteStore((state) => state.parkedBatches);
+    const parkCurrentBatch = useWasteStore((state) => state.parkCurrentBatch);
+    const restoreParkedBatch = useWasteStore((state) => state.restoreParkedBatch);
+    const deleteParkedBatch = useWasteStore((state) => state.deleteParkedBatch);
+    const previousMatrix = useWasteStore((state) => state.previousMatrix);
+    const rememberCurrentMatrix = useWasteStore((state) => state.rememberCurrentMatrix);
+    const applyPreviousMatrix = useWasteStore((state) => state.applyPreviousMatrix);
+    const clearCart = useWasteStore((state) => state.clearCart);
 
     const dialogRef = useRef<HTMLDivElement>(null);
     const openerRef = useRef<HTMLElement | null>(null);
