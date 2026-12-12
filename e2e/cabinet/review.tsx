@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { InventoryCsvImportModal } from '../../src/features/inventory/InventoryCsvImportModal';
+import { CabinetListView } from '../../src/features/fridge/CabinetListView';
 import { FridgeView } from '../../src/features/fridge/FridgeView';
 import { inventoryService } from '../../src/services/inventoryService';
 import { cabinetService } from '../../src/services/cabinetService';
@@ -31,7 +32,9 @@ store.setState({
 Object.assign(window, { audit: { added, store } });
 void i18n.changeLanguage('ko').then(() => {
     createRoot(document.getElementById('root')!).render(
-        tray ? (
+        location.search.includes('list') ? (
+            <CabinetListView onSelectCabinet={id => { location.hash = id; }} />
+        ) : tray ? (
             <FridgeView cabinetId="" />
         ) : (
             <InventoryCsvImportModal

@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { useLabStore } from '../../store/useLabStore';
 import { notificationId } from './deviceNotifications';
 import { localTimeForKstHour, normalizeReminderSettings, type PlannedReminder, type ReminderSettings } from './reminderPlan';
 
@@ -41,11 +42,25 @@ export async function hasReminderPermission(): Promise<boolean> {
     return (await LocalNotifications.checkPermissions()).display === 'granted';
 }
 
+let pendingUpdate: Promise<unknown> = Promise.resolve();
+
+// Native scheduling can finish after sign-out. Queue cleanup after it, and
+// ignore a previous account's inventory fetch if that fetch finishes later.
+export function replaceReminders(planned: readonly PlannedReminder[], userId: string | null): Promise<number> {
+    const update = pendingUpdate.then(() => {
+        if (userId === null) return applyReminders([]);
+        if (userId !== useLabStore.getState().sessionUserId) return 0;
+        return applyReminders(planned);
+    });
+    pendingUpdate = update.catch(() => undefined);
+    return update;
+}
+
 /**
  * Replaces this app's reminders with the planned ones. Lab tool timers are
  * marked differently and are left alone.
  */
-export async function replaceReminders(planned: readonly PlannedReminder[]): Promise<number> {
+async function applyReminders(planned: readonly PlannedReminder[]): Promise<number> {
     if (!remindersSupported()) return 0;
     const { LocalNotifications } = await import('@capacitor/local-notifications');
     if ((await LocalNotifications.checkPermissions()).display !== 'granted') return 0;

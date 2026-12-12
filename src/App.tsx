@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { requestAdaptiveBack } from './utils/adaptiveLayout';
 import { MainLayout } from './components/MainLayout';
+import { AccountBoundary } from './components/AccountBoundary';
 import { SearchTabView } from './components/SearchTabView';
 import { VoiceAgentSheet } from './components/VoiceAgentSheet';
 import { openVoiceAgentSheet } from './components/openVoiceAgentSheet';
@@ -135,9 +136,9 @@ function FullScreenLoader() {
   );
 }
 
-function AppContent() {
+function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const { t, i18n } = useTranslation();
-  const { session, user, isLoading: isAuthLoading, signIn, signUp, requestPasswordReset, signOut } = useAuth();
+  const { session, user, isLoading: isAuthLoading, signIn, signUp, requestPasswordReset, signOut: endSession } = auth;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -184,6 +185,15 @@ function AppContent() {
   // Whether we know if the admin tab exists: personal space never has it; a lab needs its role.
   const isLabRoleResolved = !currentLabId || Boolean(currentRole) || labsLoaded;
   const { showToast: showAppToast, toastElement: appToastElement } = useActionToast();
+  const signOut = useCallback(async () => {
+    try {
+      await endSession();
+    } catch {
+      showAppToast(i18n.language.startsWith('ko')
+        ? '로그아웃하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.'
+        : 'Could not sign out. Check your connection and try again.', { tone: 'error', durationMs: 8000 });
+    }
+  }, [endSession, i18n.language, showAppToast]);
   // Lab the admin tab was last shown for (as admin), so leaving it can say why.
   const adminTabLabIdRef = useRef<string | null>(null);
   const isWelcomeOpen = useOnboardingStore((state) => state.isWelcomeOpen);
@@ -493,15 +503,6 @@ function AppContent() {
       loadSearchHistory();
     }
   }, [sessionUserId, loadSearchHistory]);
-
-  useEffect(() => {
-    if (isAuthLoading) return;
-    if (session) return;
-    const labState = useLabStore.getState();
-    if (labState.currentLabId !== null || labState.myLabs.length > 0) {
-      labState.clearLabState();
-    }
-  }, [isAuthLoading, session]);
 
   // Lost admin rights (personal space, another lab, transfer) while on the admin route: leave it.
   useEffect(() => {
@@ -919,6 +920,7 @@ function AppContent() {
   if (isOpsRoute) {
     return (
       <>
+        {appToastElement}
         <SafetyDisclaimer />
 
         <Suspense fallback={<FullScreenLoader />}>
@@ -939,6 +941,7 @@ function AppContent() {
   if (isCenterRoute) {
     return (
       <>
+        {appToastElement}
         <SafetyDisclaimer />
 
         <SafetyCenterShell
@@ -1253,9 +1256,13 @@ function AppContent() {
  * first load shows the same full-screen loader as session restore does.
  */
 function App() {
+  const auth = useAuth();
+  if (auth.isLoading) return <FullScreenLoader />;
   return (
     <Suspense fallback={<FullScreenLoader />}>
-      <AppContent />
+      <AccountBoundary userId={auth.user?.id ?? null}>
+        <AppContent auth={auth} />
+      </AccountBoundary>
     </Suspense>
   );
 }

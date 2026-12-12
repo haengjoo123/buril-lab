@@ -32,7 +32,7 @@ export function useReminderSync(options: {
                 remindersCopy(language).reminder,
                 { inspectionAvailable: inspectionAvailable && Boolean(labId) },
             );
-            await replaceReminders(planned);
+            await replaceReminders(planned, userId);
         };
         run().catch((error) => console.warn('Could not reschedule reminders:', error));
         return () => {

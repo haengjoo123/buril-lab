@@ -22,6 +22,8 @@ import { onRequestPost as exportCsv } from './analytics/export'
 import { onRequestPost as summary } from './analytics/summary'
 
 const UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const UPLOADER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const VERIFICATION_PATH = `${UPLOADER}/${UUID}/${UUID}-document.pdf`
 function jwt(aal: 'aal1' | 'aal2' = 'aal2', sub = UUID) {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
   return `${encode({ alg: 'none' })}.${encode({ sub, aal })}.signature`
@@ -352,6 +354,31 @@ describe('administrator API boundary', () => {
     expect(mocks.from).not.toHaveBeenCalled()
   })
 
+  it.each([null, 'unknown', '', 3, false])('does not broaden an invalid export outcome %s to all events', async (outcome) => {
+    const response = await exportCsv(context(
+      { from: '2026-08-01T00:00:00Z', to: '2026-08-02T00:00:00Z', reason: 'quality test', outcome },
+      '/api/admin/analytics/export',
+    ))
+    expect(response.status).toBe(400)
+    expect(mocks.from).not.toHaveBeenCalled()
+  })
+
+  it('applies the requested outcome to both the CSV query and the audit', async () => {
+    const events = query({ data: [], error: null })
+    const auditInsert = vi.fn().mockResolvedValue({ error: null })
+    mocks.from.mockImplementation((table: string) => table === 'analytics_export_audits'
+      ? { insert: auditInsert } : events)
+    const response = await exportCsv(context(
+      { from: '2026-08-01T00:00:00Z', to: '2026-08-02T00:00:00Z', reason: 'quality test', outcome: 'no_result' },
+      '/api/admin/analytics/export',
+    ))
+    expect(response.status).toBe(200)
+    expect(events.eq).toHaveBeenCalledWith('outcome', 'no_result')
+    expect(auditInsert).toHaveBeenCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ outcome: 'no_result' }),
+    }))
+  })
+
   it('does not release CSV when the export audit cannot be saved', async () => {
     const auditInsert = vi.fn().mockResolvedValue({ error: { code: '42501', message: 'audit never-expose' } })
     mocks.from.mockImplementation((table: string) => table === 'analytics_export_audits'
@@ -367,8 +394,42 @@ describe('administrator API boundary', () => {
     expect(await response.text()).not.toContain('never-expose')
   })
 
+  it.each([
+    [`${UPLOADER}/${UPLOADER}/proof.pdf`],
+    [`invalid/${UUID}/proof.pdf`],
+    [`${UPLOADER}/${UUID}/../proof.pdf`],
+    [`${UPLOADER}/${UUID}/%2e%2e%2fproof.pdf`],
+    [`${UPLOADER}/${UUID}/proof?name=test.pdf`],
+    [`${UPLOADER}/${UUID}/proof.pdf.exe`],
+  ])('does not sign an out-of-scope or malformed document key %s', async (path) => {
+    mocks.from.mockReturnValue(query({ data: { verification_document_path: path }, error: null }))
+    const response = await documentUrl(context({ centerId: UUID }, '/api/admin/safety-centers/document-url'))
+    expect(response.status).toBe(500)
+    expect(await response.text()).not.toContain(path)
+    expect(mocks.storageFrom).not.toHaveBeenCalled()
+    expect(mocks.sign).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['재직 증명서 (1).pdf', '재직 증명서 (1).pdf'],
+    ['proof&x=#file\u202e.exe', 'proof-x-file-.pdf'],
+    [null, 'document.pdf'],
+  ])('signs the attached document with a safe download name for %s', async (name, expected) => {
+    mocks.from.mockReturnValue(query({
+      data: { verification_document_path: VERIFICATION_PATH, verification_document_name: name }, error: null,
+    }))
+    const url = 'https://example.supabase.co/storage/v1/object/sign/fixture'
+    mocks.sign.mockResolvedValue({ data: { signedUrl: url }, error: null })
+    const response = await documentUrl(context({ centerId: UUID }, '/api/admin/safety-centers/document-url'))
+    expect(response.status).toBe(200)
+    expect(mocks.storageFrom).toHaveBeenCalledWith('safety-center-verifications')
+    expect(mocks.sign).toHaveBeenCalledWith(VERIFICATION_PATH, 60, { download: expected })
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.json()).toEqual({ url, expiresIn: 60, fileName: expected })
+  })
+
   it('returns no document URL after a Storage signing failure', async () => {
-    mocks.from.mockReturnValue(query({ data: { verification_document_path: 'fixture/document.pdf' }, error: null }))
+    mocks.from.mockReturnValue(query({ data: { verification_document_path: VERIFICATION_PATH }, error: null }))
     mocks.sign.mockResolvedValue({ data: null, error: { message: 'storage never-expose' } })
     const response = await documentUrl(context({ centerId: UUID }, '/api/admin/safety-centers/document-url'))
     expect(response.status).toBe(500)

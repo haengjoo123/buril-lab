@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import {
   createApiMiddleware,
   isAllowedCorsOrigin,
@@ -67,6 +68,62 @@ function setup(path = '/api/chemicals/suggest', method = 'GET', headers: Headers
   return { context, next, applyRateLimit, verifyToken, handler: createApiMiddleware({ applyRateLimit, verifyToken }) }
 }
 
+describe('Supabase access token validation', () => {
+  const env = { ...production, SUPABASE_URL: 'https://auth.invalid/', SUPABASE_JWT_SECRET: 'test-only-secret-'.repeat(4) }
+  const claims = {
+    sub: USER_ID, aud: 'authenticated', iss: 'https://auth.invalid/auth/v1',
+    role: 'authenticated', session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    exp: Math.floor(Date.now() / 1000) + 600,
+  }
+  const signed = (overrides = {}, alg = 'HS256') => new SignJWT({ ...claims, ...overrides })
+    .setProtectedHeader({ alg }).sign(new TextEncoder().encode(env.SUPABASE_JWT_SECRET))
+
+  async function check(token: string) {
+    const run = setup('/api/ai/classify', 'POST', { Authorization: `Bearer ${token}` })
+    const handler = createApiMiddleware({ applyRateLimit: run.applyRateLimit })
+    const response = await handler({ ...run.context, env })
+    return { ...run, response }
+  }
+
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined) })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('accepts a signed user session with a legacy key and a list of audiences', async () => {
+    const run = await check(await signed({ aud: ['authenticated'] }))
+    expect(run.response.status).toBe(200)
+    expect(run.context.data.userId).toBe(USER_ID)
+  })
+
+  it('accepts asymmetric sessions using the configured project key set', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('ES256')
+    const key = { ...await exportJWK(publicKey), kid: 'local-test', alg: 'ES256' }
+    const fetchKeys = vi.fn(async () => Response.json({ keys: [key] }))
+    vi.stubGlobal('fetch', fetchKeys)
+    const token = await new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: key.kid }).sign(privateKey)
+    expect((await check(token)).response.status).toBe(200)
+    expect(fetchKeys).toHaveBeenCalledWith('https://auth.invalid/auth/v1/.well-known/jwks.json', expect.anything())
+  })
+
+  it.each([
+    { iss: 'https://different.invalid/auth/v1' }, { iss: undefined }, { aud: 'anon' }, { aud: undefined },
+    { role: 'service_role' }, { role: undefined }, { exp: 1 }, { exp: undefined },
+    { session_id: undefined }, { session_id: 'invalid' }, { is_anonymous: true }, { sub: [USER_ID] },
+  ])('rejects invalid signed claims %j before any paid work', async (override) => {
+    const run = await check(await signed(override))
+    expect(run.response.status).toBe(401)
+    expect(run.applyRateLimit).not.toHaveBeenCalled()
+    expect(run.next).not.toHaveBeenCalled()
+    expect(run.context.data.userId).toBeUndefined()
+  })
+
+  it('rejects unsupported symmetric algorithms without fetching keys', async () => {
+    const fetchKeys = vi.fn()
+    vi.stubGlobal('fetch', fetchKeys)
+    expect((await check(await signed({}, 'HS512'))).response.status).toBe(401)
+    expect(fetchKeys).not.toHaveBeenCalled()
+  })
+})
+
 describe('environment-specific API CORS', () => {
   it.each(['https://burillab.com', 'https://app.buril-lab.local', 'capacitor://app.buril-lab.local'])('allows the production origin %s', (origin) => {
     expect(isAllowedCorsOrigin(origin, production)).toBe(true)
@@ -101,6 +158,27 @@ describe('environment-specific API CORS', () => {
 describe('API response boundary', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined) })
   afterEach(() => { vi.restoreAllMocks() })
+
+  it.each(['/api/chemicals/regulations-batch/', '/api/analytics/user-delete/', '/api/analytics/user-delete'])(
+    'authenticates the canonical route before parsing %s', async (path) => {
+      const run = setup(path, 'POST')
+      expect((await run.handler(run.context)).status).toBe(401)
+      expect(run.applyRateLimit).not.toHaveBeenCalled()
+      expect(run.next).not.toHaveBeenCalled()
+    },
+  )
+
+  it('protects mixed-case cabinet route matches with the same authentication policy', async () => {
+    const run = setup(`/api/Cabinets/${USER_ID}/image`, 'POST')
+    expect((await run.handler(run.context)).status).toBe(401)
+    expect(run.next).not.toHaveBeenCalled()
+  })
+
+  it('overrides cache headers on authenticated GET responses', async () => {
+    const run = setup('/api/reagents/handling-draft', 'GET', { Authorization: 'Bearer fixture-token' })
+    run.next.mockResolvedValue(Response.json({}, { headers: { 'Cache-Control': 'public, max-age=600' } }))
+    expect((await run.handler(run.context)).headers.get('Cache-Control')).toBe('no-store')
+  })
 
   it('returns JSON 404 before auth, Redis, or the SPA fallback', async () => {
     const { handler, context, next, applyRateLimit } = setup('/api/missing')

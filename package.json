@@ -94,7 +94,7 @@
     "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.8.0",
     "html2pdf.js": "^0.14.0",
-    "i18next": "^25.8.0",
+    "i18next": "^26.7.2",
     "i18next-browser-languagedetector": "^8.2.0",
     "jose": "6.2.2",
     "jsqr": "1.4.0",
@@ -113,8 +113,8 @@
     "zustand": "^5.0.9"
   },
   "devDependencies": {
-    "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "8.3.1",
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "8.3.10",
     "@cloudflare/vitest-plugin": "1.0.0",
     "@cloudflare/workers-types": "5.20260823.1",
     "@electric-sql/pglite": "^0.5.15",
@@ -135,22 +135,42 @@
     "eslint-plugin-react-refresh": "^0.4.24",
     "fake-indexeddb": "^6.2.8",
     "globals": "^16.5.0",
-    "js-yaml": "4.1.1",
+    "js-yaml": "4.3.3",
+    "jsdom": "28.1.0",
     "meshoptimizer": "1.0.1",
-    "sharp": "^0.34.4",
+    "sharp": "^0.35.6",
     "supabase": "2.115.0",
     "tailwindcss": "^4.1.18",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
-    "vite": "^7.2.4",
+    "vite": "^7.3.8",
     "vite-plugin-pwa": "^1.2.0",
-    "vitest": "^4.1.8",
+    "vitest": "^4.1.12",
     "wrangler": "4.125.0",
     "zod": "4.6.7"
   },
   "overrides": {
+    "@cloudflare/vitest-plugin": {
+      "zod": "$zod"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.12"
+    },
+    "css-what": "8.1.0",
+    "glob": "14.0.9",
     "exceljs": {
-      "unzipper": "0.12.5"
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "miniflare": {
+      "sharp": "$sharp",
+      "undici": "7.30.5"
+    },
+    "replace": {
+      "minimatch": "3.1.5"
+    },
+    "xcode": {
+      "uuid": "11.1.1"
     },
     "ws": "^8.23.1"
   }

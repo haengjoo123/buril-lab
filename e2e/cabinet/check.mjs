@@ -1,4 +1,5 @@
 // Isolated, real import UI and store. No production secrets, tables or services.
+import { checkCabinetPreviews } from './checkPreviews.mjs';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { build, preview } from 'vite';
@@ -211,6 +212,8 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
     console.log('Adjacent shelf adjustment, undo and even spacing passed on desktop and narrow viewports');
+    await checkCabinetPreviews(page, url, out);
+    assert.deepEqual(errors, []);
 } catch (error) {
     console.error(errors, (await page.locator('body').innerText()).slice(-620));
     await page.screenshot({ path: out + '/internal/review-error.png' });

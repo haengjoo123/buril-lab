@@ -49,10 +49,12 @@ export function getItemPhysicalHeight(
     return (TEMPLATE_HEIGHTS[template] || 1) * scale;
 }
 
-export const shelfWeight = (shelf: ShelfData) => shelf.heightWeight ?? DEFAULT_HEIGHT_WEIGHT;
+type ShelfHeight = Pick<ShelfData, 'level' | 'heightWeight'>;
+
+export const shelfWeight = (shelf: ShelfHeight) => shelf.heightWeight ?? DEFAULT_HEIGHT_WEIGHT;
 
 // Only the clear space is proportional. The floor and steel boards keep their thickness.
-function heightPerWeight(shelves: ShelfData[], cabinetHeight: number) {
+function heightPerWeight(shelves: ShelfHeight[], cabinetHeight: number) {
     const usable = cabinetHeight - SHELF_BOTTOM_OFFSET - (shelves.length - 1) * SHELF_BOARD_HEIGHT;
     return usable / (shelves.reduce((sum, shelf) => sum + shelfWeight(shelf), 0) || 1);
 }
@@ -61,7 +63,7 @@ export function getShelfClearanceHeight(shelves: ShelfData[], cabinetHeight: num
     return heightPerWeight(shelves, cabinetHeight) * shelfWeight(shelf);
 }
 
-export function getShelfLayout(shelves: ShelfData[], cabinetHeight: number) {
+export function getShelfLayout<T extends ShelfHeight>(shelves: T[], cabinetHeight: number) {
     const unit = heightPerWeight(shelves, cabinetHeight);
     let y = SHELF_BOTTOM_Y + SHELF_BOTTOM_OFFSET;
     return [...shelves].sort((a, b) => a.level - b.level).map(shelf => {

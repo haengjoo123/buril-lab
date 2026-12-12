@@ -61,7 +61,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({ us
                 copy.reminder,
                 { inspectionAvailable: inspectionAvailable && Boolean(labId) },
             );
-            setScheduled(await replaceReminders(planned));
+            setScheduled(await replaceReminders(planned, userId));
         } catch (error) {
             console.warn('Could not update reminders:', error);
         } finally {

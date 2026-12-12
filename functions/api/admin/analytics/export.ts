@@ -68,7 +68,7 @@ export function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? '' : String(value)
   const firstCharacter = text.charAt(0)
   const firstNonWhitespace = text.trimStart().charAt(0)
-  if ((firstNonWhitespace && '=+-@'.includes(firstNonWhitespace)) || ['\t', '\r', '\n'].includes(firstCharacter)) {
+  if ((firstNonWhitespace && '=+-@＝＋－＠'.includes(firstNonWhitespace)) || ['\t', '\r', '\n'].includes(firstCharacter)) {
     text = `'${text}`
   }
   return `"${text.replace(/"/g, '""')}"`
@@ -103,10 +103,17 @@ export const onRequestPost = async (context: {
   try { body = await context.request.json() as ExportBody } catch {
     return json({ error: 'A valid JSON body is required.' }, { status: 400 })
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ error: 'A JSON object is required.' }, { status: 400 })
+  }
+  // Only omission requests all outcomes. Do not broaden a malformed filter.
+  const { outcome } = body
+  if (outcome !== undefined && (typeof outcome !== 'string' || !VALID_OUTCOMES.has(outcome))) {
+    return json({ error: 'A valid search outcome is required.' }, { status: 400 })
+  }
   const from = typeof body.from === 'string' ? new Date(body.from) : null
   const to = typeof body.to === 'string' ? new Date(body.to) : null
   const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
-  const outcome = typeof body.outcome === 'string' && VALID_OUTCOMES.has(body.outcome) ? body.outcome : null
   if (!from || !to || !Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from) {
     return json({ error: 'A valid from/to range is required.' }, { status: 400 })
   }

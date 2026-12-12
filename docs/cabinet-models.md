@@ -46,13 +46,19 @@
 - `cabinet_shelves.height_weight`는 선반 위 빈 공간의 비중이다. 기본값은 100이고 버튼을 한 번 누르면 두 칸 사이에 10을 옮긴다. 전체 높이에서 바닥 여유 0.02와 중간 선반 한 장당 0.2를 제외한 공간을 나눠 쓴다. 각 칸은 최소 0.2, 용기 위 여유는 최소 0.05다. 단위는 3D 장면에서 사용하는 상대 단위다.
 - 본체와 각 선반의 금속 부품은 각각 하나의 메시로 묶는다. 뒷판 레일, 번호표, 용기 밑 그림자는 캔버스에서 생성한다. 선반 높이와 물품 위치가 바뀌면 관련된 면만 다시 그린다. 일반 보기의 철판은 불투명하며 뒤에 놓인 물품으로 클릭과 터치가 전달되지 않는다.
 
+## 목록 미리보기
+
+등록한 사진이 있으면 목록과 상세 영역에 그 사진을 표시한다. 사진이 없으면 저장한 치수와 선반 높이, 칸막이, 용기 종류와 위치로 정지 이미지 한 장을 만든다. 3D 화면과 같은 선반 계산과 표면 무늬에 용기별 PNG를 합성한다. 목록에서는 WebGL이나 GLB가 필요 없으며, 미리보기에는 시약명을 넣지 않는다.
+
+이미지는 목록을 보는 동안 브라우저 메모리에서만 공유한다. 목록을 갱신할 때 `layout_revision`이 바뀐 시약장은 다시 그린다. 배치를 읽거나 이미지를 만들 수 없으면 기존 아이콘을 표시한다. 사진은 **사진 변경** 또는 카드의 **⋮** 메뉴에서 등록할 수 있다.
+
 ## 재생성과 검증
 
 1. Node 22와 프로젝트 의존성을 준비한다. 미리보기와 화면 검증에는 Playwright Chromium이 필요하다.
 2. `node scripts/reagents/generate.mjs`로 GLB를 생성한다. 마지막에 `B I`와 같이 코드를 추가하면 해당 종류만 다시 만든다. 편집 원본은 [모델별 윤곽](../scripts/reagents/generate.mjs)과 [형상·재질 생성 함수](../scripts/reagents/geometry.mjs)에 있다.
 3. `node scripts/reagents/measure.mjs --json`으로 실제 파일의 치수와 삼각형 수를 읽는다. `node scripts/reagents/previews.mjs`로 선택용 PNG를 만들고 `node scripts/reagents/previews.mjs --views`로 전체·근접·정면·위·확대 비교 화면을 저장한다.
-4. `npx vitest run src/utils/reagentModels.test.ts src/features/fridge/cabinetModelDatabase.test.ts src/store/fridgeStore.test.ts src/services/aiReagentScanService.test.ts functions/api/ai/scan-label.test.ts`로 GLB, 시약장 상태, 사진 검토와 격리한 데이터베이스를 확인한다.
-5. `node e2e/cabinet/check.mjs`로 실제 등록 화면에서 엑셀 다운로드와 재입력, CSV 부분 등록, 사진 수동 검토, 배치 목록과 편집을 확인한다. 서비스 응답은 합성 데이터로 대체한다.
+4. `npx vitest run src/utils/reagentModels.test.ts src/features/fridge/cabinetModelDatabase.test.ts src/features/fridge/useCabinetPreviews.test.tsx src/store/fridgeStore.test.ts src/services/aiReagentScanService.test.ts functions/api/ai/scan-label.test.ts`로 GLB, 시약장 상태, 사진 검토와 격리한 데이터베이스를 확인한다.
+5. `node e2e/cabinet/check.mjs`로 실제 등록 화면에서 엑셀 다운로드와 재입력, CSV 부분 등록, 사진 수동 검토, 배치 목록과 편집을 확인한다. 목록에서는 정지 미리보기와 사진 우선 표시, 모바일에서의 카드 선택을 확인한다. 서비스 응답은 합성 데이터로 대체한다.
 6. `node e2e/cabinet/measure.mjs mixed`로 배포 모드의 시약장 시험 화면을 빌드한다. `mixed`는 10종씩 네 줄, `legacy`는 기존 4종 각 10개, `dense`는 10종 각 8개다. 마지막 인수에 `touch`를 추가하면 390 × 844 터치 창으로 측정한다. `node e2e/cabinet/fallback.mjs`는 mixed 빌드를 이용해 로딩 실패, 재시도와 터치 선택을 검사한다. 결과는 `output/playwright/cabinet/`에 저장된다.
 7. 같은 빌드에서 `node e2e/cabinet/frame.mjs`로 마우스와 터치가 정면에 보이는 용기를 선택하고 42도, 90도, 180도에서 벽에 가린 용기를 선택하지 않는지 검사한다. 선반 높이 조절, 되돌리기, 균등 배분과 좁은 화면에서의 편집 패널 위치는 5번 명령으로 확인한다.
 

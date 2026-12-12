@@ -40,24 +40,27 @@ export const LabContextSwitcher: React.FC = () => {
     const [isOpen, setIsOpen] = useState(false);
     const [manage, setManage] = useState<ManageRequest | null>(null);
     const [entered, setEntered] = useState<{ lab: EnteredLab; kind: LabEnteredKind; at: number } | null>(null);
+    const [joinTarget] = useState(() => typeof window === 'undefined' ? null : readLabJoinTarget(window.location.search));
 
     // The lab dialog opens from a tap; fetch it while idle so the tap does not wait on the network.
     useEffect(() => preloadWhenIdle([loadLabManagementModal]), []);
 
     useEffect(() => {
         // Invite link (?joinLab=…&lab=…): consume it once, then join or switch after labs load.
-        const joinTarget = readLabJoinTarget(window.location.search);
+        let cancelled = false;
         if (joinTarget) window.history.replaceState(window.history.state, '', withoutLabJoinParams(window.location.href));
         labService.getMyLabs()
             .then(labs => {
+                if (cancelled) return;
                 setMyLabs(labs);
                 if (!joinTarget) return;
                 if (labs.some(member => member.lab_id === joinTarget.labId)) setCurrentLabId(joinTarget.labId);
                 else setManage({ initialView: 'menu', joinTarget });
             })
             .catch(console.error)
-            .finally(() => markLabsLoaded());
-    }, [setMyLabs, setCurrentLabId, markLabsLoaded]);
+            .finally(() => { if (!cancelled) markLabsLoaded(); });
+        return () => { cancelled = true; };
+    }, [setMyLabs, setCurrentLabId, markLabsLoaded, joinTarget]);
 
     useEffect(() => {
         if (!isOpen) return;
