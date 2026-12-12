@@ -101,18 +101,28 @@ test('cabinet editor draft and Canvas identity survive repeated resizing', async
       await expect.poll(async () => {
         const dock = await cameraControls.boundingBox();
         const switcher = await modes.boundingBox();
-        // The placement tray draws a small 3D preview per bottle; the cabinet scene is the first canvas.
-        const canvas = await page.locator('canvas').first().boundingBox();
+        // All ten previews are static PNGs. Only the cabinet owns a WebGL canvas.
+        const canvas = await page.locator('canvas').boundingBox();
+        const wide = await page.locator('.fridge-panes').getAttribute('data-adaptive-wide') === 'true';
         const tray = mode === 'cabinet_mode_place'
           ? await page.getByRole('button', { name: ko('cabinet_reagent_tray_hide'), exact: true }).locator('..').boundingBox()
           : null;
         return {
           separatedFromModes: Boolean(dock && switcher && dock.y > switcher.y + switcher.height + 44),
           insideCanvas: Boolean(dock && canvas && dock.x + dock.width <= canvas.x + canvas.width),
-          atCanvasBottom: Boolean(dock && canvas && Math.abs(dock.y + dock.height - (canvas.y + canvas.height - 12)) <= 1),
-          clearOfTray: mode !== 'cabinet_mode_place' || Boolean(tray && dock && tray.y + tray.height < dock.y),
+          // On a split screen the tray is bottom-aligned and the dock is 8px above it.
+          // In a single pane the dock itself is aligned with the bottom of the canvas.
+          atCanvasBottom: Boolean(dock && canvas && Math.abs(
+            (wide && tray ? tray.y + tray.height : dock.y + dock.height) - (canvas.y + canvas.height - 12)
+          ) <= 1),
+          clearOfTray: mode !== 'cabinet_mode_place' || Boolean(tray && dock && (wide
+            ? Math.abs(tray.y - (dock.y + dock.height) - 8) <= 1
+            : tray.y + tray.height < dock.y)),
         };
       }).toEqual({ separatedFromModes: true, insideCanvas: true, atCanvasBottom: true, clearOfTray: true });
+      if (mode === 'cabinet_mode_place') {
+        await expect(page.locator('.fridge-panes [data-pane="primary"] img[src*="/models/reagents/"]')).toHaveCount(10);
+      }
       await expectNoHorizontalOverflow(page);
     }
   }
@@ -318,7 +328,10 @@ test('mobile drawer contains navigation and history while the composer stays bel
   await menu.click();
   const drawer = page.getByRole('dialog', { name: ko('nav_menu'), exact: true });
   await expect(drawer.getByRole('listitem')).toHaveCount(6);
-  await expect(drawer.getByRole('navigation').getByRole('button')).toHaveCount(4);
+  // The adaptive fixture enables lab tools. Verify each destination, including the cabinet.
+  await expect(drawer.getByRole('navigation').getByRole('button')).toHaveText([
+    ko('tab_search'), ko('tab_logs'), ko('tab_cabinet'), ko('tab_inventory'), ko('tab_tools'),
+  ]);
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(menu).toBeFocused();

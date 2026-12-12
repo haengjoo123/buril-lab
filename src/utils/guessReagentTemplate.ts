@@ -1,4 +1,5 @@
 import type { ReagentTemplateType } from '../types/fridge';
+import { MODEL_BY_TYPE } from './reagentModels';
 import { parseCapacityMeasurement } from './capacityParser';
 
 /**
@@ -26,11 +27,5 @@ export function guessTemplateFromCapacity(capacity: string): ReagentTemplateType
 }
 
 export function getWidthForTemplate(template: ReagentTemplateType): number {
-    switch (template) {
-        case 'A': return 8;
-        case 'B': return 10;
-        case 'C': return 8;
-        case 'D': return 10;
-        default: return 8;
-    }
+    return MODEL_BY_TYPE[template].width;
 }

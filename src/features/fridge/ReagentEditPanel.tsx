@@ -30,7 +30,8 @@ import { classifyChemicalWithAI } from '../../services/aiClassificationService';
 import { ResultCard } from '../../components/ResultCard';
 import type { AnalysisResult } from '../../types';
 import { CasSuggestionCard } from '../../components/CasSuggestionCard';
-import { AmberBottleIcon, PlasticContainerIcon, GlassBottleIcon, SquareBottleIcon } from './components/ContainerTypeIcons';
+import { REAGENT_MODELS } from '../../utils/reagentModels';
+import ReagentModelPreview from './components/ReagentModelPreview';
 import { getSuggestedCasInputMethod, useCasSuggestion } from '../../hooks/useCasSuggestion';
 import {
     executeReagentDisposalAction,
@@ -54,13 +55,6 @@ const REMOVE_FROM_CABINET_OPTION: { key: DisposalChoice; i18n: string; icon: Luc
     i18n: 'msc_dispose_reason_remove',
     icon: Trash2,
 };
-
-const CONTAINER_TYPES: { type: ReagentTemplateType; label: string; icon: LucideIcon; color: string }[] = [
-    { type: 'A', label: 'cabinet_container_amber', icon: AmberBottleIcon, color: 'text-amber-700 dark:text-amber-400' },
-    { type: 'B', label: 'cabinet_container_plastic', icon: PlasticContainerIcon, color: 'text-slate-500 dark:text-slate-300' },
-    { type: 'C', label: 'cabinet_container_glass', icon: GlassBottleIcon, color: 'text-cyan-700 dark:text-cyan-400' },
-    { type: 'D', label: 'cabinet_container_vial', icon: SquareBottleIcon, color: 'text-slate-600 dark:text-slate-400' },
-];
 
 const STORAGE_WARNING_PREVIEW_LIMIT = 3;
 
@@ -1022,10 +1016,11 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                 <label className={iconLabelClassName}>
                                     {t('cabinet_label_type')}
                                 </label>
-                                <div className="grid grid-cols-4 gap-1.5">
-                                    {CONTAINER_TYPES.map((ct) => (
+                                <div className="grid grid-cols-5 gap-1">
+                                    {REAGENT_MODELS.map((ct) => (
                                         <button
                                             key={ct.type}
+                                            type="button"
                                             aria-pressed={template === ct.type}
                                             onClick={() => {
                                                 setTemplate(ct.type);
@@ -1038,13 +1033,8 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-700'
                                                 }`}
                                         >
-                                            <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors ${template === ct.type
-                                                ? 'bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300'
-                                                : `bg-slate-100 dark:bg-slate-900/60 ${ct.color}`
-                                                }`}>
-                                                <ct.icon size={20} strokeWidth={1.75} aria-hidden="true" />
-                                            </span>
-                                            <span className="leading-tight text-center">{t(ct.label)}</span>
+                                            <ReagentModelPreview type={ct.type} width={36} height={38} />
+                                            <span className="leading-tight text-center">{t(ct.labelKey)}</span>
                                         </button>
                                     ))}
                                 </div>

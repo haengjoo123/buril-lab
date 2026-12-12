@@ -9,11 +9,12 @@ export function ModelPlaceholder({ failed = false }: { failed?: boolean }) {
     </mesh>;
 }
 
-export class ModelLoadBoundary extends Component<{ path: string; children: ReactNode }, { failed: boolean }> {
+export class ModelLoadBoundary extends Component<{ path: string; children: ReactNode; fallback?: ReactNode }, { failed: boolean }> {
     state = { failed: false };
     static getDerivedStateFromError() { return { failed: true }; }
     render() {
         if (!this.state.failed) return this.props.children;
+        if (this.props.fallback) return this.props.fallback;
         return <>
             <ModelPlaceholder failed />
             <Html position={[0, 0.9, 0]} center>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { isInventoryImportV2Enabled } from '../../config/featureFlags';
 import { InventoryImportModal } from './InventoryImportModal';
 import { parseImportQuantity } from './import/normalize';
@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { AppSelect } from '../../components/AppSelect';
 import type { ReagentTemplateType } from '../../types/fridge';
 import { translateLocationName } from '../../utils/i18nUtils';
-import { guessTemplateFromCapacity, getWidthForTemplate } from '../../utils/guessReagentTemplate';
+import { getWidthForTemplate } from '../../utils/guessReagentTemplate';
 import { getShelfSectionCount, normalizeShelfDividers } from '../../utils/shelfSections';
 import { parseCapacityMeasurement } from '../../utils/capacityParser';
 import { normalizeExpiryDate } from '../../utils/dateValidation';
@@ -37,7 +37,11 @@ import {
     findOtherLocationOption,
     normalizeImportToken,
     parseImportedContainerType,
+    getContainerTypeLabel,
+    isAmbiguousVial,
 } from './inventoryImportOptions';
+
+import ReagentModelPreview from '../fridge/components/ReagentModelPreview';
 
 interface InventoryCsvImportModalProps {
     isOpen: boolean;
@@ -55,6 +59,7 @@ interface ParsedCsvRow {
     source: Record<string, string>;
     input: CreateInventoryInput | null;
     selectedTemplate?: ReagentTemplateType;
+    reviewVial?: boolean;
     targetShelfLevel?: number;
     targetSectionIndex?: number;
     status: RowStatus;
@@ -221,6 +226,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
     const [step, setStep] = useState<CsvStep>('upload');
     const [rawCsvData, setRawCsvData] = useState<RawCsvData | null>(null);
     const [mapping, setMapping] = useState<ColumnMapping>({});
+    const validatedCabinets = useRef(new Map<string, CabinetImportPlacement>());
     const [rows, setRows] = useState<ParsedCsvRow[]>([]);
     const [isParsing, setIsParsing] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
@@ -256,6 +262,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
                 )
                 : rawShelfSection);
         }
+        if (row.selectedTemplate) parts.push(getContainerTypeLabel(row.selectedTemplate, t));
         return parts.join(' / ');
     };
 
@@ -374,6 +381,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         rowNumber: number,
         source: Record<string, string>,
         cabinetPlacementsById: Map<string, CabinetImportPlacement>,
+        vialChoice?: 'D' | 'I',
     ): ParsedCsvRow => {
         const reasons: string[] = [];
 
@@ -468,7 +476,8 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             ));
         }
 
-        const selectedTemplate = parseImportedContainerType(containerTypeRaw);
+        const reviewVial = storageType === 'cabinet' && isAmbiguousVial(containerTypeRaw);
+        const selectedTemplate = reviewVial ? vialChoice : parseImportedContainerType(containerTypeRaw);
         if (storageType === 'cabinet' && !containerTypeRaw) {
             reasons.push(t(
                 'inventory_csv_reason_container_type_required_cabinet',
@@ -476,10 +485,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             ));
         }
         if (storageType === 'cabinet' && containerTypeRaw && !selectedTemplate) {
-            reasons.push(t(
-                'inventory_csv_reason_container_type_invalid',
-                { defaultValue: '시약병(container_type)은 갈색병(A), 플라스틱 통(B), 유리병(C), 사각병(D) 중 하나여야 합니다.' },
-            ));
+            reasons.push(t(reviewVial ? 'inventory_csv_reason_vial_select' : 'inventory_csv_reason_container_type_invalid'));
         }
         if (storageType === 'other' && containerTypeRaw) {
             reasons.push(t(
@@ -541,6 +547,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             source,
             input,
             selectedTemplate: selectedTemplate || undefined,
+            reviewVial,
             targetShelfLevel: matchedShelf ? matchedShelf.level : undefined,
             targetSectionIndex: matchedShelf && requestedSectionIndex ? requestedSectionIndex : undefined,
             status: reasons.length === 0 ? 'valid' : 'invalid',
@@ -639,7 +646,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             // Find header row by matching aliases
             let headerRowIndex = 0;
             let maxMatches = -1;
-            const rowsToSearch = Math.min(jsonData.length, 30); // Inspect first 30 rows
+            const rowsToSearch = Math.min(jsonData.length, 64); // Include the illustrated template and its guide rows
             
             for (let i = 0; i < rowsToSearch; i++) {
                 const row = jsonData[i];
@@ -751,6 +758,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         try {
             const cabinetPlacements = await fetchCabinetPlacements();
             const cabinetPlacementsById = new Map(cabinetPlacements.map((cabinet) => [cabinet.cabinetId, cabinet]));
+            validatedCabinets.current = cabinetPlacementsById;
             const parsedRows: ParsedCsvRow[] = rawCsvData.rows.map(({ rowNumber, values }) => {
                 const source: Record<string, string> = {};
                 EXPECTED_HEADERS.forEach((key) => {
@@ -773,6 +781,16 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         }
     };
 
+    const chooseVial = (rowNumber: number, choice: 'D' | 'I') => {
+        if (isImporting) return;
+        // Revalidate the original source so choosing a bottle cannot clear other errors.
+        setRows(current => current.map(row =>
+            row.rowNumber === rowNumber && row.reviewVial && row.status !== 'imported' && row.status !== 'failed'
+                ? buildRow(rowNumber, row.source, validatedCabinets.current, choice)
+                : row,
+        ));
+    };
+
     const handleImportValidRows = async () => {
         if (isImporting) return;
         const validRows = rows.filter(row => row.status === 'valid' && row.input);
@@ -791,13 +809,16 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             setImportProgress(i);
             try {
                 const input = row.input as CreateInventoryInput;
+                if (input.storage_type === 'cabinet' && !row.selectedTemplate) {
+                    throw new Error(t('inventory_csv_reason_container_type_invalid'));
+                }
                 const created = await inventoryService.createItem(input);
                 if (!created) {
                     throw new Error(t('inventory_csv_error_create_empty_result'));
                 }
 
-                if (input.storage_type === 'cabinet' && input.cabinet_id) {
-                    const template = row.selectedTemplate || guessTemplateFromCapacity(input.capacity || '');
+                if (input.storage_type === 'cabinet' && input.cabinet_id && row.selectedTemplate) {
+                    const template = row.selectedTemplate;
                     const width = getWidthForTemplate(template);
                     const store = useFridgeStore.getState();
                     await store.loadCabinet(input.cabinet_id);
@@ -876,7 +897,8 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             return finished?.status === 'imported';
         });
 
-        if (allSucceeded && importedCount > 0) {
+        const pendingReview = nextRows.some(row => row.reviewVial && row.status !== 'imported');
+        if (allSucceeded && importedCount > 0 && !pendingReview) {
             setStep('success');
             setTimeout(() => {
                 onClose();
@@ -1158,7 +1180,24 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
                                                 ) : getStatusLabel(row.status, t)}
                                             </td>
                                             <td className="px-2 py-2 border border-slate-200 dark:border-slate-700">
-                                                {row.reasons.length > 0 ? row.reasons.join('; ') : '-'}
+                                                {row.reasons.length > 0 ? row.reasons.join(' · ') : '-'}
+                                                {row.reviewVial && row.status !== 'imported' && row.status !== 'failed' && (
+                                                    <div className="mt-1.5 flex gap-2">
+                                                        {(['D', 'I'] as const).map(type => (
+                                                            <button
+                                                                type="button"
+                                                                key={type}
+                                                                disabled={isImporting}
+                                                                aria-pressed={row.selectedTemplate === type}
+                                                                onClick={() => chooseVial(row.rowNumber, type)}
+                                                                className="flex w-24 flex-col items-center gap-1 rounded-lg border border-slate-200 p-1.5 text-center hover:border-blue-400 aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+                                                            >
+                                                                <ReagentModelPreview type={type} width={44} height={48} />
+                                                                {getContainerTypeLabel(type, t)}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}

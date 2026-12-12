@@ -3,6 +3,23 @@ import { getItemDepthPct, getItemPhysicalHeight, getItemVisualWidthPct, getShelf
 
 export interface PlacementDimensions { cabinetWidth: number; cabinetHeight: number; cabinetDepth: number }
 
+/** A resize keeps the pointer and the object's centre aligned. */
+export function resizedPlacement(position: number, width: number, scale: number) {
+    const nextWidth = width * scale;
+    return { position: position + (width - nextWidth) / 2, width: nextWidth };
+}
+
+/** Only a newly placed template may start at the smaller size. */
+export function initialPlacementScale(position: number, width: number, canShrink: boolean,
+    collides: (position: number, width: number) => boolean) {
+    if (!collides(position, width)) return 1;
+    if (canShrink) {
+        const small = resizedPlacement(position, width, 0.8);
+        if (!collides(small.position, small.width)) return 0.8;
+    }
+    return null;
+}
+
 export function hasPlacementCollision(shelves: ShelfData[], dimensions: PlacementDimensions, candidate: Pick<ReagentPlacement, 'shelfId' | 'position' | 'width' | 'depthPosition' | 'template'>, ignoreId?: string): boolean {
     const shelf = shelves.find(s => s.id === candidate.shelfId);
     const { position, width, template } = candidate;

@@ -131,6 +131,14 @@ describe('reagent label scan validation', () => {
     expect(unsupportedLegacyCode.fieldSnapshots.containerType.validation).toBe('review_required')
   })
 
+  it.each(['F', 'G', 'H', 'I', 'J', 'K', 'vial'])('requires manual confirmation for %s even at full confidence', value => {
+    const result = buildReagentLabelScanResponse({
+      fields: createConfidentFields({ containerType: { value, confidence: 1 } }),
+    })
+    expect(result.suggestedContainerType).toBeNull()
+    expect(result.reviewRequired).toBe(true)
+  })
+
   it('requires a user review when a date is readable but its label type is ambiguous', () => {
     const result = buildReagentLabelScanResponse({
       fields: createConfidentFields({

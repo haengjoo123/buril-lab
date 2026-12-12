@@ -1,32 +1,11 @@
 import type { ReagentPlacement, ReagentTemplateType, ShelfData } from '../types/fridge';
 
-export const CONTAINER_BASE_WIDTHS: Record<ReagentTemplateType, number> = {
-    A: 8,
-    B: 10,
-    C: 8,
-    D: 10,
-};
+import { byReagentType } from './reagentModels';
 
-export const TEMPLATE_DEPTHS: Record<ReagentTemplateType, number> = {
-    A: 0.37934,
-    B: 0.44560,
-    C: 0.48572,
-    D: 0.40690,
-};
-
-export const MESH_BASE_WIDTHS: Record<ReagentTemplateType, number> = {
-    A: 0.37088,
-    B: 0.44455,
-    C: 0.48773,
-    D: 0.40191,
-};
-
-export const TEMPLATE_HEIGHTS: Record<ReagentTemplateType, number> = {
-    A: 0.87685,
-    B: 0.99359,
-    C: 0.99768,
-    D: 0.99735,
-};
+export const CONTAINER_BASE_WIDTHS = byReagentType(model => model.width);
+export const TEMPLATE_DEPTHS = byReagentType(model => model.z);
+export const MESH_BASE_WIDTHS = byReagentType(model => model.x);
+export const TEMPLATE_HEIGHTS = byReagentType(model => model.y);
 
 export interface ShelfZone {
     xStart: number;

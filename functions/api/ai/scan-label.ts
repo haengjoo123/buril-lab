@@ -379,10 +379,11 @@ Extract only information that is visibly supported by the image. Return one JSON
 }
 
 Container types:
-- A: amber or brown glass bottle
-- B: plastic bottle or plastic container
-- C: clear or transparent glass bottle
-- D: vial, ampoule, or a box visibly containing vials/ampoules
+- A: standard round amber or brown glass reagent bottle
+- B: standard cylindrical plastic reagent bottle or wide-mouth jar
+- C: standard round clear or transparent glass reagent bottle
+- D: a square-bodied reagent bottle with visibly flat sides and corners
+- For a vial, ampoule, dropper, wash bottle, handled carboy, rack, kit, box, or uncertain shape, set containerType.value to null for manual review. A vial is never D. Color or material alone does not establish the shape.
 
 Rules:
 - confidence must be a number from 0 to 1 for each field

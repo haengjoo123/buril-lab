@@ -1,7 +1,12 @@
 import { postJson } from './internalApi'
 import type { ManufacturerDateType } from '../utils/manufacturerDate'
 
-export type ReagentContainerType = 'A' | 'B' | 'C' | 'D'
+const AUTO_SCAN_TYPES = ['A', 'B', 'C', 'D'] as const
+export type ReagentContainerType = typeof AUTO_SCAN_TYPES[number]
+
+export function isAutoScanType(value: unknown): value is ReagentContainerType {
+    return AUTO_SCAN_TYPES.some(type => type === value)
+}
 
 export type ReagentScanValidation =
     | 'valid'
@@ -194,7 +199,10 @@ export function getReagentScanReviewReasons(result: ReagentScanResult): string[]
     }
 
     if (!result.name.trim()) reasons.add('name_missing')
-    if (!result.suggestedContainerType) reasons.add('containerType_review_required')
+    if (!isAutoScanType(result.suggestedContainerType)
+        || snapshots.containerType?.value !== result.suggestedContainerType) {
+        reasons.add('containerType_review_required')
+    }
 
     return [...reasons]
 }

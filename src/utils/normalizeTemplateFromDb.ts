@@ -1,12 +1,11 @@
 import type { ReagentTemplateType } from '../types/fridge';
 
-/**
- * DB에 남은 구형 문자 E(옛 유리병) → C. A–D는 그대로 (마이그레이션 SQL 실행 전제).
- * @see supabase/migrations/20260323120000_cabinet_items_template_abcd.sql
- */
+import { isReagentType } from './reagentModels';
+
+// Code E was used by the original glass bottle, never reuse it for a new model.
 export function normalizeTemplateFromDb(raw: unknown): ReagentTemplateType {
     const t = String(raw ?? 'A').trim().toUpperCase();
     if (t === 'E') return 'C';
-    if (t === 'A' || t === 'B' || t === 'C' || t === 'D') return t;
+    if (isReagentType(t)) return t;
     return 'A';
 }

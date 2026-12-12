@@ -1,3 +1,4 @@
+import { initialPlacementScale } from '../../utils/cabinetPlacementValidation';
 import { getItemDepthPct, getItemVisualWidthPct } from '../../utils/reagentPlacementMetrics';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useRef, useState } from 'react';
@@ -48,7 +49,7 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
     const setPendingPlacement = useFridgeStore((state) => state.setPendingPlacement);
     const [ghostPos, setGhostPos] = useState<number | null>(null);
     const [ghostDepthPos, setGhostDepthPos] = useState<number>(50);
-    const [isValid, setIsValid] = useState(true);
+    const [ghostScale, setGhostScale] = useState<number | null>(1);
     const [warning, setWarning] = useState<string | null>(null);
 
     // 드래그(회전) vs 클릭 구분을 위한 pointerdown 좌표 추적
@@ -86,10 +87,15 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
         };
     };
 
+    const placementScale = (position: number, width: number, depth: number) =>
+        initialPlacementScale(position, width, !!draggedTemplate, (left, candidateWidth) =>
+            useFridgeStore.getState().checkCollision(shelf.id, left, candidateWidth, depth,
+                draggedTemplate?.type ?? draggedPlacement?.template, draggedItem?.id));
+
     const updatePlacementPreview = (pct: number, depthPosition: number, dragWidth: number) => {
         setGhostPos(pct);
         setGhostDepthPos(depthPosition);
-        setIsValid(!useFridgeStore.getState().checkCollision(shelf.id, pct, dragWidth, depthPosition, draggedTemplate?.type ?? draggedPlacement?.template, draggedItem?.id));
+        setGhostScale(placementScale(pct, dragWidth, depthPosition));
 
         // 모바일에서는 hover가 없으므로 탭한 지점을 즉시 프리뷰로 보여줍니다.
         // 새 용기 템플릿에는 용기 이름뿐이라 판정할 시약 정보가 없다. 이미 배치된 시약을
@@ -164,7 +170,9 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
         }
         e.stopPropagation();
 
-        if (useFridgeStore.getState().mode !== 'PLACE' || useFridgeStore.getState().checkCollision(shelf.id, nextGhostPos, draggedTemplate?.width ?? draggedPlacement?.width ?? 0, nextGhostDepthPos, draggedTemplate?.type ?? draggedPlacement?.template, draggedItem?.id)) return;
+        if (useFridgeStore.getState().mode !== 'PLACE') return;
+        const initialScale = placementScale(nextGhostPos, draggedTemplate?.width ?? draggedPlacement?.width ?? 0, nextGhostDepthPos);
+        if (!initialScale) return;
         if (isPlacedItemDrag && draggedItem) {
             if (!moveReagent(draggedItem.id, shelf.id, nextGhostPos, nextGhostDepthPos)) return;
             // 시약 이동 후 자동 저장 트리거
@@ -188,6 +196,7 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
 
         // Instead of immediate placement, set pending placement to show the modal
         setPendingPlacement({
+            initialScale,
             shelfId: shelf.id,
             position: nextGhostPos,
             depthPosition: nextGhostDepthPos,
@@ -246,15 +255,15 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
                     onPointerUp={handlePointerUp}
                 >
                     <ItemGeometry
-                        type={(draggedTemplate?.type ?? draggedPlacement!.template) as string}
-                        defaultColor={isValid ? (warning ? '#fbbf24' : '#4ade80') : '#ef4444'}
+                        type={draggedTemplate?.type ?? draggedPlacement!.template}
+                        defaultColor={ghostScale ? (warning ? '#fbbf24' : '#4ade80') : '#ef4444'}
                         opacity={0.6}
-                        scale={(draggedTemplate?.width ?? draggedPlacement!.width) / (CONTAINER_BASE_WIDTHS[draggedTemplate?.type ?? draggedPlacement!.template] || 10)}
+                        scale={(ghostScale ?? 1) * (draggedTemplate?.width ?? draggedPlacement!.width) / (CONTAINER_BASE_WIDTHS[draggedTemplate?.type ?? draggedPlacement!.template] || 10)}
                     />
-                    {warning && (
-                        <Html position={[0, 1.5, 0]} center>
-                            <div className="bg-red-500 text-white text-xs px-2 py-1 rounded shadow whitespace-nowrap animate-pulse">
-                                ⚠️ {warning}
+                    {(warning || ghostScale === null) && (
+                        <Html position={[0, 1.5, 0]} center style={{ pointerEvents: 'none' }}>
+                            <div className="w-48 rounded bg-red-600 px-2 py-1 text-center text-xs text-white shadow">
+                                {ghostScale === null ? t('msc_fridge_no_space_overlap') : warning}
                             </div>
                         </Html>
                     )}

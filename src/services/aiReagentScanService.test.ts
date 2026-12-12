@@ -59,6 +59,15 @@ describe('reagent scan automatic placement gate', () => {
         expect(canAutoPlaceReagentScan(result)).toBe(true)
     })
 
+    it.each(['F', 'G', 'H', 'I', 'J', 'K', 'vial'])('does not accept an unexpected %s response for automatic placement', type => {
+        const result = createResult()
+        // Simulate a stale or incompatible API response entering from the network.
+        Object.assign(result, { suggestedContainerType: type })
+        Object.assign(result.fieldSnapshots!.containerType, { value: type })
+        expect(canAutoPlaceReagentScan(result)).toBe(false)
+        expect(getReagentScanReviewReasons(result)).toContain('containerType_review_required')
+    })
+
     it('requires review for a low-confidence extracted field', () => {
         const result = createResult({
             fieldSnapshots: createSnapshots({
