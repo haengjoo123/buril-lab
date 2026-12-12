@@ -1012,6 +1012,9 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             batch,
             parkedBatches,
             cart: batch.components,
+            // History belongs to the account across all its labs. Never
+            // delete remote history when switching accounts or signing out.
+            recentSearches: get().batch.userId === batch.userId ? get().recentSearches : [],
             previousMatrix: userId ? readPreviousMatrix(scopeKey) : null,
             ...emptyAIState,
         });
@@ -1529,8 +1532,12 @@ export const useWasteStore = create<WasteState>((set, get) => ({
 
     recentSearches: [],
     loadSearchHistory: async () => {
+        const { batch, recentSearches } = get();
+        if (!batch.userId) return;
         // Over-fetch so case-only duplicates ("Sodium acetate"/"sodium acetate") don't shrink the list.
         const history = await searchHistoryService.getRecentSearches(10);
+        // Account changes and local edits replace the list, invalidating a pending read.
+        if (get().batch.userId !== batch.userId || get().recentSearches !== recentSearches) return;
         const seen = new Set<string>();
         set({
             recentSearches: history.filter((item) => {

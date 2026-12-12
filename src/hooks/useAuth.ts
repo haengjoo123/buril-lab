@@ -51,27 +51,31 @@ export function useAuth(): UseAuthReturn {
     });
 
     useEffect(() => {
-        // Get initial session
-        supabase.auth.getSession().then(({ data: { session } }) => {
+        // An auth event (including sign-out in another tab) supersedes an
+        // in-flight session read, even if that read completes afterwards.
+        let pendingInitialSession = true;
+        const applySession = (session: Session | null) => {
             setState({
                 session,
                 user: session?.user ?? null,
                 isLoading: false,
             });
+        };
+        supabase.auth.getSession().then(({ data: { session } }) => {
+            if (pendingInitialSession) applySession(session);
+        }).catch(() => {
+            if (pendingInitialSession) applySession(null);
         });
 
-        // Listen for auth state changes
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (_event, session) => {
-                setState({
-                    session,
-                    user: session?.user ?? null,
-                    isLoading: false,
-                });
+                pendingInitialSession = false;
+                applySession(session);
             }
         );
 
         return () => {
+            pendingInitialSession = false;
             subscription.unsubscribe();
         };
     }, []);
@@ -123,16 +127,17 @@ export function useAuth(): UseAuthReturn {
                 const question = pendingWorkMessage(await prepareToolSignOut(currentUserId), i18n.language.startsWith('ko'));
                 if (question && !window.confirm(question)) return;
             } catch { /* A failed check must not keep the user signed in. */ }
-            useInventoryHazardStore.getState().clearUser(currentUserId);
+            try { useInventoryHazardStore.getState().clearUser(currentUserId); }
+            catch { /* A storage write failure must not prevent sign-out. */ }
+            try {
+                const [{ closeToolRepository }, { cancelToolNotifications }] = await Promise.all([
+                    import('../features/tools/repository'), import('../features/tools/notifications'),
+                ]);
+                await Promise.allSettled([closeToolRepository(currentUserId), cancelToolNotifications(currentUserId)]);
+            } catch { /* Cleanup is retried on the session change. */ }
         }
-        try { if (currentUserId) {
-            const [{ closeToolRepository }, { cancelToolNotifications }] = await Promise.all([
-                import('../features/tools/repository'), import('../features/tools/notifications'),
-            ]);
-            await Promise.allSettled([closeToolRepository(currentUserId),cancelToolNotifications(currentUserId)]);
-        } } finally {
-            await supabase.auth.signOut();
-        }
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
     }, [currentUserId]);
 
     const deleteAccount = useCallback(async () => {

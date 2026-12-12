@@ -10,6 +10,25 @@ interface SafetyCenterDocumentUrlBody {
   centerId?: unknown
 }
 
+// Match buildVerificationDocumentPath in safetyCenterService. Any center manager
+// can upload, so check the center segment independently of the uploader.
+function verificationExtension(path: unknown, centerId: string): string | null {
+  if (typeof path !== 'string' || path.length > 1024) return null
+  const segments = path.split('/')
+  if (segments.length !== 3 || !isUuid(segments[0]) || segments[1] !== centerId.toLowerCase()) return null
+  return /^[\w.-]+\.(pdf|hwpx?|docx?|png|jpe?g)$/i.exec(segments[2])?.[1].toLowerCase() ?? null
+}
+
+function verificationDownloadName(name: unknown, extension: string): string {
+  // Storage inserts the download name into its URL. Preserve ordinary Unicode
+  // filenames, excluding query delimiters, path separators and direction controls.
+  const original = typeof name === 'string' ? name : ''
+  const dot = original.lastIndexOf('.')
+  const base = dot < 0 ? original : original.slice(0, dot)
+  const safeBase = base.replace(/[^\p{L}\p{M}\p{N} ._()-]+/gu, '-').trim()
+  return `${Array.from(safeBase).slice(0, 80).join('') || 'document'}.${extension}`
+}
+
 export const onRequestPost = async (context: {
   request: Request
   env: SafetyCenterAdminEnv
@@ -53,11 +72,13 @@ export const onRequestPost = async (context: {
     return json({ error: 'Verification document is not attached.' }, { status: 404 })
   }
 
+  const extension = verificationExtension(path, centerId)
+  if (!extension) return internalErrorResponse('admin.safety-centers.document.path', null)
+  const fileName = verificationDownloadName(center.verification_document_name, extension)
+
   const { data: signedUrl, error: signedUrlError } = await adminClient.storage
     .from('safety-center-verifications')
-    .createSignedUrl(path, 60, {
-      download: center.verification_document_name || undefined,
-    })
+    .createSignedUrl(path, 60, { download: fileName })
 
   if (signedUrlError) {
     return internalErrorResponse('admin.safety-centers.document.sign', signedUrlError)
@@ -66,6 +87,6 @@ export const onRequestPost = async (context: {
   return json({
     url: signedUrl.signedUrl,
     expiresIn: 60,
-    fileName: center.verification_document_name,
-  })
+    fileName,
+  }, { headers: { 'Cache-Control': 'no-store' } })
 }

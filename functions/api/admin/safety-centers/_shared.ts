@@ -38,24 +38,13 @@ export interface SafetyCenterAdminRow {
   review_note: string | null
 }
 
-export const SAFETY_CENTER_SELECT_FIELDS = [
-  'id',
-  'institution_name',
-  'institution_domain',
-  'center_name',
-  'status',
-  'created_by',
-  'approved_by',
-  'approved_at',
-  'verification_document_path',
-  'verification_document_name',
-  'verification_document_mime_type',
-  'verification_document_size',
-  'verification_document_uploaded_at',
-  'created_at',
-  'updated_at',
-  'review_reason',
-  'review_note',
-].join(', ')
+// Keep the explicit field list as a literal so Supabase can infer the selected columns.
+export const SAFETY_CENTER_SELECT_FIELDS = `
+  id, institution_name, institution_domain, center_name, status,
+  created_by, approved_by, approved_at,
+  verification_document_path, verification_document_name, verification_document_mime_type,
+  verification_document_size, verification_document_uploaded_at,
+  created_at, updated_at, review_reason, review_note
+`
 
 export { json, internalErrorResponse, requireFeedbackAdmin }

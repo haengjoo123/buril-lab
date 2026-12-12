@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Trash2, Edit2, MapPin, Camera, ClipboardList, History, ArrowRight, MoreVertical, Beaker, Lock } from 'lucide-react';
+import { Trash2, Edit2, MapPin, Camera, ClipboardList, History, ArrowRight, MoreVertical, Lock } from 'lucide-react';
 import type { Cabinet } from '../../../services/cabinetService';
 import { isCabinetLockRulesEnabled } from '../../../config/featureFlags';
 import { useTranslation } from 'react-i18next';
+import { CabinetPreviewImage } from './CabinetPreviewImage';
 
 interface CabinetCardProps {
     cabinet: Cabinet;
+    previewSrc?: string;
     isSelected?: boolean;
     /** The whole card is one tap target. */
     onClick: () => void;
@@ -27,6 +29,7 @@ const CountPlaceholder = () => (
 
 export function CabinetCard({
     cabinet,
+    previewSrc,
     isSelected = false,
     onClick,
     onEdit,
@@ -97,9 +100,7 @@ export function CabinetCard({
                 {cabinet.image_url ? (
                     <img src={cabinet.image_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
                 ) : (
-                    <div className="flex h-full w-full items-center justify-center text-slate-300 dark:text-slate-500">
-                        <Beaker className="h-6 w-6 lg:h-8 lg:w-8" aria-hidden="true" />
-                    </div>
+                    <CabinetPreviewImage src={previewSrc} />
                 )}
             </div>
 

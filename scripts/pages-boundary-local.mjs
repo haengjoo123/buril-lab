@@ -13,6 +13,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const WRANGLER = path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js')
 const HOST = '127.0.0.1'
 const TEST_SUBJECT = 'cc395340-43a7-477e-a4df-96e1aec8b621'
+const TEST_AUTH_URL = 'https://local-auth.invalid'
 // Deliberately public fixture material, like a unit-test key. This is not a
 // Supabase credential and is never accepted by any hosted project.
 const LOCAL_ONLY_JWT_FIXTURE = 'pages-boundary-local-only-fake-signing-material-never-deploy'
@@ -138,6 +139,7 @@ export async function startPagesBoundaryLocal({ port: requestedPort = 0 } = {}) 
       send_metrics: false,
       vars: {
         APP_ENVIRONMENT: 'production',
+        SUPABASE_URL: TEST_AUTH_URL,
         PUBLIC_APP_ORIGIN: 'https://burillab.com',
       },
     }, null, 2)}\n`)
@@ -186,7 +188,8 @@ export async function startPagesBoundaryLocal({ port: requestedPort = 0 } = {}) 
       origin,
       close,
       async syntheticAuthorization({ subject = TEST_SUBJECT, expiresIn = '2m' } = {}) {
-        const token = await new SignJWT({ role: 'authenticated' })
+        const token = await new SignJWT({ role: 'authenticated', session_id: 'bb395340-43a7-477e-a4df-96e1aec8b621' })
+          .setIssuer(`${TEST_AUTH_URL}/auth/v1`).setAudience('authenticated')
           .setProtectedHeader({ alg: 'HS256' }).setSubject(subject)
           .setIssuedAt().setExpirationTime(expiresIn)
           .sign(new TextEncoder().encode(LOCAL_ONLY_JWT_FIXTURE))

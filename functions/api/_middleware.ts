@@ -106,7 +106,7 @@ function withResponseHeaders(
   headers.set('Referrer-Policy', 'no-referrer')
   headers.set('X-Frame-Options', 'DENY')
   if (isProductionEnvironment(env)) headers.set('Strict-Transport-Security', 'max-age=86400')
-  if (request.method !== 'GET' || isSensitiveApiPath(new URL(request.url).pathname) || response.status >= 400) {
+  if (request.method !== 'GET' || isProtectedApiPath(policy.id) || isSensitiveApiPath(policy.id) || response.status >= 400) {
     headers.set('Cache-Control', 'no-store')
   }
   // Clone headers so upstream Responses with immutable headers are also safe.
@@ -200,7 +200,8 @@ const PROTECTED_API_PATTERNS = [
   /^\/api\/voice\//,
   /^\/api\/reagents\//,
   /^\/api\/waste\//,
-  /^\/api\/chemicals\/regulations-batch$/,
+  /^\/api\/chemicals\/regulations-batch\/?$/,
+  /^\/api\/analytics\/user-delete\/?$/,
 ] as const
 
 export function isProtectedApiPath(path: string): boolean {
@@ -228,31 +229,36 @@ export function shouldFailClosedOnRateLimitError(path: string, category: RateLim
     || (category !== null && category !== 'ANALYTICS')
 }
 
-function getSupabaseJwks(env: Env) {
-  const supabaseUrl = env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim()
-  if (!supabaseUrl) return null
-  if (!supabaseJwksCache.has(supabaseUrl)) {
-    supabaseJwksCache.set(supabaseUrl, jose.createRemoteJWKSet(new URL(`${supabaseUrl}/auth/v1/.well-known/jwks.json`)))
+function getSupabaseJwks(issuer: string) {
+  let jwks = supabaseJwksCache.get(issuer)
+  if (!jwks) {
+    jwks = jose.createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`))
+    supabaseJwksCache.set(issuer, jwks)
   }
-  return supabaseJwksCache.get(supabaseUrl) || null
+  return jwks
 }
 
 async function verifySupabaseToken(token: string, env: Env) {
+  const url = env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim()
+  if (!url) throw new Error('Supabase issuer is not configured.')
+  const issuer = `${url.replace(/\/+$/, '')}/auth/v1`
+  const options = { issuer, audience: 'authenticated', requiredClaims: ['exp', 'sub', 'role', 'session_id'] }
   const { alg } = jose.decodeProtectedHeader(token)
-  if (alg?.startsWith('HS') && env.SUPABASE_JWT_SECRET) {
-    const { payload } = await jose.jwtVerify(token, new TextEncoder().encode(env.SUPABASE_JWT_SECRET))
-    return payload
+  // Keep legacy projects working without letting the token select its issuer or key source.
+  let payload: jose.JWTPayload
+  if (alg === 'HS256' && env.SUPABASE_JWT_SECRET) {
+    const key = new TextEncoder().encode(env.SUPABASE_JWT_SECRET)
+    payload = (await jose.jwtVerify(token, key, { ...options, algorithms: ['HS256'] })).payload
+  } else if (alg === 'ES256' || alg === 'RS256') {
+    payload = (await jose.jwtVerify(token, getSupabaseJwks(issuer), { ...options, algorithms: ['ES256', 'RS256'] })).payload
+  } else {
+    throw new Error('Unsupported token signing method.')
   }
-  const jwks = getSupabaseJwks(env)
-  if (jwks) {
-    const { payload } = await jose.jwtVerify(token, jwks)
-    return payload
+  if (payload.role !== 'authenticated' || payload.is_anonymous === true
+    || typeof payload.session_id !== 'string' || !UUID_PATTERN.test(payload.session_id)) {
+    throw new Error('A signed-in user session is required.')
   }
-  if (env.SUPABASE_JWT_SECRET) {
-    const { payload } = await jose.jwtVerify(token, new TextEncoder().encode(env.SUPABASE_JWT_SECRET))
-    return payload
-  }
-  throw new Error('Supabase JWT verification is not configured.')
+  return payload
 }
 
 async function applyUpstashRateLimit(
@@ -347,7 +353,7 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
     if (authHeader?.startsWith('Bearer ')) {
       try {
         const payload = await verifyToken(authHeader.substring(7), env)
-        if (payload.sub && UUID_PATTERN.test(payload.sub)) {
+        if (typeof payload.sub === 'string' && UUID_PATTERN.test(payload.sub)) {
           identifier = payload.sub
           isUser = true
           context.data.userId = payload.sub
@@ -359,19 +365,20 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
         authVerificationFailed = true
       }
     }
-    if (!isUser && LIMIT_CONFIGS.ANALYTICS.pattern.test(path)) {
+    // Always authorize and meter the same canonical route that selected the handler.
+    if (!isUser && LIMIT_CONFIGS.ANALYTICS.pattern.test(policy.id)) {
       const guestSubject = request.headers.get('X-Buril-Guest-Subject')
       identifier = guestSubject && UUID_PATTERN.test(guestSubject)
         ? `guest:${guestSubject.toLowerCase()}` : 'analytics-guest-unidentified'
     }
-    if (isProtectedApiPath(path) && !isUser) {
+    if (isProtectedApiPath(policy.id) && !isUser) {
       return respond(json({
         error: authVerificationFailed ? 'Invalid authentication token.' : 'Authentication is required.',
         code: authVerificationFailed ? 'INVALID_AUTH_TOKEN' : 'AUTH_REQUIRED',
       }, { status: 401 }))
     }
 
-    const category = resolveRateLimitCategory(path)
+    const category = resolveRateLimitCategory(policy.id)
     const config: RateLimitConfig = category
       ? (isUser ? LIMIT_CONFIGS[category].user : LIMIT_CONFIGS[category].ip)
       : { count: 50, window: '1 m' }
@@ -384,7 +391,7 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
     } catch {
       rateLimit = null
       safeLog('api_rate_limit_unavailable', { requestId, route: policy.id, category })
-      if (shouldFailClosedOnRateLimitError(path, category)) {
+      if (shouldFailClosedOnRateLimitError(policy.id, category)) {
         return respond(json({
           error: 'Request limiting is temporarily unavailable.', code: 'RATE_LIMIT_UNAVAILABLE',
         }, { status: 503, headers: { 'Retry-After': '60' } }))

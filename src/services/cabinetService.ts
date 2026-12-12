@@ -15,6 +15,7 @@ export interface Cabinet {
     location?: string;
     image_url?: string;
     image_path?: string;
+    layout_revision?: number;
     width: number;
     height: number;
     depth: number;
@@ -29,6 +30,22 @@ export interface CabinetDimensions {
     width: number;
     height: number;
     depth: number;
+}
+
+export type CabinetPreviewShelf = Pick<ShelfData, 'level' | 'heightWeight' | 'dividers'> & {
+    items: Pick<ReagentPlacement, 'template' | 'position' | 'width' | 'depthPosition'>[];
+};
+
+type PreviewRow = {
+    cabinet_id: string;
+    level: number;
+    height_weight: number;
+    dividers: number[] | string | null;
+    cabinet_items: { template: string; position: number; width: number; depth_position: number | null }[];
+};
+
+function readDividers(value: PreviewRow['dividers']): number[] {
+    return typeof value === 'string' ? JSON.parse(value) : (value ?? []);
 }
 
 export interface CabinetTrashEntry { id: string; deleted_at: string; expires_at: string; payload: { shelves: unknown[]; items: { name: string }[] } }
@@ -107,6 +124,36 @@ export const cabinetService = {
             console.error('Private cabinet image URLs are temporarily unavailable');
             return privateCabinets;
         }
+    },
+
+    // A list preview needs only geometry. In particular, it must never replace the
+    // revision and deletion snapshot held by an open cabinet editor.
+    async getCabinetPreviewShelves(cabinetIds: string[], signal: AbortSignal) {
+        const { data, error } = await supabase
+            .from('cabinet_shelves')
+            .select('cabinet_id,level,height_weight,dividers,cabinet_items(template,position,width,depth_position)')
+            .in('cabinet_id', cabinetIds)
+            .abortSignal(signal)
+            .overrideTypes<PreviewRow[], { merge: false }>();
+        if (error) throw error;
+
+        const shelves = new Map<string, CabinetPreviewShelf[]>();
+        for (const row of data ?? []) {
+            const group = shelves.get(row.cabinet_id) ?? [];
+            group.push({
+                level: row.level,
+                heightWeight: row.height_weight,
+                dividers: readDividers(row.dividers),
+                items: row.cabinet_items.map(item => ({
+                    template: normalizeTemplateFromDb(item.template),
+                    position: Number(item.position),
+                    width: Number(item.width),
+                    depthPosition: Number(item.depth_position ?? 50),
+                })),
+            });
+            shelves.set(row.cabinet_id, group);
+        }
+        return shelves;
     },
 
     async createCabinet(name: string, location?: string, width = 5, height = 9, depth = 2): Promise<Cabinet> {
@@ -237,7 +284,7 @@ export const cabinetService = {
                 id: shelf.id,
                 level: shelf.level,
                 heightWeight: shelf.height_weight,
-                dividers: typeof shelf.dividers === 'string' ? JSON.parse(shelf.dividers) : (shelf.dividers || []),
+                dividers: readDividers(shelf.dividers),
                 items: shelfItems
             };
         });

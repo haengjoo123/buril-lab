@@ -103,6 +103,12 @@ const DEFAULT_CABINET_WIDTH = 5;
 const DEFAULT_CABINET_HEIGHT = 9;
 const DEFAULT_CABINET_DEPTH = 2;
 let cabinetLoadSequence = 0;
+/** Forget the open cabinet and invalidate its pending reads without editing its contents. */
+export function resetCabinetSession(): void {
+    cabinetLoadSequence += 1;
+    useFridgeStore.setState(useFridgeStore.getInitialState(), true);
+}
+
 const GHS_IN_FLIGHT_ITEM_IDS = new Set<string>();
 const CABINET_SAVE_QUEUES = new Map<string, Promise<void>>();
 
@@ -264,7 +270,11 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
 
     loadCabinet: async (cabinetId: string, options?: LoadCabinetOptions) => {
         const pendingSave = CABINET_SAVE_QUEUES.get(cabinetId);
-        if (pendingSave) await pendingSave.catch(() => undefined);
+        if (pendingSave) {
+            const sequenceBeforeSave = cabinetLoadSequence;
+            await pendingSave.catch(() => undefined);
+            if (sequenceBeforeSave !== cabinetLoadSequence) return;
+        }
         const requestSequence = ++cabinetLoadSequence;
         const previousState = get();
         const isSameCabinet = previousState.cabinetId === cabinetId;

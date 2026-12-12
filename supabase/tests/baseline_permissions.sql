@@ -90,8 +90,8 @@ select is(
       and c.relkind in ('r', 'p')
       and r.rolname = 'anon'
   ),
-  24::bigint,
-  'anon has the reviewed effective table GRANT set after Ops7 Contract'
+  21::bigint,
+  'anon has no grant on labs or either cabinet history table'
 );
 
 select is(
@@ -105,8 +105,8 @@ select is(
       and c.relkind in ('r', 'p')
       and r.rolname = 'authenticated'
   ),
-  42::bigint,
-  'authenticated has the reviewed explicit table GRANT set'
+  41::bigint,
+  'authenticated has the reviewed table grants with labs limited to column grants'
 );
 
 select is(

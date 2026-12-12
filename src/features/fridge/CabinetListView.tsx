@@ -6,6 +6,8 @@ import { auditService, type AuditLog } from '../../services/auditService';
 import { useLabStore } from '../../store/useLabStore';
 import { useFridgeStore } from '../../store/fridgeStore';
 import { CabinetCard } from './components/CabinetCard';
+import { CabinetPreviewImage } from './components/CabinetPreviewImage';
+import { useCabinetPreviews } from './useCabinetPreviews';
 import { CustomDialog } from '../../components/CustomDialog';
 import { CabinetFormDialog } from './components/CabinetFormDialog';
 import { isCabinetLockRulesEnabled } from '../../config/featureFlags';
@@ -52,6 +54,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     const showOnboardingGuide = useOnboardingStore((state) => state.hasCompletedWelcome && !state.hasSkippedOnboarding && !state.seenGuides.cabinetList);
     const markGuideSeen = useOnboardingStore((state) => state.markGuideSeen);
     const [cabinets, setCabinets] = useState<Cabinet[]>([]);
+    const previewFor = useCabinetPreviews(cabinets);
     const [isLoading, setIsLoading] = useState(true);
     const [loadedLabId, setLoadedLabId] = useState<string | null | undefined>(undefined);
     const [isCreating, setIsCreating] = useState(false);
@@ -771,6 +774,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
                         >
                             <CabinetCard
                                 cabinet={cabinet}
+                                previewSrc={previewFor(cabinet)}
                                 isSelected={isSelected}
                                 onClick={() => {
                                     // Phones open the cabinet in one tap; side-by-side layouts
@@ -834,26 +838,24 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
                         {selectedCabinet ? (
                             <div className="mt-5 space-y-5">
                                 <div className="flex gap-4">
-                                    <button
-                                        type="button"
-                                        onClick={(e) => handleImageClick(e, selectedCabinet.id)}
-                                        className="group relative h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-slate-100 text-slate-400 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
-                                        title={t('cabinet_card_change_photo')}
-                                        aria-label={t('cabinet_card_change_photo')}
-                                    >
-                                        {selectedCabinet.image_url ? (
-                                            <>
-                                                <img src={selectedCabinet.image_url} alt={selectedCabinet.name} className="h-full w-full object-cover" />
-                                                <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45 opacity-0 transition-opacity group-hover:opacity-100">
-                                                    <Camera className="h-6 w-6 text-white" />
-                                                </span>
-                                            </>
-                                        ) : (
-                                            <div className="flex h-full w-full items-center justify-center">
-                                                <Camera className="h-8 w-8" />
-                                            </div>
-                                        )}
-                                    </button>
+                                    {selectedCabinet.image_url ? (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => handleImageClick(e, selectedCabinet.id)}
+                                            className="group relative h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800"
+                                            title={t('cabinet_card_change_photo')}
+                                            aria-label={t('cabinet_card_change_photo')}
+                                        >
+                                            <img src={selectedCabinet.image_url} alt={selectedCabinet.name} className="h-full w-full object-cover" />
+                                            <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45 opacity-0 transition-opacity group-hover:opacity-100">
+                                                <Camera className="h-6 w-6 text-white" />
+                                            </span>
+                                        </button>
+                                    ) : (
+                                        <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-lg">
+                                            <CabinetPreviewImage src={previewFor(selectedCabinet)} />
+                                        </div>
+                                    )}
                                     <div className="min-w-0 flex-1">
                                         <h4 className="truncate text-xl font-bold text-slate-900 dark:text-slate-100">{selectedCabinet.name}</h4>
                                         {selectedCabinet.location && (
