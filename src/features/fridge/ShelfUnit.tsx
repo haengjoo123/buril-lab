@@ -7,6 +7,7 @@ import type { ShelfData } from '../../types/fridge';
 import { useFridgeStore } from '../../store/fridgeStore';
 import { ReagentItem, ItemGeometry, CONTAINER_BASE_WIDTHS } from './ReagentItem';
 import { Divider } from './Divider';
+import { ShelfBoard } from './ShelfBoard';
 import { checkShelfCompatibility, type StorageCompatMark } from '../../utils/storageCompatibilityChecker';
 import { Html } from '@react-three/drei';
 import { useTranslation } from 'react-i18next';
@@ -18,14 +19,11 @@ interface ShelfUnitProps {
     shelfDepth: number;
     cellHeight: number;
     onShelfFocus?: (shelfLocalY: number) => void;
-    shelfHeight?: number;
     /** PLACE 모드에서 비선택 선반 시각적 비활성화 */
     isDimmed?: boolean;
     isDarkMode?: boolean;
     compatMarks?: Map<string, StorageCompatMark>;
 }
-
-const DEFAULT_SHELF_HEIGHT = 0.2;
 
 export const ShelfUnit: React.FC<ShelfUnitProps> = ({
     shelf,
@@ -34,7 +32,6 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
     shelfDepth,
     cellHeight,
     onShelfFocus,
-    shelfHeight = DEFAULT_SHELF_HEIGHT,
     isDimmed = false,
     isDarkMode = false,
     compatMarks,
@@ -210,26 +207,18 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
         document.body.style.cursor = 'default';
     };
 
-    const shelfColor = isDarkMode
-        ? (ghostPos !== null ? '#334155' : '#263244')
-        : (ghostPos !== null ? '#f8f6f3' : '#e8e6e1');
-    const shelfOpacity = isDimmed ? 0.35 : 1;
-
     return (
         <group position={position}>
-            {/* Shelf Base - Drop Target */}
-            <mesh
-                receiveShadow
-                position={[0, -shelfHeight / 2, 0]}
+            <group
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerEnter={handlePointerEnter}
                 onPointerLeave={handlePointerLeave}
                 onPointerUp={handlePointerUp}
             >
-                <boxGeometry args={[shelfWidth, shelfHeight, shelfDepth]} />
-                <meshStandardMaterial key={isDimmed ? 'dimmed' : 'normal'} color={shelfColor} transparent opacity={shelfOpacity} depthWrite={!isDimmed} />
-            </mesh>
+                <ShelfBoard shelf={shelf} shelfWidth={shelfWidth} shelfDepth={shelfDepth} cellHeight={cellHeight}
+                    isDimmed={isDimmed} isDarkMode={isDarkMode} preview={ghostPos !== null} />
+            </group>
 
             {/* Items */}
             {shelf.items.map((item) => (

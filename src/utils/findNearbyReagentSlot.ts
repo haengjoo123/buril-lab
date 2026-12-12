@@ -1,5 +1,5 @@
 import type { ReagentPlacement, ShelfData } from '../types/fridge';
-import { getItemDepthPct, getItemVisualWidthPct, getShelfZones } from './reagentPlacementMetrics';
+import { getItemDepthPct, getItemVisualWidthPct, getItemPhysicalHeight, getShelfClearanceMap, getShelfZones } from './reagentPlacementMetrics';
 
 export interface NearbyReagentSlot {
     shelfId: string;
@@ -11,6 +11,7 @@ interface FindNearbyReagentSlotInput {
     shelves: ShelfData[];
     referenceItem: ReagentPlacement;
     cabinetWidth: number;
+    cabinetHeight: number;
     cabinetDepth: number;
     gapXPct?: number;
     gapZPct?: number;
@@ -177,6 +178,7 @@ export function findNearbyReagentSlot({
     shelves,
     referenceItem,
     cabinetWidth,
+    cabinetHeight,
     cabinetDepth,
     gapXPct = DEFAULT_GAP_X_PCT,
     gapZPct = DEFAULT_GAP_Z_PCT,
@@ -184,6 +186,8 @@ export function findNearbyReagentSlot({
     depthStep = DEFAULT_DEPTH_STEP,
 }: FindNearbyReagentSlotInput): NearbyReagentSlot | null {
     const orderedShelves = buildOrderedShelves(shelves, referenceItem.shelfId);
+    const clearances = getShelfClearanceMap(shelves, cabinetHeight);
+    const requiredHeight = getItemPhysicalHeight(referenceItem.template, referenceItem.width) + 0.05;
     const referenceDepthPosition = referenceItem.depthPosition ?? 50;
     const referenceShelf = orderedShelves.find((shelf) => shelf.id === referenceItem.shelfId) || null;
     const adjacentShelves = orderedShelves.filter((shelf) => shelf.id !== referenceItem.shelfId);
@@ -197,6 +201,7 @@ export function findNearbyReagentSlot({
             onlyReferenceDepth?: boolean;
         }
     ): NearbyReagentSlot | null => {
+        if (requiredHeight > (clearances.get(shelf.id) ?? 0) + 1e-9) return null;
         let bestCandidate: NearbyReagentSlot | null = null;
         let bestScore = Number.POSITIVE_INFINITY;
         const zones = getShelfZones(shelf.dividers);

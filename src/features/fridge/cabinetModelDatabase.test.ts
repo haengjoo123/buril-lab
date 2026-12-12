@@ -39,6 +39,7 @@ it('keeps cabinet save, bulk move and trash geometry in sync with all GLBs', asy
             'cabinet-restore-assertions',
             'cabinet-nonspatial-assertions',
             'cabinet-model-assertions',
+            'cabinet-height-assertions',
         ]) {
             try {
                 await db.exec(fixture(test));

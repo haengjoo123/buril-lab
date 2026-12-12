@@ -13,6 +13,8 @@ import { useLabStore } from './useLabStore';
 import { buildCabinetAutoLayoutPlan } from '../utils/cabinetAutoLayoutPlanner';
 import { findNearbyReagentSlot } from '../utils/findNearbyReagentSlot';
 import {
+    DEFAULT_HEIGHT_WEIGHT,
+    shelfWeight,
     getItemDepthPct,
     getItemVisualWidthPct,
 } from '../utils/reagentPlacementMetrics';
@@ -181,11 +183,16 @@ function getLayoutTransientCleanup(state: FridgeStore, shelves: ShelfData[]): Pa
     return patch;
 }
 
+function heightDistributionChanged(before: ShelfData[], after: ShelfData[]) {
+    return before.length !== after.length || before.some((shelf, index) => shelfWeight(shelf) !== shelfWeight(after[index]));
+}
+
 function createLayoutStorePatch(state: FridgeStore, shelves: ShelfData[]): Partial<FridgeStore> | null {
     if (state.isLoadingCabinet || state.isApplyingCompatibilityPlan || (state.cabinetId && state.loadedCabinetId !== state.cabinetId)) return null;
     const historyChange = createCabinetLayoutHistoryChange(state, shelves);
     if (!historyChange || !shelves.length) return null;
-    if (shelves.length > state.shelves.length && !isCabinetLayoutValid(shelves, state)) return null;
+    if (shelves.length >= state.shelves.length && heightDistributionChanged(state.shelves, shelves)
+        && !isCabinetLayoutValid(shelves, state)) return null;
     if (shelves.length === state.shelves.length && shelves.some(shelf => {
         const previous = state.shelves.find(s => s.id === shelf.id);
         const dividersChanged = JSON.stringify(previous?.dividers) !== JSON.stringify(shelf.dividers);
@@ -427,6 +434,25 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         return createLayoutStorePatch(state, nextShelves) ?? state;
     }),
 
+    adjustShelfHeight: (upperShelfId, direction) => {
+        const state = get();
+        const upper = state.shelves.find(s => s.id === upperShelfId);
+        const lower = upper && state.shelves.find(s => s.level === upper.level - 1);
+        if (!upper || !lower) return false;
+        // Moving one board transfers free space between its two neighbours only.
+        const step = direction === 'up' ? 10 : -10;
+        const next = state.shelves.map(shelf => {
+            if (direction === 'reset') return { ...shelf, heightWeight: DEFAULT_HEIGHT_WEIGHT };
+            if (shelf !== lower && shelf !== upper) return shelf;
+            return { ...shelf, heightWeight: shelfWeight(shelf) + (shelf === lower ? step : -step) };
+        });
+        if (next.some(s => shelfWeight(s) < 1 || shelfWeight(s) > 10000)) return false;
+        const patch = createLayoutStorePatch(state, next);
+        if (!patch) return false;
+        set(patch);
+        return true;
+    },
+
     removeShelf: (shelfId) => set(state => {
         if (state.shelves.length <= 1) return state;
         const next = state.shelves.filter(s => s.id !== shelfId);
@@ -571,7 +597,8 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
     undoCabinetLayout: () => {
         const state = get();
         const historyChange = undoCabinetLayoutHistory(state);
-        if (!historyChange) return false;
+        if (!historyChange || (heightDistributionChanged(state.shelves, historyChange.shelves)
+            && !isCabinetLayoutValid(historyChange.shelves, state))) return false;
 
         set({
             ...historyChange,
@@ -588,7 +615,8 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
     redoCabinetLayout: () => {
         const state = get();
         const historyChange = redoCabinetLayoutHistory(state);
-        if (!historyChange) return false;
+        if (!historyChange || (heightDistributionChanged(state.shelves, historyChange.shelves)
+            && !isCabinetLayoutValid(historyChange.shelves, state))) return false;
 
         set({
             ...historyChange,
@@ -786,8 +814,9 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
 
         const slot = findNearbyReagentSlot({
             shelves: state.shelves,
-            referenceItem,
+            referenceItem: { ...referenceItem, template: itemData.template, width: itemData.width },
             cabinetWidth: state.cabinetWidth,
+            cabinetHeight: state.cabinetHeight,
             cabinetDepth: state.cabinetDepth,
         });
 

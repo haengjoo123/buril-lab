@@ -62,6 +62,20 @@ describe('versioned cabinet snapshots', () => {
         expect(rpcMock).toHaveBeenLastCalledWith('save_cabinet_state_v2', expect.objectContaining({ p_expected_revision: 12, p_removed_shelf_ids: ['shelf'], p_removed_item_ids: ['item'] }));
     });
 
+    it('round-trips custom shelf weights in the revisioned save', async () => {
+        rpcMock.mockResolvedValueOnce({ data: {
+            cabinet: { name: 'Test', width: 5, height: 9, depth: 2, layout_revision: 4 },
+            shelves: [{ id: 's1', level: 0, height_weight: 120, dividers: [] }], items: [],
+        }, error: null });
+        const { shelves } = await cabinetService.getCabinetDetails(cabinetId);
+        expect(shelves[0].heightWeight).toBe(120);
+        rpcMock.mockResolvedValueOnce({ data: 5, error: null });
+        await cabinetService.saveCabinetState(cabinetId, shelves, { width: 5, height: 9, depth: 2 });
+        expect(rpcMock).toHaveBeenLastCalledWith('save_cabinet_state_v2', expect.objectContaining({
+            p_shelves: [expect.objectContaining({ id: 's1', height_weight: 120 })],
+        }));
+    });
+
     it('uses the server clock for listing trash and never requests permanent deletion from the browser', async () => {
         rpcMock.mockResolvedValueOnce({ data: [], error: null });
         expect(await cabinetService.getTrash(cabinetId)).toEqual([]);

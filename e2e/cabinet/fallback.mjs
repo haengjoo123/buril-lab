@@ -6,7 +6,7 @@ import { preview } from 'vite';
 const out = 'output/playwright/cabinet';
 const server = await preview({
     configFile: 'e2e/adaptive/vite.config.ts',
-    build: { outDir: out + '/internal/mixed' },
+    build: { outDir: out + '/internal/' + (process.env.CABINET_BUILD_DIR || 'mixed') },
     preview: { host: '127.0.0.1', port: 4321 },
 });
 const browser = await chromium.launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
