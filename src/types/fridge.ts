@@ -70,6 +70,7 @@ export interface PendingPlacement {
 export interface ShelfData {
     id: string;
     level: number; // Vertical level (0 = bottom)
+    heightWeight?: number; // Share of the clear space above this board, default 100.
     dividers: number[]; // Positions of dividers (0-100%)
     items: ReagentPlacement[];
 }
@@ -163,6 +164,7 @@ export interface FridgeState {
 
     // Actions
     addShelf: () => void;
+    adjustShelfHeight: (upperShelfId: string, direction: 'up' | 'down' | 'reset') => boolean;
     removeShelf: (shelfId: string) => void;
     addDivider: (shelfId: string, position: number) => void;
     addVerticalPanel: (position?: number) => void;

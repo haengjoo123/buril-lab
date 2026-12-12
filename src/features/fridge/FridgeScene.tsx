@@ -14,10 +14,7 @@ import { CabinetEnvironment } from './CabinetEnvironment';
 import { CabinetModelReadyContext } from './cabinetModelReadyContext';
 import type { StorageCompatMark } from '../../utils/storageCompatibilityChecker';
 
-/** CabinetFrame과 동일 */
-const SHELF_BOTTOM_Y = -0.25;
-/** 선반 두께 (ShelfUnit SHELF_HEIGHT와 동일) */
-const SHELF_HEIGHT = 0.2;
+import { getShelfLayout, SHELF_BOTTOM_Y } from '../../utils/reagentPlacementMetrics';
 
 /** 정면 위 약 30도 각도 - 시약 배치 시 고정 시점 */
 const PLACE_ELEVATION_DEG = 30; // 수평선 기준 위 30도
@@ -26,6 +23,7 @@ const PLACE_ELEVATION_RAD = PLACE_ELEVATION_DEG * (Math.PI / 180);
 function useCabinetCamera(
     cabinetWidth: number,
     cabinetHeight: number,
+    cabinetDepth: number,
     mode: 'VIEW' | 'EDIT' | 'PLACE',
     aspect: number
 ) {
@@ -34,20 +32,19 @@ function useCabinetCamera(
         // FOV = 52. Math.tan(26 * PI/180) = 0.4877
         const fovFactor = 2 * Math.tan(26 * Math.PI / 180); // ~0.975
 
-        if (mode === 'VIEW') {
-            // 보기 모드는 하단에 올라오는 패널이 없으므로 아래를 비워두지 않는다.
-            // 위쪽의 모드 전환·호환성 알림 자리만 남기고 시약장을 화면에 꽉 맞춘다.
-            const topReserve = 0.13;
-            const visibleHeightNeeded = (cabinetHeight + 2.0) / (1 - topReserve);
-            const visibleWidthNeeded = cabinetWidth + 2.0;
-            const distance = Math.max(
+        if (mode !== 'PLACE') {
+            // In EDIT the canvas itself reserves space for the toolbar and the actual panel height.
+            const topReserve = mode === 'EDIT' ? 0 : 0.13;
+            const elevationRad = 5 * Math.PI / 180;
+            const frontOffset = cabinetDepth / 2 + 0.22 + (cabinetHeight / 2 + 0.3) * Math.sin(elevationRad);
+            const visibleHeightNeeded = (cabinetHeight + 1 + cabinetDepth * Math.sin(elevationRad)) / (1 - topReserve);
+            const distance = frontOffset + Math.max(
                 visibleHeightNeeded / fovFactor,
-                visibleWidthNeeded / (fovFactor * aspect)
+                (cabinetWidth + 0.85) / (fovFactor * aspect)
             );
             // 실제 시약장 중심 (group offset -0.5 포함)
             const cabinetMidY = SHELF_BOTTOM_Y - 0.5 + cabinetHeight / 2;
             const targetY = cabinetMidY + (distance * fovFactor * topReserve) / 2;
-            const elevationRad = 5 * (Math.PI / 180);
 
             return {
                 position: [0, targetY + distance * Math.sin(elevationRad), distance * Math.cos(elevationRad)] as [number, number, number],
@@ -59,8 +56,7 @@ function useCabinetCamera(
             };
         }
 
-        // EDIT/PLACE 모드는 하단 UI(편집 패널·시약 트레이)를 피하기 위해 화면 하단을 안전 영역으로 비워둠
-        // 이전 45%에서 35%로 줄여서 캐비닛이 너무 위로 치우치지 않고 자연스럽게 위치하도록 조정
+        // 배치 모드는 하단 시약 트레이를 위해 여백을 확보한다.
         const blockedRatio = 0.35;
 
         // 캐비닛 위아래 여유 공간 (줌아웃을 위해 여백 증가)
@@ -87,35 +83,15 @@ function useCabinetCamera(
         const targetY = cabinetCenterY - (distance * fovFactor * blockedRatio / 2);
         const target: [number, number, number] = [0, targetY, 0];
 
-        if (mode === 'PLACE') {
-            // 배치 모드 초기 화면: 정면 위 30도에서 바라보는 고정 시점
-            const posY = targetY + distance * Math.sin(PLACE_ELEVATION_RAD);
-            const posZ = distance * Math.cos(PLACE_ELEVATION_RAD);
-            return {
-                position: [0, posY, posZ] as [number, number, number],
-                minDistance,
-                maxDistance,
-                target,
-                isPlaceMode: true,
-                baseDistance: distance
-            };
-        }
-
-        // EDIT 모드: 약간 위(정면 5도)에서 내려다보아 전체적인 크기감이 자연스럽게 보이게 함
-        // 기존 측면 오프셋 제거 및 정면 중심으로 배치
-        const elevationRad = 5 * (Math.PI / 180);
-        const posY = targetY + distance * Math.sin(elevationRad);
-        const posZ = distance * Math.cos(elevationRad);
-
         return {
-            position: [0, posY, posZ] as [number, number, number],
+            position: [0, targetY + distance * Math.sin(PLACE_ELEVATION_RAD), distance * Math.cos(PLACE_ELEVATION_RAD)] as [number, number, number],
             minDistance,
             maxDistance,
             target,
-            isPlaceMode: false,
+            isPlaceMode: true,
             baseDistance: distance
         };
-    }, [cabinetWidth, cabinetHeight, mode, aspect]);
+    }, [cabinetWidth, cabinetHeight, cabinetDepth, mode, aspect]);
 }
 
 interface FridgeSceneProps {
@@ -203,23 +179,9 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
     const cabinetHeight = useFridgeStore((state) => state.cabinetHeight);
     const cabinetDepth = useFridgeStore((state) => state.cabinetDepth);
 
-    const floorShelf = useMemo(() => shelves.find(s => s.level === 0 || s.id === 'floor'), [shelves]);
-    const floatingShelves = useMemo(() => shelves.filter(s => s.level !== 0 && s.id !== 'floor'), [shelves]);
+    const shelfLayout = useMemo(() => getShelfLayout(shelves, cabinetHeight), [shelves, cabinetHeight]);
 
-    /** 상하 패널·선반 두께를 고려하여 N+1칸 균등 분할 */
-    const { getShelfY, cellHeight } = useMemo(() => {
-        const count = floatingShelves.length;
-        const bottom = SHELF_BOTTOM_Y + 0.02; // Align perfectly with floorShelf position
-        const top = SHELF_BOTTOM_Y + cabinetHeight; // 상판 하단 = 실제 천장 (PANEL 제외)
-        const usableHeight = top - bottom;
-        if (count === 0) return { getShelfY: () => 0, cellHeight: usableHeight };
-        const totalGap = usableHeight - count * SHELF_HEIGHT;
-        const gapHeight = totalGap / (count + 1);
-        const getY = (index: number) => bottom + (index + 1) * (gapHeight + SHELF_HEIGHT);
-        return { getShelfY: getY, cellHeight: gapHeight };
-    }, [floatingShelves.length, cabinetHeight]);
-
-    const cameraConfig = useCabinetCamera(cabinetWidth, cabinetHeight, mode, containerAspect);
+    const cameraConfig = useCabinetCamera(cabinetWidth, cabinetHeight, cabinetDepth, mode, containerAspect);
     const [initialCamera] = useState(() => ({ position: cameraConfig.position, fov: 52 }));
     const sceneTheme = useMemo(() => ({
         background: isDarkMode ? '#0f172a' : '#f3f4f6',
@@ -264,16 +226,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
     const isPlaceMode = mode === 'PLACE';
     const isTouchPlacementSelection = isPlaceMode && isCoarsePointer && !!draggedTemplate;
 
-    // 포커스된 선반의 Y 좌표 계산 (탑뷰에서 위의 선반 숨김 로직에 사용)
-    const focusedShelfY = useMemo(() => {
-        if (!focusedShelfId && !shelfFocusTarget) return null;
-        if (shelfFocusTarget) return shelfFocusTarget[1] - GROUP_OFFSET_Y;
-        // fallback: ID 기반 계산
-        if (floorShelf && focusedShelfId === floorShelf.id) return SHELF_BOTTOM_Y + 0.02;
-        const idx = floatingShelves.findIndex(s => s.id === focusedShelfId);
-        if (idx !== -1) return getShelfY(idx);
-        return null;
-    }, [focusedShelfId, shelfFocusTarget, floorShelf, floatingShelves, getShelfY]);
+    const focusedShelfY = shelfLayout.find(row => row.shelf.id === focusedShelfId)?.y;
 
     const handleShelfFocus = useCallback((shelfId: string, localY: number) => {
         setCameraStateId(id => id + 1);
@@ -298,13 +251,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
             return;
         }
 
-        const shelfIndex = floatingShelves.findIndex(s => s.id === focusedShelfId);
-        const shelfY = shelfIndex !== -1
-            ? getShelfY(shelfIndex)
-            : floorShelf && focusedShelfId === floorShelf.id
-                ? SHELF_BOTTOM_Y + 0.02
-                : null;
-
+        const shelfY = focusedShelfY;
         if (shelfY == null) {
             lastAutoFocusKeyRef.current = null;
             setShelfFocusTarget(null);
@@ -327,7 +274,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
             return nextTarget;
         });
         setCameraStateId(id => id + 1);
-    }, [focusedShelfId, mode, floatingShelves, floorShelf, getShelfY]);
+    }, [focusedShelfId, mode, focusedShelfY]);
 
     // highlightedItemId is managed externally (App.tsx sets it, user interaction clears it)
 
@@ -394,7 +341,10 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
     }, [shelfFocusTarget, effectiveTarget, cameraConfig, isPlaceMode, isTopDownView, cabinetWidth, cabinetDepth, containerAspect]);
 
     return (
-        <div ref={containerRef} className="h-full min-h-0 w-full relative bg-gray-100 transition-colors dark:bg-slate-950">
+        <div className="h-full min-h-0 w-full relative bg-gray-100 transition-colors dark:bg-slate-950">
+            <div ref={containerRef} className={mode === 'EDIT'
+                ? 'absolute inset-x-0 top-[4.25rem] min-h-20 bottom-[calc(var(--cabinet-bottom-overlay,0px)+6.25rem)] wide:bottom-[calc(var(--cabinet-bottom-overlay,0px)+1rem)]'
+                : 'absolute inset-0'}>
             <Canvas
                 shadows="percentage"
                 dpr={isCoarsePointer ? 1 : [1, 1.5]}
@@ -441,36 +391,12 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                             width={cabinetWidth}
                             depth={cabinetDepth}
                             cabinetHeight={cabinetHeight}
+                            shelfLayout={shelfLayout}
                             dimmed={isPlaceMode && focusedShelfId != null}
                             hideTop={isTopDownView}
                             isDarkMode={isDarkMode}
                         />
-                        {/* 바닥면 (floor shelf) */}
-                        {floorShelf && (() => {
-                            const floorY = SHELF_BOTTOM_Y + 0.02;
-                            // 탑뷰 시 포커스된 선반 위의 선반은 숨김
-                            const isAboveFocused = isTopDownView && focusedShelfY != null && floorY > focusedShelfY + 0.01;
-                            if (isAboveFocused) return null;
-                            return (
-                                <ShelfUnit
-                                    key={floorShelf.id}
-                                    shelf={floorShelf}
-                                    position={[0, floorY, 0]}
-                                    shelfWidth={cabinetWidth}
-                                    shelfDepth={cabinetDepth}
-                                    cellHeight={cellHeight}
-                                    onShelfFocus={(localY) => handleShelfFocus(floorShelf.id, localY)}
-                                    shelfHeight={0.05}
-                                    isDimmed={isPlaceMode && focusedShelfId != null && floorShelf.id !== focusedShelfId}
-                                    isDarkMode={isDarkMode}
-                                    compatMarks={compatMarks}
-                                />
-                            );
-                        })()}
-
-                        {/* 띄워진 선반들 */}
-                        {floatingShelves.map((shelf, index) => {
-                            const shelfY = getShelfY(index);
+                        {shelfLayout.map(({ shelf, y: shelfY, clearance }) => {
                             // 탑뷰 시 포커스된 선반 위의 선반은 숨김
                             const isAboveFocused = isTopDownView && focusedShelfY != null && shelfY > focusedShelfY + 0.01;
                             if (isAboveFocused) return null;
@@ -481,7 +407,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                                     position={[0, shelfY, 0]}
                                     shelfWidth={cabinetWidth}
                                     shelfDepth={cabinetDepth}
-                                    cellHeight={cellHeight}
+                                    cellHeight={clearance}
                                     onShelfFocus={(localY) => handleShelfFocus(shelf.id, localY)}
                                     isDimmed={isPlaceMode && focusedShelfId != null && shelf.id !== focusedShelfId}
                                     isDarkMode={isDarkMode}
@@ -494,7 +420,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
 
                     <ContactShadows
                         key={shadowRevision}
-                        position={[0, -1, 0]}
+                        position={[0, -1.06, 0]}
                         opacity={sceneTheme.shadowOpacity}
                         color={sceneTheme.shadowColor}
                         scale={Math.max(10, cabinetWidth * 1.5)}
@@ -521,6 +447,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                 </Suspense>
                 </CabinetModelReadyContext.Provider>
             </Canvas>
+            </div>
 
             {/* 모드 세그먼트(보기·편집·배치)는 상단 가운데에 단독으로 둔다. */}
             <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex justify-center">

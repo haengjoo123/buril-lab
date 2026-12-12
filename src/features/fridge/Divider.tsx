@@ -13,12 +13,12 @@ interface DividerProps {
 export const Divider: React.FC<DividerProps> = ({ position, shelfWidth, shelfDepth, height, dimmed = false, isDarkMode = false }) => {
     const x = (position / 100) * shelfWidth - shelfWidth / 2;
     const y = height / 2;
-    const opacity = dimmed ? 0.4 : 0.8;
+    const opacity = dimmed ? 0.09 : 0.24;
 
     return (
-        <mesh position={[x, y, 0]} castShadow>
+        <mesh position={[x, y, 0]}>
             <boxGeometry args={[0.05, height, shelfDepth]} />
-            <meshStandardMaterial color={isDarkMode ? '#64748b' : '#94a3b8'} transparent opacity={opacity} />
+            <meshStandardMaterial color={isDarkMode ? '#99b8cd' : '#8da7b8'} transparent depthWrite={false} roughness={0.22} opacity={opacity} />
         </mesh>
     );
 };

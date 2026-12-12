@@ -19,6 +19,7 @@ vi.mock('../services/pubchemService', () => ({
 }));
 
 import { useFridgeStore } from './fridgeStore';
+import { getShelfLayout, shelfWeight } from '../utils/reagentPlacementMetrics';
 
 const createItem = (position: number): ReagentPlacement => ({
     id: '11111111-1111-4111-8111-111111111111',
@@ -189,6 +190,45 @@ describe('fridge cabinet persistence', () => {
     beforeEach(() => {
         saveCabinetStateMock.mockReset();
         resetStore();
+    });
+
+    it('moves one boundary, preserving other boards, inventory and layout history', () => {
+        const { getState } = useFridgeStore;
+        const shelves = [...createShelves(10),
+            { id: 'middle', level: 1, dividers: [], items: [] },
+            { id: 'top', level: 2, dividers: [], items: [] }];
+        useFridgeStore.setState({ shelves });
+        const layout = () => getShelfLayout(getState().shelves, getState().cabinetHeight);
+        const initial = layout();
+        expect(initial[2].y + initial[2].clearance).toBeCloseTo(8.75);
+        expect(getState().adjustShelfHeight('middle', 'up')).toBe(true);
+        expect(layout()[1].y).toBeGreaterThan(initial[1].y);
+        expect(layout()[2].y).toBeCloseTo(initial[2].y);
+        expect(getState().shelves[0].items).toEqual(shelves[0].items);
+        expect(getState().undoCabinetLayout()).toBe(true);
+        expect(getState().shelves.map(shelfWeight)).toEqual([100, 100, 100]);
+        expect(getState().redoCabinetLayout()).toBe(true);
+        expect(getState().shelves.map(shelfWeight)).toEqual([110, 90, 100]);
+        expect(getState().adjustShelfHeight('middle', 'reset')).toBe(true);
+        expect(getState().shelves.map(shelfWeight)).toEqual([100, 100, 100]);
+    });
+
+    it('refuses shrinking an occupied shelf, even on reset or undo after resizing', () => {
+        const { getState } = useFridgeStore;
+        const tall = { ...createItem(30), template: 'H' as const, width: 18 };
+        useFridgeStore.setState({ cabinetHeight: 4, shelves: [
+            { ...createShelves(30)[0], items: [tall] },
+            { id: 'upper', level: 1, dividers: [], items: [] },
+        ] });
+        expect(getState().adjustShelfHeight('upper', 'up')).toBe(true);
+        expect(getState().adjustShelfHeight('upper', 'up')).toBe(true);
+        getState().setCabinetDimensions(undefined, 3);
+        expect(getState().cabinetHeight).toBe(3);
+        expect(getState().adjustShelfHeight('upper', 'down')).toBe(false);
+        expect(getState().adjustShelfHeight('upper', 'reset')).toBe(false);
+        expect(getState().undoCabinetLayout()).toBe(false);
+        expect(getState().shelves.map(shelfWeight)).toEqual([120, 80]);
+        expect(getState().shelves[0].items).toEqual([tall]);
     });
 
     it('propagates save failures and records a UI-visible save error', async () => {

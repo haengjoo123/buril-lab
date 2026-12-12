@@ -1,3 +1,4 @@
+import { shelfWeight } from './reagentPlacementMetrics';
 import type { ReagentPlacement, ShelfData } from '../types/fridge';
 
 export type CabinetLayoutSnapshot = ShelfData[];
@@ -26,6 +27,7 @@ const getLayoutSignature = (shelves: ShelfData[]) => JSON.stringify(
     shelves.map((shelf) => ({
         id: shelf.id,
         level: shelf.level,
+        heightWeight: shelfWeight(shelf),
         dividers: shelf.dividers,
         items: shelf.items.map((item) => ({
             id: item.id,

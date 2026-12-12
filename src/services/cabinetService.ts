@@ -37,6 +37,7 @@ const readRequests = new Map<string, number>();
 const serializeCabinetShelves = (shelves: ShelfData[]) => shelves.map((shelf) => ({
     id: shelf.id,
     level: shelf.level,
+    height_weight: shelf.heightWeight,
     dividers: shelf.dividers,
     items: shelf.items.map((item) => ({
         id: item.id,
@@ -235,6 +236,7 @@ export const cabinetService = {
             return {
                 id: shelf.id,
                 level: shelf.level,
+                heightWeight: shelf.height_weight,
                 dividers: typeof shelf.dividers === 'string' ? JSON.parse(shelf.dividers) : (shelf.dividers || []),
                 items: shelfItems
             };

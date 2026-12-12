@@ -29,7 +29,7 @@ export function hasPlacementCollision(shelves: ShelfData[], dimensions: Placemen
     const halfZ = getItemDepthPct(template, width, dimensions.cabinetDepth) / 2;
     const center = position + width / 2;
     if (center - halfX < 1 || center + halfX > 99 || depth - halfZ < 1 || depth + halfZ > 99) return true;
-    if (getItemPhysicalHeight(template, width) + 0.05 > getShelfClearanceHeight(dimensions.cabinetHeight, shelves.length)) return true;
+    if (getItemPhysicalHeight(template, width) + 0.05 > getShelfClearanceHeight(shelves, dimensions.cabinetHeight, shelf) + 1e-9) return true;
     if (shelf.dividers.some(d => d >= center - halfX - 1 && d <= center + halfX + 1)) return true;
     return shelf.items.some(item => {
         if (item.id === ignoreId) return false;
@@ -41,6 +41,6 @@ export function hasPlacementCollision(shelves: ShelfData[], dimensions: Placemen
 }
 
 export function isCabinetLayoutValid(shelves: ShelfData[], dimensions: PlacementDimensions): boolean {
-    if (!shelves.length || getShelfClearanceHeight(dimensions.cabinetHeight, shelves.length) < 0.2) return false;
+    if (!shelves.length || shelves.some(s => getShelfClearanceHeight(shelves, dimensions.cabinetHeight, s) < 0.2 - 1e-9)) return false;
     return shelves.every(s => s.items.every(item => !hasPlacementCollision(shelves, dimensions, item, item.id)));
 }

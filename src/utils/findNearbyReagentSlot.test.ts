@@ -36,6 +36,18 @@ function createShelf(id: string, level: number, items: ReagentPlacement[] = []):
 }
 
 describe('findNearbyReagentSlot', () => {
+    it('skips nearby gaps below the required height', () => {
+        const referenceItem = createItem({ template: 'H', width: 18 });
+        const slot = findNearbyReagentSlot({
+            shelves: [
+                { ...createShelf('shelf-1', 0, [referenceItem]), heightWeight: 80 },
+                { ...createShelf('shelf-2', 1), heightWeight: 120 },
+            ],
+            referenceItem, cabinetWidth: 6, cabinetHeight: 3, cabinetDepth: 3,
+        });
+        expect(slot?.shelfId).toBe('shelf-2');
+    });
+
     it('places the copy on the same shelf when nearby space exists', () => {
         const source = createItem({ id: 'source', position: 30, width: 10, shelfId: 'shelf-1' });
         const blocker = createItem({ id: 'blocker', position: 12, width: 10, shelfId: 'shelf-1' });
@@ -48,7 +60,7 @@ describe('findNearbyReagentSlot', () => {
             shelves,
             referenceItem: source,
             cabinetWidth: 5,
-            cabinetDepth: 2,
+            cabinetHeight: 9, cabinetDepth: 2,
         });
 
         expect(slot).not.toBeNull();
@@ -79,7 +91,7 @@ describe('findNearbyReagentSlot', () => {
             shelves,
             referenceItem: source,
             cabinetWidth: 5,
-            cabinetDepth: 2,
+            cabinetHeight: 9, cabinetDepth: 2,
         });
 
         expect(slot).not.toBeNull();
@@ -99,7 +111,7 @@ describe('findNearbyReagentSlot', () => {
             shelves,
             referenceItem: source,
             cabinetWidth: 5,
-            cabinetDepth: 2,
+            cabinetHeight: 9, cabinetDepth: 2,
         });
 
         expect(slot).toBeNull();

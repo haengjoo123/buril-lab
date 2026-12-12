@@ -6,7 +6,7 @@ import ExcelJS from 'exceljs';
 import { mkdir } from 'node:fs/promises';
 
 const out = 'output/playwright/cabinet';
-const dir = out + '/internal/review';
+const dir = out + '/internal/' + (process.env.CABINET_BUILD_DIR || 'review');
 const configFile = 'e2e/adaptive/vite.config.ts';
 await mkdir(out, { recursive: true });
 if (!process.env.REUSE_CABINET_BUILD) {
@@ -32,6 +32,7 @@ page.on('response', (res) => {
 page.on('console', (msg) => {
     if (msg.type() === 'error') console.error(msg.text().slice(0, 200));
 });
+await page.route('**/rest/v1/audit_logs*', route => route.fulfill({ json: [] }));
 await page.route('**/rest/v1/cabinet_shelves*', (route) =>
     route.fulfill({ json: [{ id: 's1', cabinet_id: 'fixture', level: 0, dividers: [] }] }),
 );
@@ -163,6 +164,36 @@ try {
     await page.screenshot({ path: out + '/edit.png' });
     assert.deepEqual(errors, []);
     console.log('Manual scan review required and confirmed as I, edit panel accepts J');
+
+    await page.reload();
+    await page.getByRole('radio', { name: '편집', exact: true }).click();
+    await button('편집 패널 보기').click();
+    await button('선반 추가').click();
+    const weights = () => page.evaluate(() => window.audit.store.getState().shelves.map(s => s.heightWeight ?? 100));
+    await button('선반 올리기').click();
+    assert.deepEqual(await weights(), [110, 90]);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: out + '/height-edit.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button('되돌리기').first().click();
+    assert.deepEqual(await weights(), [100, 100]);
+    await button('선반 내리기').click();
+    assert.deepEqual(await weights(), [90, 110]);
+    await button('선반 추가').click();
+    const select = page.getByRole('combobox', { name: '선반 높이' });
+    await select.selectOption({ index: 1 });
+    await button('선반 올리기').click();
+    assert.deepEqual(await weights(), [90, 120, 90]);
+    await page.waitForTimeout(1600);
+    const canvas = await page.locator('canvas').boundingBox();
+    const panel = await button('선반 올리기').boundingBox();
+    assert.ok(canvas && panel && canvas.height > 180 && canvas.y + canvas.height <= panel.y);
+    await page.screenshot({ path: out + '/height-phone.png' });
+    await button('균등 배분').click();
+    assert.deepEqual(await weights(), [100, 100, 100]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.deepEqual(errors, []);
+    console.log('Adjacent shelf adjustment, undo and even spacing passed on desktop and narrow viewports');
 } catch (error) {
     console.error(errors, (await page.locator('body').innerText()).slice(-620));
     await page.screenshot({ path: out + '/internal/review-error.png' });

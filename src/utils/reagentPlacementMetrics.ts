@@ -12,9 +12,10 @@ export interface ShelfZone {
     xEnd: number;
 }
 
-const SHELF_BOTTOM_Y = -0.25;
+export const SHELF_BOTTOM_Y = -0.25;
 const SHELF_BOTTOM_OFFSET = 0.02;
-const SHELF_BOARD_HEIGHT = 0.2;
+export const SHELF_BOARD_HEIGHT = 0.2;
+export const DEFAULT_HEIGHT_WEIGHT = 100;
 
 export function getItemScale(template: ReagentTemplateType, width: number): number {
     return width / (CONTAINER_BASE_WIDTHS[template] || 10);
@@ -48,26 +49,31 @@ export function getItemPhysicalHeight(
     return (TEMPLATE_HEIGHTS[template] || 1) * scale;
 }
 
-export function getShelfClearanceHeight(cabinetHeight: number, shelfCount: number): number {
-    const floatingShelfCount = Math.max(shelfCount - 1, 0);
-    const bottom = SHELF_BOTTOM_Y + SHELF_BOTTOM_OFFSET;
-    const top = SHELF_BOTTOM_Y + cabinetHeight;
-    const usableHeight = top - bottom;
+export const shelfWeight = (shelf: ShelfData) => shelf.heightWeight ?? DEFAULT_HEIGHT_WEIGHT;
 
-    if (floatingShelfCount === 0) {
-        return usableHeight;
-    }
-
-    const totalGap = usableHeight - floatingShelfCount * SHELF_BOARD_HEIGHT;
-    return totalGap / (floatingShelfCount + 1);
+// Only the clear space is proportional. The floor and steel boards keep their thickness.
+function heightPerWeight(shelves: ShelfData[], cabinetHeight: number) {
+    const usable = cabinetHeight - SHELF_BOTTOM_OFFSET - (shelves.length - 1) * SHELF_BOARD_HEIGHT;
+    return usable / (shelves.reduce((sum, shelf) => sum + shelfWeight(shelf), 0) || 1);
 }
 
-export function getShelfClearanceMap(
-    shelves: ShelfData[],
-    cabinetHeight: number
-): Map<string, number> {
-    const clearance = getShelfClearanceHeight(cabinetHeight, shelves.length);
-    return new Map(shelves.map((shelf) => [shelf.id, clearance]));
+export function getShelfClearanceHeight(shelves: ShelfData[], cabinetHeight: number, shelf: ShelfData) {
+    return heightPerWeight(shelves, cabinetHeight) * shelfWeight(shelf);
+}
+
+export function getShelfLayout(shelves: ShelfData[], cabinetHeight: number) {
+    const unit = heightPerWeight(shelves, cabinetHeight);
+    let y = SHELF_BOTTOM_Y + SHELF_BOTTOM_OFFSET;
+    return [...shelves].sort((a, b) => a.level - b.level).map(shelf => {
+        const clearance = unit * shelfWeight(shelf);
+        const row = { shelf, y, clearance };
+        y += clearance + SHELF_BOARD_HEIGHT;
+        return row;
+    });
+}
+
+export function getShelfClearanceMap(shelves: ShelfData[], cabinetHeight: number): Map<string, number> {
+    return new Map(getShelfLayout(shelves, cabinetHeight).map(({ shelf, clearance }) => [shelf.id, clearance]));
 }
 
 export function getShelfZones(

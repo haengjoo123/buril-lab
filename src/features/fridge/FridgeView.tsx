@@ -34,7 +34,8 @@ import type { ManufacturerDateType } from '../../utils/manufacturerDate';
 import ReagentModelPreview from './components/ReagentModelPreview';
 import { REAGENT_MODELS, isReagentType } from '../../utils/reagentModels';
 import { resizedPlacement } from '../../utils/cabinetPlacementValidation';
-import { CONTAINER_BASE_WIDTHS } from '../../utils/reagentPlacementMetrics';
+import { ShelfHeightControl } from './ShelfHeightControl';
+import { CONTAINER_BASE_WIDTHS, DEFAULT_HEIGHT_WEIGHT, shelfWeight } from '../../utils/reagentPlacementMetrics';
 import type { PendingPlacement, ReagentPlacement, ReagentTemplateType, ShelfData } from '../../types/fridge';
 import { createCabinetLayoutSnapshot } from '../../utils/cabinetLayoutHistory';
 import {
@@ -399,6 +400,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                 const row = payload.new;
                 const shelf = useFridgeStore.getState().shelves.find(s => s.id === row.id);
                 if (shelf && shelf.level === Number(row.level)
+                    && shelfWeight(shelf) === Number(row.height_weight ?? DEFAULT_HEIGHT_WEIGHT)
                     && JSON.stringify(shelf.dividers ?? []) === JSON.stringify(row.dividers ?? [])) return;
             }
             const currentMode = useFridgeStore.getState().mode;
@@ -568,12 +570,14 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         if (!canUndoLayout) return;
         const changed = undoCabinetLayout();
         if (changed) await autoSave();
+        else showToast(t('cabinet_shelf_height_blocked'), 'error');
     };
 
     const handleRedoLayout = async () => {
         if (!canRedoLayout) return;
         const changed = redoCabinetLayout();
         if (changed) await autoSave();
+        else showToast(t('cabinet_shelf_height_blocked'), 'error');
     };
 
     /** Undo the action a toast reports, only while it is still the latest layout change. */
@@ -1435,7 +1439,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                 {mode === 'EDIT' && (
                     <div ref={bottomOverlayRef} className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-2 pointer-events-none z-20 wide:bottom-3">
                         {isEditPanelVisible ? (
-                            <div className="relative bg-white/90 backdrop-blur pointer-events-auto p-4 rounded-xl shadow-lg border flex flex-col gap-4 max-w-md w-full mx-4">
+                            <div className="relative bg-white/95 backdrop-blur pointer-events-auto px-3 pb-3 pt-2 rounded-xl shadow-lg border border-slate-200 flex flex-col gap-3 max-w-md w-[calc(100%-1rem)] max-h-[min(50dvh,max(8rem,100dvh-20rem))] overflow-y-auto dark:bg-slate-900/95 dark:border-slate-700">
                                 {/* 접기 버튼 - 우측 상단 */}
                                 <button
                                     onClick={() => setIsEditPanelVisible(false)}
@@ -1445,6 +1449,15 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                     <ChevronDown size={18} />
                                 </button>
                                 <div className="flex flex-col gap-3 mt-6">
+                                    {shelves.length > 1 && (!cabinetId || shelves.some(s => s.heightWeight != null)) && (
+                                        <ShelfHeightControl
+                                            disabled={isLayoutHistoryBusy || isApplyingCompatibilityPlan}
+                                            onResult={changed => {
+                                                if (changed) void autoSave();
+                                                else showToast(t('cabinet_shelf_height_blocked'), 'error');
+                                            }}
+                                        />
+                                    )}
                                     {/* 버튼 행 - 같은 폭의 4칸. 영어처럼 긴 이름은 칸 안에서 두 줄로 접힌다. */}
                                     <div className="grid w-full grid-cols-4 items-start gap-x-1 px-1">
                                         <button
