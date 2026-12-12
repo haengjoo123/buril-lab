@@ -3,7 +3,8 @@ import { CabinetModelReadyContext } from './cabinetModelReadyContext';
 import React, { Suspense, useContext, useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
-import type { ReagentPlacement } from '../../types/fridge';
+import { MODEL_BY_TYPE, shouldShowDetail } from '../../utils/reagentModels';
+import type { ReagentPlacement, ReagentTemplateType } from '../../types/fridge';
 import { useSpring, animated } from '@react-spring/three';
 import { useFridgeStore } from '../../store/fridgeStore';
 import * as THREE from 'three';
@@ -96,176 +97,123 @@ const CompatRing: React.FC<{ mark: StorageCompatMark; radius: number; dimmed: bo
     );
 };
 
-// --- Geometries are now loaded via GLB models ---
+interface GeometryProps {
+    type: ReagentTemplateType;
+    defaultColor: string;
+    opacity?: number;
+    scale?: number;
+    isHighlighted?: boolean;
+    expiryLevel?: ExpiryLevel;
+}
 
-export const ItemGeometry: React.FC<{ type: string; defaultColor: string; opacity?: number; scale?: number; isHighlighted?: boolean; expiryLevel?: ExpiryLevel }> = ({ type, defaultColor, opacity = 1, scale = 1, isHighlighted = false, expiryLevel }) => {
+const highlight = new THREE.Color('#67e8f9');
+const expired = new THREE.Color('#ef4444');
+const warning = new THREE.Color('#f59e0b');
 
-    const materialsRef = useRef<{ mat: THREE.MeshStandardMaterial; origColor: THREE.Color }[]>([]);
-    const highlightColor = useMemo(() => new THREE.Color('#67e8f9'), []);
-    const expiryExpiredColor = useMemo(() => new THREE.Color('#ef4444'), []);
-    const expiryWarningColor = useMemo(() => new THREE.Color('#f59e0b'), []);
+// The GLTF cache owns the geometry and original materials. Only stateful
+// instances need private materials, including during a drag or expiry alert.
+function ModelInstance({ scene, defaultColor, opacity = 1, isHighlighted, expiryLevel }: GeometryProps & { scene: THREE.Group }) {
+    const tint = isHighlighted ? highlight : expiryLevel === 'warning' ? warning
+        : expiryLevel === 'expired' || expiryLevel === 'critical' ? expired : null;
+    const solidRed = !isHighlighted && expiryLevel === 'expired';
+    const { object, setGlow, dispose } = useMemo(() => {
+        const object = scene.clone(true);
+        const materials: THREE.MeshStandardMaterial[] = [];
+        if (tint || opacity < 1) {
+            object.traverse(node => {
+                if (!(node instanceof THREE.Mesh)) return;
+                const mat = node.material.clone() as THREE.MeshStandardMaterial;
+                if (opacity < 1) {
+                    mat.transparent = true;
+                    mat.opacity *= opacity;
+                    mat.vertexColors = false;
+                    mat.color.set(defaultColor);
+                }
+                if (solidRed) {
+                    mat.vertexColors = false;
+                    mat.color.copy(expired);
+                }
+                if (tint) mat.emissive.copy(tint);
+                materials.push(mat);
+                node.material = mat;
+            });
+        }
+        return {
+            object,
+            setGlow(intensity: number) {
+                for (const mat of materials) mat.emissiveIntensity = intensity;
+            },
+            dispose() { materials.forEach(mat => mat.dispose()); },
+        };
+    }, [scene, tint, solidRed, defaultColor, opacity]);
+    useEffect(() => dispose, [dispose]);
 
-    useFrame((state) => {
-        const entries = materialsRef.current;
-        if (entries.length === 0) return;
-        for (const { mat, origColor } of entries) {
-            if (isHighlighted) {
-                const t = state.clock.elapsedTime;
-                const intensity = 0.45 + ((Math.sin(t * 7) + 1) * 0.25);
-                mat.emissive.copy(highlightColor);
-                mat.emissiveIntensity = intensity;
-                mat.color.copy(origColor).lerp(highlightColor, 0.45);
-            } else if (expiryLevel === 'expired') {
-                mat.emissive.copy(expiryExpiredColor);
-                mat.emissiveIntensity = 0.35;
-                mat.color.copy(expiryExpiredColor);
-            } else if (expiryLevel === 'critical') {
-                const t = state.clock.elapsedTime;
-                const intensity = (Math.sin(t * 4) + 1) * 0.25;
-                mat.emissive.copy(expiryExpiredColor);
-                mat.emissiveIntensity = intensity;
-                mat.color.copy(origColor);
-            } else if (expiryLevel === 'warning') {
-                const t = state.clock.elapsedTime;
-                const intensity = (Math.sin(t * 2) + 1) * 0.12;
-                mat.emissive.copy(expiryWarningColor);
-                mat.emissiveIntensity = intensity;
-                mat.color.copy(origColor);
-            } else {
-                mat.emissiveIntensity = 0;
-                mat.color.copy(origColor);
-            }
+    useFrame(({ clock }) => {
+        if (!tint) return;
+        const time = clock.elapsedTime;
+        const intensity = isHighlighted ? 0.7 + Math.sin(time * 7) * 0.25
+            : solidRed ? 0.35 : expiryLevel === 'critical' ? (1 + Math.sin(time * 4)) * 0.25
+                : (1 + Math.sin(time * 2)) * 0.12;
+        setGlow(intensity);
+    });
+    return <primitive object={object} dispose={null} />;
+}
+
+function DetailedModel(props: GeometryProps) {
+    const { scene } = useGLTF(MODEL_BY_TYPE[props.type].detailUrl);
+    return <ModelInstance {...props} scene={scene} />;
+}
+
+function LoadedModel({ detailed, ...props }: GeometryProps & { detailed: boolean }) {
+    const model = MODEL_BY_TYPE[props.type];
+    const { scene } = useGLTF(model.modelUrl);
+    const notifyReady = useContext(CabinetModelReadyContext);
+    useEffect(() => { notifyReady(); }, [notifyReady, scene]);
+    const base = <ModelInstance {...props} scene={scene} />;
+    if (!detailed) return base;
+    return <ModelLoadBoundary path={model.detailUrl} fallback={base}>
+        <Suspense fallback={base}><DetailedModel {...props} /></Suspense>
+    </ModelLoadBoundary>;
+}
+
+export const ItemGeometry: React.FC<GeometryProps> = props => {
+    const ref = useRef<THREE.Group>(null);
+    const center = useMemo(() => new THREE.Vector3(), []);
+    const model = MODEL_BY_TYPE[props.type];
+    const scale = props.scale ?? 1;
+    const [detailed, setDetailed] = React.useState(false);
+    const target = useRef(false);
+    useFrame(({ camera, size }) => {
+        const group = ref.current;
+        if (!group) return;
+        const view = camera.matrixWorldInverse;
+        center.set(0, model.y / 2, 0).applyMatrix4(group.matrixWorld).applyMatrix4(view);
+        const projection = camera.projectionMatrix.elements;
+        const distance = projection[15] === 1 ? 1 : -center.z;
+        // Axis-aligned bounds projected onto the screen, in CSS pixels (independent of DPR).
+        const m = view.elements;
+        const pixelsPerUnit = distance > 0 ? size.height * projection[5] / (2 * distance) : 0;
+        const extent = Math.max(
+            Math.abs(m[0]) * model.x + Math.abs(m[4]) * model.y + Math.abs(m[8]) * model.z,
+            Math.abs(m[1]) * model.x + Math.abs(m[5]) * model.y + Math.abs(m[9]) * model.z,
+        );
+        const pixels = pixelsPerUnit * scale * extent;
+        const visible = Math.abs(center.x) * pixelsPerUnit < size.width / 2 + pixels
+            && Math.abs(center.y) * pixelsPerUnit < size.height / 2 + pixels;
+        const next = visible && shouldShowDetail(pixels, target.current, size.width);
+        if (next !== target.current) {
+            target.current = next;
+            setDetailed(next);
         }
     });
-
-    const materialProps = {
-        transparent: opacity < 1,
-        opacity,
-        roughness: 0.3,
-        metalness: 0.1,
-        color: defaultColor
-    };
-
-    const model = {
-        A: { Component: BrownBottleModel, path: '/models/reagents/brown bottle.glb' },
-        B: { Component: PlasticBottleModel, path: '/models/reagents/plastic bottle.glb' },
-        C: { Component: GlassBottleModel, path: '/models/reagents/glass.glb' },
-        D: { Component: SquareBottleModel, path: '/models/reagents/square bottle.glb' },
-    }[type as 'A' | 'B' | 'C' | 'D'];
-    if (!model) return null;
-    const Model = model.Component;
-    return <group scale={scale}>
-        <ModelLoadBoundary key={model.path} path={model.path}>
+    return <group ref={ref} scale={scale}>
+        <ModelLoadBoundary key={model.modelUrl} path={model.modelUrl}>
             <Suspense fallback={<ModelPlaceholder />}>
-                <Model onMaterialsChange={mats => { materialsRef.current = mats; }} materialProps={materialProps} />
+                <LoadedModel {...props} detailed={detailed} />
             </Suspense>
         </ModelLoadBoundary>
     </group>;
 };
-
-type MaterialEntry = { mat: THREE.MeshStandardMaterial; origColor: THREE.Color };
-
-/** 공통 GLB 모델 로더 팩토리 */
-function useReagentGLBModel(
-    glbPath: string,
-    materialProps: Record<string, unknown>,
-    onMaterialsChange: (entries: MaterialEntry[]) => void,
-) {
-    const { scene } = useGLTF(glbPath);
-    const notifyReady = useContext(CabinetModelReadyContext);
-    useEffect(() => { notifyReady(); }, [notifyReady, scene]);
-    const { clonedScene, allEntries } = useMemo(() => {
-        const clone = scene.clone(true);
-        const overrideErrorColor = typeof materialProps.opacity === 'number' && materialProps.opacity < 1;
-        const nextOpacity = typeof materialProps.opacity === 'number' ? materialProps.opacity : undefined;
-        const collected: MaterialEntry[] = [];
-
-        const cloneMaterial = (original: THREE.Material): THREE.Material => {
-            const next = original.clone();
-            if (next instanceof THREE.MeshStandardMaterial) {
-                // 원본 색상 기록 (나중에 복원용)
-                const origColor = overrideErrorColor ? new THREE.Color(materialProps.color as string) : next.color.clone();
-                if (nextOpacity !== undefined) {
-                    next.opacity = nextOpacity;
-                    next.transparent = nextOpacity < 1;
-                } else {
-                    // GLB 원본 투명도 무시 — 불투명으로 강제
-                    next.transparent = false;
-                    next.opacity = 1;
-                }
-                if (overrideErrorColor) {
-                    next.color.copy(origColor);
-                }
-                collected.push({ mat: next, origColor });
-            }
-            return next;
-        };
-
-        clone.traverse((node) => {
-            if ((node as THREE.Mesh).isMesh) {
-                const mesh = node as THREE.Mesh;
-                mesh.material = Array.isArray(mesh.material)
-                    ? mesh.material.map((mat) => cloneMaterial(mat))
-                    : cloneMaterial(mesh.material);
-                mesh.castShadow = true;
-            }
-        });
-        const bounds = new THREE.Box3().setFromObject(clone, true);
-        const center = bounds.getCenter(new THREE.Vector3());
-        clone.position.add(new THREE.Vector3(-center.x, -bounds.min.y, -center.z));
-        return { clonedScene: clone, allEntries: collected };
-    }, [scene, materialProps.color, materialProps.opacity]);
-
-    useEffect(() => {
-        onMaterialsChange(allEntries);
-        return () => onMaterialsChange([]);
-    }, [onMaterialsChange, allEntries]);
-
-    useEffect(() => () => {
-        clonedScene.traverse(node => {
-            if ((node as THREE.Mesh).isMesh) {
-                const material = (node as THREE.Mesh).material;
-                (Array.isArray(material) ? material : [material]).forEach(m => m.dispose());
-            }
-        });
-    }, [clonedScene]);
-    return clonedScene;
-}
-
-interface GLBModelProps {
-    onMaterialsChange: (entries: MaterialEntry[]) => void;
-    materialProps: Record<string, unknown>;
-}
-
-/** GLB 모델 로더 — brown bottle.glb (갈색병) */
-const BrownBottleModel: React.FC<GLBModelProps> = ({ onMaterialsChange, materialProps }) => {
-    const clonedScene = useReagentGLBModel('/models/reagents/brown bottle.glb', materialProps, onMaterialsChange);
-    return <primitive object={clonedScene} scale={0.5} />;
-};
-
-/** GLB 모델 로더 — plastic bottle.glb (플라스틱 통) */
-const PlasticBottleModel: React.FC<GLBModelProps> = ({ onMaterialsChange, materialProps }) => {
-    const clonedScene = useReagentGLBModel('/models/reagents/plastic bottle.glb', materialProps, onMaterialsChange);
-    return <primitive object={clonedScene} scale={0.5} />;
-};
-
-/** GLB 모델 로더 — glass.glb (유리병) */
-const GlassBottleModel: React.FC<GLBModelProps> = ({ onMaterialsChange, materialProps }) => {
-    const clonedScene = useReagentGLBModel('/models/reagents/glass.glb', materialProps, onMaterialsChange);
-    return <primitive object={clonedScene} scale={0.5} />;
-};
-
-/** GLB 모델 로더 — square bottle.glb (사각병) */
-const SquareBottleModel: React.FC<GLBModelProps> = ({ onMaterialsChange, materialProps }) => {
-    const clonedScene = useReagentGLBModel('/models/reagents/square bottle.glb', materialProps, onMaterialsChange);
-    return <primitive object={clonedScene} scale={0.5} />;
-};
-
-// Preload GLB models
-useGLTF.preload('/models/reagents/brown bottle.glb');
-useGLTF.preload('/models/reagents/plastic bottle.glb');
-useGLTF.preload('/models/reagents/glass.glb');
-useGLTF.preload('/models/reagents/square bottle.glb');
 
 export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shelfDepth = 2, isGhost, isValid = true, dimmed = false, isDarkMode = false, compatMark }) => {
     const setDraggedItem = useFridgeStore(s => s.setDraggedItem);
@@ -352,8 +300,7 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
         config: { mass: 1, tension: 170, friction: 26 }
     });
 
-    const CONTAINER_COLORS: Record<string, string> = { A: '#8D6E63', B: '#F5F5F5', C: '#D7CCC8', D: '#eeeeee' };
-    const defaultColor = isGhost ? (isValid ? '#4ade80' : '#ef4444') : (CONTAINER_COLORS[item.template] || '#8D6E63');
+    const defaultColor = isGhost ? (isValid ? '#4ade80' : '#ef4444') : MODEL_BY_TYPE[item.template].color;
     let opacity = isGhost ? 0.6 : isBeingDragged ? 0.4 : 1;
     if (dimmed) opacity *= 0.5;
 
@@ -369,57 +316,17 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
     }, [item.template, scale]);
 
     // 병 높이에 따른 텍스트 Y 위치 (병 상단 약간 위)
-    const labelY = useMemo(() => {
-        const baseHeights: Record<string, number> = { A: 1.1, B: 1.2, C: 1.0, D: 1.1 };
-        return (baseHeights[item.template] || 1.1) * scale;
-    }, [item.template, scale]);
+    const labelY = MODEL_BY_TYPE[item.template].y * scale + 0.05;
 
     const showLabel = !isGhost && !isBeingDragged && !dimmed;
     const labelColor = isDarkMode ? '#e2e8f0' : '#1e293b';
     const labelOutlineColor = isDarkMode ? '#020617' : '#ffffff';
 
-    // 카메라 극각(polar angle) 기반 텍스트 방향 및 실제 모델 높이 감지
     const labelGroupRef = useRef<THREE.Group>(null);
-    const geometryGroupRef = useRef<THREE.Group>(null);
-    const lastScale = useRef<number>(0);
-    const lastTemplate = useRef(item.template);
-    const lastMeshUuid = useRef<string | undefined>(undefined);
-    const measuredYRef = useRef<number | null>(null);
-
     useFrame(({ camera }) => {
         const labelGroup = labelGroupRef.current;
         if (!labelGroup) return;
-
-        // 1. 실제 모델의 Bounding Box를 이용한 정밀한 높이 계산 (스케일 변경 시만 재계산)
-        const meshUuid = geometryGroupRef.current?.getObjectByProperty('isMesh', true)?.uuid;
-        if (geometryGroupRef.current && (lastScale.current !== scale || lastTemplate.current !== item.template || meshUuid !== lastMeshUuid.current)) {
-            geometryGroupRef.current.updateMatrixWorld(true);
-            const box = new THREE.Box3().setFromObject(geometryGroupRef.current);
-            const height = box.max.y - box.min.y;
-            
-            // 높이가 정상적으로 계산되었을 경우에만 적용
-            if (height > 0 && height !== Infinity) {
-                // anchorY="bottom"이므로 두 줄 라벨도 병 상단 바로 위에서 위로 쌓인다
-                const margin = 0.05;
-                measuredYRef.current = height + margin;
-                lastScale.current = scale;
-                lastTemplate.current = item.template;
-                lastMeshUuid.current = meshUuid;
-            }
-        }
-
-        // React 리렌더링(클릭 등) 시 position prop이 덮어씌워지는 것을 방지하기 위해 
-        // 측정된 값이 있다면 매 프레임 y 좌표를 강제 고정
-        if (measuredYRef.current !== null) {
-            labelGroup.position.y = measuredYRef.current;
-        }
-
-        // 2. 카메라 방향에 따른 텍스트 전환 (위에서 볼때 눕기)
-        const dir = new THREE.Vector3();
-        camera.getWorldDirection(dir);
-        const polarAngle = Math.acos(-dir.y);
-        const isTopView = polarAngle < Math.PI / 4;
-
+        const isTopView = camera.matrixWorld.elements[9] > Math.SQRT1_2;
         if (isTopView) {
             // 위에서 보기: 바닥에 눕힘
             labelGroup.rotation.set(-Math.PI / 2, 0, 0);
@@ -431,13 +338,14 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
 
     return (
         <animated.group
+            name={item.id}
             position={position as any /* eslint-disable-line @typescript-eslint/no-explicit-any */}
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
             onPointerEnter={handlePointerEnter}
             onPointerLeave={handlePointerLeave}
         >
-            <animated.group ref={geometryGroupRef}>
+            <group>
                 <ItemGeometry
                     type={item.template}
                     defaultColor={defaultColor}
@@ -450,7 +358,7 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
                         return status?.level ?? undefined;
                     })()}
                 />
-            </animated.group>
+            </group>
             {compatMark && !isGhost && !isBeingDragged && (
                 <CompatRing mark={compatMark} radius={compatRingRadius} dimmed={dimmed} />
             )}

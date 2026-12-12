@@ -119,6 +119,8 @@
     "@cloudflare/workers-types": "5.20260823.1",
     "@electric-sql/pglite": "^0.5.15",
     "@eslint/js": "^9.39.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
     "@playwright/test": "1.62.1",
     "@tailwindcss/vite": "^4.1.18",
     "@touch4it/ical-timezones": "^1.9.0",
@@ -134,6 +136,7 @@
     "fake-indexeddb": "^6.2.8",
     "globals": "^16.5.0",
     "js-yaml": "4.1.1",
+    "meshoptimizer": "1.0.1",
     "sharp": "^0.34.4",
     "supabase": "2.115.0",
     "tailwindcss": "^4.1.18",
@@ -146,6 +149,9 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    },
     "ws": "^8.23.1"
   }
 }

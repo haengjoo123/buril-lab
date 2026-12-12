@@ -3,13 +3,14 @@ import { CabinetTrash } from './components/CabinetTrash';
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect } from 'react';
 import { ReagentEditPanel } from './ReagentEditPanel';
 import { useFridgeStore } from '../../store/fridgeStore';
-import { AlertCircle, Atom, Box, Camera, ChevronDown, ChevronUp, Factory, FlaskConical, Info, Layers, Minus, MoreVertical, PencilRuler, Plus, Ratio, SplitSquareVertical, Tag, ArrowLeft, Save, Loader2, ScanLine, CheckCircle2, ShieldAlert, Trash2, X, Undo2, Redo2, type LucideIcon } from 'lucide-react';
+import { AlertCircle, Atom, Box, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Factory, FlaskConical, Info, Layers, Minus, MoreVertical, PencilRuler, Plus, Ratio, SplitSquareVertical, Tag, ArrowLeft, Save, Loader2, ScanLine, CheckCircle2, ShieldAlert, Trash2, X, Undo2, Redo2, type LucideIcon } from 'lucide-react';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useTranslation } from 'react-i18next';
 import { CustomDialog } from '../../components/CustomDialog';
 import { CameraCaptureModal, type CameraCaptureQueueItem } from './components/CameraCaptureModal';
 import {
     canAutoPlaceReagentScan,
+    isAutoScanType,
     scanReagentLabel,
     type ReagentScanResult,
 } from '../../services/aiReagentScanService';
@@ -30,6 +31,10 @@ import type { WasteBatchDisposalReason } from './reagentDisposalFlow';
 import { resolveAutoPlacementStorageData } from '../../utils/storagePlacementGate';
 import type { ManufacturerDateType } from '../../utils/manufacturerDate';
 
+import ReagentModelPreview from './components/ReagentModelPreview';
+import { REAGENT_MODELS, isReagentType } from '../../utils/reagentModels';
+import { resizedPlacement } from '../../utils/cabinetPlacementValidation';
+import { CONTAINER_BASE_WIDTHS } from '../../utils/reagentPlacementMetrics';
 import type { PendingPlacement, ReagentPlacement, ReagentTemplateType, ShelfData } from '../../types/fridge';
 import { createCabinetLayoutSnapshot } from '../../utils/cabinetLayoutHistory';
 import {
@@ -44,18 +49,6 @@ import { useRegulatedLockRequired } from '../../hooks/useChemicalRegulationMap';
 const FridgeScene = lazy(() =>
     import('./FridgeScene').then((module) => ({ default: module.FridgeScene }))
 );
-const ReagentModelPreview = lazy(() => import('./components/ReagentModelPreview'));
-
-const ReagentPreviewFallback = ({ width, height }: { width: number; height: number }) => (
-    <div
-        className="flex items-center justify-center rounded-md bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"
-        style={{ width, height }}
-        aria-hidden="true"
-    >
-        <Loader2 className="h-4 w-4 animate-spin" />
-    </div>
-);
-
 const SceneLoadingFallback = () => (
     <div className="absolute inset-0 flex items-center justify-center bg-slate-50/80 dark:bg-slate-950/80">
         <div className="rounded-xl border border-slate-200 bg-white/90 p-3 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
@@ -159,6 +152,11 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     const [lastSeenMode, setLastSeenMode] = useState(() => useFridgeStore.getState().mode);
     const [isTrayMenuOpen, setIsTrayMenuOpen] = useState(false);
     const trayMenuRef = React.useRef<HTMLDivElement>(null);
+    const trayRef = React.useRef<HTMLDivElement>(null);
+    const scrollTray = (direction: number) => {
+        const tray = trayRef.current;
+        if (tray) tray.scrollBy({ left: direction * Math.max(104, Math.floor(tray.clientWidth / 104) * 104), behavior: 'smooth' });
+    };
     const primaryPaneRef = React.useRef<HTMLDivElement>(null);
     const bottomOverlayRef = React.useRef<HTMLDivElement>(null);
     const hasLoadedOnceRef = React.useRef(false);
@@ -326,6 +324,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     // The detail fields start closed for a new reagent and open when one already has a value.
     if (pendingPlacement !== detailsPlacement) {
         setDetailsPlacement(pendingPlacement);
+        if (pendingPlacement) setPlacementSize(pendingPlacement.initialScale ?? 1);
         setIsPlacementDetailsOpen(Boolean(
             placementBrand || placementProductNumber || placementExpiry || placementReceivedDate
             || placementOpenedDate || placementMemo.trim() || placementManufacturerDateType !== 'unlabeled'
@@ -722,7 +721,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             return;
         }
         setDraggedTemplate({
-            type: item.type as ReagentTemplateType,
+            type: item.type,
             color: item.color,
             width: item.width,
             height: 1,
@@ -756,9 +755,8 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             id: '',
             reagentId: 'custom-' + Date.now(),
             name: finalName,
-            position: pendingPlacement.position,
+            ...resizedPlacement(pendingPlacement.position, pendingPlacement.width, placementSize),
             depthPosition: pendingPlacement.depthPosition,
-            width: pendingPlacement.width * placementSize,
             template: pendingPlacement.template,
             isAcidic: false,
             isBasic: false,
@@ -889,7 +887,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         setScanName(scan.name || '');
         setScanCas(scan.casNumber || '');
         setScanContainerType(
-            containerType && ['A', 'B', 'C', 'D'].includes(containerType)
+            isAutoScanType(containerType)
                 ? containerType
                 : null
         );
@@ -949,12 +947,13 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             manufacturerDateType?: ManufacturerDateType;
             receivedDate?: string;
             openedDate?: string;
+            confirmedType?: ReagentTemplateType;
             placementMode?: 'scan_auto_place' | 'scan_review_confirmed';
         }
     ) => {
-        const CONTAINER_BASE_WIDTHS: Record<string, number> = { A: 8, B: 10, C: 8, D: 10 };
-        const containerType = scan.suggestedContainerType;
-        if (!containerType || !['A', 'B', 'C', 'D'].includes(containerType)) {
+        const manual = options?.placementMode === 'scan_review_confirmed';
+        const containerType = manual ? options.confirmedType : scan.suggestedContainerType;
+        if (!isReagentType(containerType) || (!manual && !isAutoScanType(containerType))) {
             throw new Error(t('scan_review_required', '용기 종류를 확인해 주세요.'));
         }
 
@@ -967,7 +966,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             id: '',
             reagentId: 'scan-' + Date.now(),
             name: finalName,
-            width: (CONTAINER_BASE_WIDTHS[containerType] || 8) * (options?.size || 1),
+            width: CONTAINER_BASE_WIDTHS[containerType] * (options?.size || 1),
             template: containerType,
             isAcidic: false,
             isBasic: false,
@@ -1121,7 +1120,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             ...scanResult,
             name: scanName.trim(),
             casNumber: scanCas.trim() || undefined,
-            suggestedContainerType: scanContainerType,
             capacity: scanCapacity.trim() || undefined,
             expiryDate: scanExpiry || undefined,
             manufacturerDateType: scanManufacturerDateType,
@@ -1145,6 +1143,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                     receivedDate: scanReceivedDate || undefined,
                     openedDate: scanOpenedDate || undefined,
                     placementMode: 'scan_review_confirmed',
+                    confirmedType: scanContainerType,
                 }
             ));
             scanPlacementQueueRef.current = placementJob.catch(() => undefined);
@@ -1182,32 +1181,10 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         updateScanQueueItem,
     ]);
 
-    // Generic containers for the placement tray (labels match ReagentEditPanel: cabinet_container_*)
-    const genericContainers: GenericContainerItem[] = [
-        {
-            name: t('cabinet_container_amber'), type: 'A', color: '#8b4513', width: 8,
-            chemicalData: { name: t('cabinet_container_amber') }
-        },
-        {
-            name: t('cabinet_container_plastic'), type: 'B', color: '#f8fafc', width: 10,
-            chemicalData: { name: t('cabinet_container_plastic') }
-        },
-        {
-            name: t('cabinet_container_glass'), type: 'C', color: '#b0c4de', width: 8,
-            chemicalData: { name: t('cabinet_container_glass') }
-        },
-        {
-            name: t('cabinet_container_vial'), type: 'D', color: '#cbd5e1', width: 10,
-            chemicalData: { name: t('cabinet_container_vial') }
-        },
-    ];
-
-    const containerTypeOptions: { type: ReagentTemplateType; label: string; color: string }[] = [
-        { type: 'A', label: t('cabinet_container_amber'), color: '#8b4513' },
-        { type: 'B', label: t('cabinet_container_plastic'), color: '#f8fafc' },
-        { type: 'C', label: t('cabinet_container_glass'), color: '#b0c4de' },
-        { type: 'D', label: t('cabinet_container_vial'), color: '#cbd5e1' },
-    ];
+    const genericContainers: GenericContainerItem[] = REAGENT_MODELS.map(({ type, labelKey, color, width }) => {
+        const name = t(labelKey);
+        return { name, type, color, width, chemicalData: { name } };
+    });
 
     // The edit panel and reagent tray sit near the bottom of the viewport. Their height is
     // published as a CSS variable so the camera dock can stack above them on wide screens.
@@ -1667,16 +1644,24 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                         </div>
                                     </div>
                                 </div>
-                                {!draggedTemplate && (
-                                    <div className="flex flex-col gap-2 px-1">
-                                        <p className="text-xs text-gray-500">{t('cabinet_place_instruction_select')}</p>
+                                <div className="flex items-center justify-between gap-2 px-1">
+                                    <p className="text-xs text-gray-500">{t('cabinet_place_instruction_select')}</p>
+                                    <div className="flex shrink-0 gap-1">
+                                        <button type="button" aria-label={t('cabinet_previous_models')} onClick={() => scrollTray(-1)}
+                                            className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100">
+                                            <ChevronLeft size={16} />
+                                        </button>
+                                        <button type="button" aria-label={t('cabinet_next_models')} onClick={() => scrollTray(1)}
+                                            className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100">
+                                            <ChevronRight size={16} />
+                                        </button>
                                     </div>
-                                )}
-                                <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-gray-200">
-                                    {/* 📷 Scan Button */}
-                                    <div
+                                </div>
+                                <div ref={trayRef} className="flex snap-x snap-proximity gap-2 overflow-x-auto px-1 pb-2 pt-1 scrollbar-thin scrollbar-thumb-gray-200">
+                                    <button
+                                        type="button"
                                         onClick={() => setIsCameraOpen(true)}
-                                        className="min-w-[90px] h-[100px] flex flex-col items-center justify-between px-2 py-1.5 bg-gradient-to-b from-emerald-50 to-emerald-100 border-2 border-dashed border-emerald-400 rounded-lg hover:shadow-md hover:border-emerald-500 cursor-pointer transition-all shrink-0 group"
+                                        className="w-24 h-[104px] snap-start flex flex-col items-center justify-between px-2 py-1.5 bg-gradient-to-b from-emerald-50 to-emerald-100 border-2 border-dashed border-emerald-400 rounded-lg hover:shadow-md hover:border-emerald-500 cursor-pointer transition-all shrink-0 group"
                                     >
                                         <div className="w-10 h-16 rounded-md flex items-center justify-center group-hover:scale-105 transition-transform origin-bottom">
                                             <ScanLine className="w-8 h-8 text-emerald-600" />
@@ -1687,27 +1672,21 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                                 {t('scan_reagent')}
                                             </span>
                                         </div>
-                                    </div>
-                                    {genericContainers.map((item, idx) => {
-                                        return (
-                                            <div
-                                                key={idx}
-                                                onClick={() => handleReagentClick(item)}
-                                                className={`min-w-[90px] h-[100px] flex flex-col items-center justify-end gap-1 px-2 py-1.5 bg-white border rounded-lg hover:shadow-md hover:border-blue-300 cursor-pointer transition-all shrink-0 group relative ${draggedTemplate?.name === item.name ? 'ring-2 ring-blue-500 ring-offset-1 bg-blue-50' : ''}`}
-                                            >
-                                                <div className="flex h-16 w-[60px] items-center justify-center group-hover:scale-105 transition-transform origin-bottom">
-                                                    <Suspense fallback={<ReagentPreviewFallback width={60} height={64} />}>
-                                                        <ReagentModelPreview type={item.type} width={60} height={64} />
-                                                    </Suspense>
-                                                </div>
-                                                <div className="w-full text-center">
-                                                    <span className="text-xs font-semibold text-gray-800 line-clamp-2 leading-tight">
-                                                        {item.name}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
+                                    </button>
+                                    {genericContainers.map(item => (
+                                        <button
+                                            key={item.type}
+                                            type="button"
+                                            aria-pressed={draggedTemplate?.type === item.type}
+                                            onClick={() => handleReagentClick(item)}
+                                            className={`group flex h-[104px] w-24 shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-lg border bg-white px-1 py-1.5 transition-colors hover:border-blue-300 focus-visible:ring-2 focus-visible:ring-blue-500 ${draggedTemplate?.type === item.type ? 'border-blue-500 ring-2 ring-blue-500' : 'border-slate-200'}`}
+                                        >
+                                            <ReagentModelPreview type={item.type} width={60} height={60} />
+                                            <span className="flex h-7 items-center text-center text-xs font-semibold leading-tight text-gray-800">
+                                                {item.name}
+                                            </span>
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
                         ) : (
@@ -2209,24 +2188,21 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                             {t('scan_container_review_required', '사진에서 용기 종류를 확정하지 못했습니다. 실제 용기를 선택해 주세요.')}
                                         </p>
                                     )}
-                                    <div className="grid grid-cols-4 gap-2">
-                                        {containerTypeOptions.map(opt => {
+                                    <div className="grid grid-cols-5 gap-1.5">
+                                        {genericContainers.map(opt => {
                                             return (
                                                 <button
                                                     key={opt.type}
                                                     type="button"
+                                                    aria-pressed={scanContainerType === opt.type}
                                                     onClick={() => setScanContainerType(opt.type)}
-                                                    className={`flex flex-col items-center gap-1 p-2 rounded-lg border text-3xs font-medium transition-all ${scanContainerType === opt.type
+                                                    className={`flex flex-col items-center gap-1 px-0.5 py-2 rounded-lg border text-2xs font-medium transition-all ${scanContainerType === opt.type
                                                         ? 'border-emerald-500 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-200'
                                                         : 'border-gray-200 text-gray-600 hover:bg-gray-50'
                                                         }`}
                                                 >
-                                                    <span className="flex h-11 w-9 items-center justify-center">
-                                                        <Suspense fallback={<ReagentPreviewFallback width={36} height={44} />}>
-                                                            <ReagentModelPreview type={opt.type} width={36} height={44} />
-                                                        </Suspense>
-                                                    </span>
-                                                    <span className="text-center leading-tight">{opt.label}</span>
+                                                    <ReagentModelPreview type={opt.type} width={36} height={44} />
+                                                    <span className="text-center leading-tight">{opt.name}</span>
                                                 </button>
                                             );
                                         })}

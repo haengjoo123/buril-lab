@@ -41,6 +41,7 @@ const serializeCabinetShelves = (shelves: ShelfData[]) => shelves.map((shelf) =>
     items: shelf.items.map((item) => ({
         id: item.id,
         template: item.template,
+        model_catalog: 2,
         name: item.name,
         width: item.width,
         position: item.position,

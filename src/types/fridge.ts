@@ -1,5 +1,5 @@
-/** A=갈색병 B=플라스틱 C=유리병(GLB) D=바이알박스 */
-export type ReagentTemplateType = 'A' | 'B' | 'C' | 'D';
+import type { ReagentTemplateType } from '../utils/reagentModels';
+export type { ReagentTemplateType } from '../utils/reagentModels';
 
 export interface ReagentTemplate {
     type: ReagentTemplateType;
@@ -58,6 +58,7 @@ export interface DragItem {
 }
 
 export interface PendingPlacement {
+    initialScale?: number;
     shelfId: string;
     position: number;
     depthPosition: number;

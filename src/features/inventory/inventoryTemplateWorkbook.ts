@@ -1,6 +1,4 @@
 import type { TFunction } from 'i18next';
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
     CONTAINER_TYPE_OPTIONS,
     INVENTORY_IMPORT_HEADER_KEYS,
@@ -25,16 +23,10 @@ export interface CabinetTemplatePlacement {
     }>;
 }
 
-type PreviewImageMap = Record<(typeof CONTAINER_TYPE_OPTIONS)[number]['type'], string | null>;
+type PreviewImageMap = Partial<Record<(typeof CONTAINER_TYPE_OPTIONS)[number]['type'], string>>;
 
-const IMAGE_RENDER_SIZE = 240;
-const PREVIEW_IMAGE_DISPLAY_SIZE = 132;
-const PREVIEW_IMAGE_COLUMN_OFFSET = 0.37;
-const PREVIEW_IMAGE_ROW_OFFSET = 0.6;
-const PREVIEW_SECTION_START_ROW = 3;
-const PREVIEW_SECTION_END_ROW = 8;
-const PREVIEW_LABEL_ROW = 9;
-const GUIDE_START_ROW = 11;
+const PREVIEW_IMAGE_DISPLAY_SIZE = 112;
+const GUIDE_START_ROW = 15;
 const VALIDATION_ROW_COUNT = 200;
 const LIST_SHEET_NAME = '_lists';
 const CABINET_POSITIONS_SHEET_NAME = '시약장_위치';
@@ -44,14 +36,10 @@ const IMAGE_BORDER = {
     bottom: { style: 'thin', color: { argb: 'FFD7DEE8' } },
     right: { style: 'thin', color: { argb: 'FFD7DEE8' } },
 } as const;
-const BOTTLE_CARD_LAYOUT = [
-    { type: 'A' as const, startColumn: 1, endColumn: 2 },
-    { type: 'B' as const, startColumn: 3, endColumn: 4 },
-    { type: 'C' as const, startColumn: 5, endColumn: 6 },
-    { type: 'D' as const, startColumn: 7, endColumn: 8 },
-];
-
-let previewImageCachePromise: Promise<PreviewImageMap> | null = null;
+const BOTTLE_CARD_LAYOUT = CONTAINER_TYPE_OPTIONS.map(({ type }, index) => ({
+    type, startColumn: 1 + (index % 5) * 2, endColumn: 2 + (index % 5) * 2,
+    startRow: 3 + Math.floor(index / 5) * 6,
+}));
 
 function setRangeFill(
     worksheet: {
@@ -101,91 +89,25 @@ function columnLetterFromIndex(columnIndex: number): string {
     return result;
 }
 
-function disposeRenderer(renderer: THREE.WebGLRenderer) {
-    renderer.dispose();
-    if (typeof renderer.forceContextLoss === 'function') {
-        renderer.forceContextLoss();
-    }
-}
-
-async function renderModelPreviewToPng(modelUrl: string): Promise<string> {
-    const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(new URL(modelUrl, window.location.origin).toString());
-    const model = gltf.scene.clone(true);
-
-    model.traverse((node) => {
-        if (!(node instanceof THREE.Mesh)) return;
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
-        materials.forEach((material) => {
-            if (material instanceof THREE.MeshStandardMaterial) {
-                material.transparent = false;
-                material.opacity = 1;
-            }
-        });
-    });
-
-    const bounds = new THREE.Box3().setFromObject(model);
-    const size = bounds.getSize(new THREE.Vector3());
-    const center = bounds.getCenter(new THREE.Vector3());
-    const maxDimension = Math.max(size.x, size.y, size.z) || 1;
-    const scale = 2 / maxDimension;
-
-    model.scale.setScalar(scale);
-    model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
-
-    const scene = new THREE.Scene();
-    scene.add(model);
-    scene.add(new THREE.AmbientLight(0xffffff, 1));
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    keyLight.position.set(3, 4, 2);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.6);
-    rimLight.position.set(-2, 3, -1);
-    scene.add(rimLight);
-
-    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-    camera.position.set(2.3, 1, 2.3);
-    camera.lookAt(0, 0, 0);
-
-    const renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        preserveDrawingBuffer: true,
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(IMAGE_RENDER_SIZE, IMAGE_RENDER_SIZE, false);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setClearColor(0xffffff, 0);
-    renderer.render(scene, camera);
-
-    const dataUrl = renderer.domElement.toDataURL('image/png');
-    disposeRenderer(renderer);
-    return dataUrl;
-}
-
 async function getPreviewImages(): Promise<PreviewImageMap> {
-    if (!previewImageCachePromise) {
-        previewImageCachePromise = Promise.all(
-            CONTAINER_TYPE_OPTIONS.map(async ({ type, modelUrl }) => {
-                try {
-                    const previewImage = await renderModelPreviewToPng(modelUrl);
-                    return [type, previewImage] as const;
-                } catch (error) {
-                    console.error(`Failed to render inventory template preview for ${type}:`, error);
-                    return [type, null] as const;
-                }
-            }),
-        ).then((entries) => {
-            return entries.reduce<PreviewImageMap>((accumulator, [type, previewImage]) => {
-                accumulator[type] = previewImage;
-                return accumulator;
-            }, { A: null, B: null, C: null, D: null });
-        });
-    }
-
-    return previewImageCachePromise;
+    const images: PreviewImageMap = {};
+    await Promise.all(CONTAINER_TYPE_OPTIONS.map(async ({ type, previewUrl }) => {
+        try {
+            const response = await fetch(previewUrl);
+            if (!response.ok) return;
+            const png = await response.blob();
+            if (png.type !== 'image/png') return;
+            images[type] = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(png);
+            });
+        } catch {
+            // Keep the model name and code even if an image is unavailable offline.
+        }
+    }));
+    return images;
 }
 
 const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -323,7 +245,7 @@ function applyInputValidations(
             promptTitle: '시약병',
             prompt: '보관유형이 시약장일 때만 선택하세요. 기타이면 비워두세요.',
             errorTitle: '시약병',
-            error: '시약병은 갈색병(A), 플라스틱 통(B), 유리병(C), 사각병(D) 중 하나를 선택하세요.',
+            error: '목록에서 용기 종류를 선택하세요.',
         };
     }
 }
@@ -363,14 +285,10 @@ export async function downloadInventoryTemplateWorkbook({
 
     worksheet.getRow(1).height = 24;
     worksheet.getRow(2).height = 22;
-    for (let rowIndex = PREVIEW_SECTION_START_ROW; rowIndex <= PREVIEW_SECTION_END_ROW; rowIndex += 1) {
-        worksheet.getRow(rowIndex).height = 22;
-    }
-    worksheet.getRow(PREVIEW_LABEL_ROW).height = 22;
 
     mergeAcrossSheet(worksheet, 1, headers.length);
     const titleCell = worksheet.getCell(1, 1);
-    titleCell.value = '병 종류 참고';
+    titleCell.value = '시약장 용기 및 보관용품';
     titleCell.font = { bold: true, size: 14, color: { argb: 'FF0F172A' } };
     titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
     titleCell.fill = {
@@ -381,15 +299,21 @@ export async function downloadInventoryTemplateWorkbook({
 
     mergeAcrossSheet(worksheet, 2, headers.length);
     const descriptionCell = worksheet.getCell(2, 1);
-    descriptionCell.value = '시약장 배치에 쓰는 병 4종입니다. 보관유형을 시약장으로 등록할 때는 아래 모양에 맞춰 시약병 열을 선택해 주세요.';
+    descriptionCell.value = '보관유형이 시약장이면 아래 10종 중 하나를 시약병 열에서 선택하세요. 튜브 랙과 시약 키트 상자는 각각 한 건으로 등록됩니다.';
     descriptionCell.font = { size: 10, color: { argb: 'FF475569' } };
     descriptionCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
-    BOTTLE_CARD_LAYOUT.forEach(({ type, startColumn, endColumn }) => {
+    BOTTLE_CARD_LAYOUT.forEach(({ type, startColumn, endColumn, startRow }) => {
+        const endRow = startRow + 3;
+        const labelRow = endRow + 1;
+        for (let row = startRow; row <= labelRow; row++) worksheet.getRow(row).height = 24;
+        const left = worksheet.getColumn(startColumn).width ?? 12;
+        const right = worksheet.getColumn(endColumn).width ?? 12;
+        const offset = ((left + right) * 7 - PREVIEW_IMAGE_DISPLAY_SIZE) / (2 * left * 7);
         setRangeFill(
             worksheet,
-            PREVIEW_SECTION_START_ROW,
-            PREVIEW_SECTION_END_ROW,
+            startRow,
+            endRow,
             startColumn,
             endColumn,
             {
@@ -399,11 +323,11 @@ export async function downloadInventoryTemplateWorkbook({
             },
         );
 
-        worksheet.mergeCells(PREVIEW_LABEL_ROW, startColumn, PREVIEW_LABEL_ROW, endColumn);
-        const labelCell = worksheet.getCell(PREVIEW_LABEL_ROW, startColumn);
+        worksheet.mergeCells(labelRow, startColumn, labelRow, endColumn);
+        const labelCell = worksheet.getCell(labelRow, startColumn);
         labelCell.value = getContainerTypeLabel(type, t);
         labelCell.font = { bold: true, size: 10, color: { argb: 'FF1E293B' } };
-        labelCell.alignment = { vertical: 'middle', horizontal: 'center' };
+        labelCell.alignment = { shrinkToFit: true, vertical: 'middle', horizontal: 'center' };
         labelCell.fill = {
             type: 'pattern',
             pattern: 'solid',
@@ -413,8 +337,8 @@ export async function downloadInventoryTemplateWorkbook({
 
         const previewImage = previewImages[type];
         if (!previewImage) {
-            worksheet.mergeCells(PREVIEW_SECTION_START_ROW, startColumn, PREVIEW_SECTION_END_ROW, endColumn);
-            const placeholderCell = worksheet.getCell(PREVIEW_SECTION_START_ROW, startColumn);
+            worksheet.mergeCells(startRow, startColumn, endRow, endColumn);
+            const placeholderCell = worksheet.getCell(startRow, startColumn);
             placeholderCell.value = getContainerTypeLabel(type, t);
             placeholderCell.alignment = {
                 vertical: 'middle',
@@ -431,8 +355,8 @@ export async function downloadInventoryTemplateWorkbook({
 
         worksheet.addImage(imageId, {
             tl: {
-                col: startColumn - 1 + PREVIEW_IMAGE_COLUMN_OFFSET,
-                row: PREVIEW_SECTION_START_ROW - 1 + PREVIEW_IMAGE_ROW_OFFSET,
+                col: startColumn - 1 + offset,
+                row: startRow - 1 + 0.25,
             },
             ext: { width: PREVIEW_IMAGE_DISPLAY_SIZE, height: PREVIEW_IMAGE_DISPLAY_SIZE },
             editAs: 'oneCell',
@@ -444,10 +368,10 @@ export async function downloadInventoryTemplateWorkbook({
         '# 1) 아래 "입력 영역"의 헤더와 순서를 유지해서 작성하세요.',
         '# 2) 보관유형은 기타 또는 시약장 중 하나를 선택하세요.',
         '# 3) 보관유형이 기타이면 보관위치에서 냉장고 / 냉동고 / 상온보관 / 벤치 / 후드 중 하나를 선택하세요.',
-        '# 4) 보관유형이 시약장이면 보관위치에 시약장 이름을, 시약병에 병 종류를 선택하세요.',
+        '# 4) 보관유형이 시약장이면 보관위치에 시약장 이름을, 시약병에 용기 종류를 선택하세요.',
         '# 5) 선반/칸은 시약장일 때만 입력하세요. 칸은 해당 선반에서 왼쪽부터 1, 2, 3... 순서입니다.',
         `# 6) 선반/칸을 비워두면 시약장 전체에서 자동 배치됩니다. 가능한 위치는 ${CABINET_POSITIONS_SHEET_NAME} 시트를 참고하세요.`,
-        '# 7) 시약병(container_type): 갈색병(A) / 플라스틱 통(B) / 유리병(C) / 사각병(D)',
+        '# 7) 시약병 열에서 사각병(D)과 시료 바이알(I)을 구분하세요. vial만 적으면 가져올 때 직접 선택합니다.',
         '# 8) 제조사 날짜 유형은 유효기한, 최소 보증기한, 미표기 중 하나입니다.',
         '# 9) 제조사 날짜·입고일·개봉일은 YYYY-MM-DD 형식이며 비워둘 수 있습니다. 미표기에는 제조사 날짜를 넣지 마세요.',
     ];

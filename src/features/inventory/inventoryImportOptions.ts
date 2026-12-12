@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { isReagentType, REAGENT_MODELS } from '../../utils/reagentModels';
 import type { ReagentTemplateType } from '../../types/fridge';
 
 export const INVENTORY_IMPORT_HEADER_KEYS = [
@@ -49,17 +50,6 @@ interface OtherLocationOption {
     aliases: string[];
 }
 
-interface ContainerTypeOption {
-    type: ReagentTemplateType;
-    labelKey:
-        | 'cabinet_container_amber'
-        | 'cabinet_container_plastic'
-        | 'cabinet_container_glass'
-        | 'cabinet_container_vial';
-    modelUrl: string;
-    aliases: string[];
-}
-
 export const OTHER_LOCATION_OPTIONS: OtherLocationOption[] = [
     {
         key: 'fridge',
@@ -88,32 +78,7 @@ export const OTHER_LOCATION_OPTIONS: OtherLocationOption[] = [
     },
 ];
 
-export const CONTAINER_TYPE_OPTIONS: ContainerTypeOption[] = [
-    {
-        type: 'A',
-        labelKey: 'cabinet_container_amber',
-        modelUrl: '/models/reagents/brown bottle.glb',
-        aliases: ['a', '갈색병', '갈색 병', 'amber', 'amber bottle', 'brown', 'brown bottle'],
-    },
-    {
-        type: 'B',
-        labelKey: 'cabinet_container_plastic',
-        modelUrl: '/models/reagents/plastic bottle.glb',
-        aliases: ['b', '플라스틱통', '플라스틱 통', '플라스틱', 'plastic', 'plastic bottle', 'plastic container'],
-    },
-    {
-        type: 'C',
-        labelKey: 'cabinet_container_glass',
-        modelUrl: '/models/reagents/glass.glb',
-        aliases: ['c', '유리병', '유리 병', '유리', 'glass', 'glass bottle', 'clear bottle'],
-    },
-    {
-        type: 'D',
-        labelKey: 'cabinet_container_vial',
-        modelUrl: '/models/reagents/square bottle.glb',
-        aliases: ['d', '사각병', '사각 병', '사각', 'square', 'square bottle', 'vial'],
-    },
-];
+export const CONTAINER_TYPE_OPTIONS = REAGENT_MODELS;
 
 export function normalizeImportToken(value: string): string {
     return (value || '')
@@ -145,19 +110,21 @@ export function getContainerTypeOptionLabels(t: TFunction): string[] {
     return CONTAINER_TYPE_OPTIONS.map((option) => getContainerTypeLabel(option.type, t));
 }
 
+export function isAmbiguousVial(value: string): boolean {
+    return value.trim().toLowerCase() === 'vial';
+}
+
 export function parseImportedContainerType(rawValue: string): ReagentTemplateType | null {
     const trimmed = (rawValue || '').trim();
     if (!trimmed) return null;
 
-    const directCodeMatch = trimmed.match(/^[ABCD]$/i);
-    if (directCodeMatch) {
-        return directCodeMatch[0].toUpperCase() as ReagentTemplateType;
-    }
+    if (isAmbiguousVial(trimmed)) return null;
+    const code = (trimmed.match(/\(([a-z])\)$/i)?.[1] ?? trimmed).toUpperCase();
+    if (isReagentType(code)) return code;
 
-    const codeInTextMatch = trimmed.match(/\(([ABCD])\)/i) || trimmed.match(/\b([ABCD])\b/i);
-    if (codeInTextMatch) {
-        return codeInTextMatch[1].toUpperCase() as ReagentTemplateType;
-    }
+    // Keep old exports with an unparenthesized A–D code readable.
+    const legacy = trimmed.match(/\b([ABCD])\b/i)?.[1].toUpperCase();
+    if (isReagentType(legacy)) return legacy;
 
     const normalized = normalizeImportToken(trimmed);
     const matchedOption = CONTAINER_TYPE_OPTIONS.find((option) =>

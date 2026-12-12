@@ -8,6 +8,8 @@ import { getSessionUserId } from './sessionUser';
 import i18n from '../locales/i18n';
 import { useLabStore } from '../store/useLabStore';
 import { getCurrentUserDisplayName } from '../utils/userDisplayName';
+import { normalizeTemplateFromDb } from '../utils/normalizeTemplateFromDb';
+import { isReagentType } from '../utils/reagentModels';
 import type { ReagentTemplateType } from '../types/fridge';
 import type { ManufacturerDateType } from '../utils/manufacturerDate';
 import { readAllPages } from '../utils/readAllPages';
@@ -813,7 +815,7 @@ export const inventoryService = {
             const linkedCabinetRow = linkedCabinetRowByInventoryId.get(item.id);
             if (!linkedCabinetRow) continue;
             item.shelf_id = linkedCabinetRow.shelf_id || null;
-            item.placement_template = linkedCabinetRow.template || null;
+            item.placement_template = linkedCabinetRow.template ? normalizeTemplateFromDb(linkedCabinetRow.template) : null;
             item.placement_width = Number.isFinite(Number(linkedCabinetRow.width))
                 ? Number(linkedCabinetRow.width)
                 : null;
@@ -892,7 +894,7 @@ export const inventoryService = {
                 storage_location_name: undefined,
                 storage_location_icon: undefined,
                 linked_inventory_item_id: ci.inventory_item_id ?? null,
-                placement_template: ci.template || null,
+                placement_template: ci.template ? normalizeTemplateFromDb(ci.template) : null,
                 placement_width: Number.isFinite(Number(ci.width)) ? Number(ci.width) : null,
                 _source: 'cabinet_item',
             }));
@@ -1337,7 +1339,7 @@ export const inventoryService = {
             const placement = target.placement;
             if (!placement ||
                 !UUID_PATTERN.test(placement.shelf_id) ||
-                !['A', 'B', 'C', 'D'].includes(placement.template) ||
+                !isReagentType(placement.template) ||
                 !Number.isFinite(placement.width) ||
                 !Number.isFinite(placement.position) ||
                 !Number.isFinite(placement.depth_position) ||
