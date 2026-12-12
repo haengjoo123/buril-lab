@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -75,7 +76,7 @@ async function availablePort() {
 }
 
 async function removeOwnedRuntimeDirectory(directory) {
-  const parent = await realpath(path.join(ROOT, '.wrangler'))
+  const parent = await realpath(tmpdir())
   const resolved = await realpath(directory)
   if (path.dirname(resolved).toLowerCase() !== parent.toLowerCase()
     || !path.basename(resolved).startsWith('pages-boundary-local-')) {
@@ -111,8 +112,8 @@ export async function startPagesBoundaryLocal({ port: requestedPort = 0 } = {}) 
   const staticHeaders = await readFile(path.join(ROOT, 'public/_headers'), 'utf8')
   const builtHeaders = await readFile(path.join(ROOT, 'dist/_headers'), 'utf8')
   if (builtHeaders !== staticHeaders) throw new Error('Rebuild the app: dist/_headers differs from public/_headers.')
-  await mkdir(path.join(ROOT, '.wrangler'), { recursive: true })
-  const directory = await mkdtemp(path.join(ROOT, '.wrangler/pages-boundary-local-'))
+  // Avoid inheriting a developer's .wrangler/deploy/config.json from the checkout.
+  const directory = await mkdtemp(path.join(tmpdir(), 'pages-boundary-local-'))
   const assets = path.join(directory, 'assets')
   const probe = randomBytes(24).toString('hex')
   const probePath = `/__pages_boundary_probe_${probe}.txt`
@@ -137,11 +138,6 @@ export async function startPagesBoundaryLocal({ port: requestedPort = 0 } = {}) 
       compatibility_date: deployedConfig.compatibility_date,
       compatibility_flags: deployedConfig.compatibility_flags,
       send_metrics: false,
-      vars: {
-        APP_ENVIRONMENT: 'production',
-        SUPABASE_URL: TEST_AUTH_URL,
-        PUBLIC_APP_ORIGIN: 'https://burillab.com',
-      },
     }, null, 2)}\n`)
     const bundle = path.join(directory, 'bundle')
     await execFileAsync(process.execPath, [
@@ -157,6 +153,10 @@ export async function startPagesBoundaryLocal({ port: requestedPort = 0 } = {}) 
     child = spawn(process.execPath, [
       WRANGLER, 'pages', 'dev', assets, '--cwd', directory,
       '--ip', HOST, '--port', String(selectedPort), '--inspector-port', '0',
+      // Pass every fixture directly to the local worker, including the synthetic issuer.
+      '--binding', 'APP_ENVIRONMENT=production',
+      '--binding', 'PUBLIC_APP_ORIGIN=https://burillab.com',
+      '--binding', `SUPABASE_URL=${TEST_AUTH_URL}`,
       '--binding', `SUPABASE_JWT_SECRET=${LOCAL_ONLY_JWT_FIXTURE}`,
       '--persist-to', path.join(directory, 'state'), '--log-level', 'error',
       '--show-interactive-dev-session=false',
