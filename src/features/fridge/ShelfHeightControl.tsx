@@ -26,8 +26,8 @@ export function ShelfHeightControl({ disabled, onResult }: ShelfHeightControlPro
     const move = (direction: 'up' | 'down' | 'reset') => onResult(adjust(upper.shelf.id, direction));
     const button = 'flex h-10 min-w-10 items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40';
     return (
-        <div className="flex w-full flex-wrap items-center justify-center gap-1.5 border-b border-gray-100 pb-3">
-            <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs font-medium text-gray-600">
+        <div className="@container flex w-full flex-wrap items-center justify-center gap-1.5 border-b border-gray-100 pb-3">
+            <label className="flex w-full min-w-max items-center justify-between gap-1 text-xs font-medium text-gray-600 @min-[23rem]:flex-1 @min-[23rem]:flex-col @min-[23rem]:items-start @min-[23rem]:gap-0.5">
                 {t('cabinet_shelf_height')}
                 <output className="whitespace-nowrap text-2xs tabular-nums text-gray-500" aria-live="polite">
                     {lower.clearance.toFixed(2)} ↔ {upper.clearance.toFixed(2)}
@@ -37,7 +37,7 @@ export function ShelfHeightControl({ disabled, onResult }: ShelfHeightControlPro
                 aria-label={t('cabinet_shelf_height')}
                 value={upper.shelf.id}
                 onChange={event => setSelectedId(event.target.value)}
-                className="h-10 rounded-lg border border-gray-200 bg-white px-1.5 text-xs font-medium text-gray-700"
+                className="h-10 flex-1 rounded-lg border border-gray-200 bg-white px-1.5 text-xs font-medium text-gray-700 @min-[23rem]:flex-none"
             >
                 {layout.slice(1).map(({ shelf }) => (
                     <option key={shelf.id} value={shelf.id}>{tag(shelf.level - 1)} ↔ {tag(shelf.level)}</option>

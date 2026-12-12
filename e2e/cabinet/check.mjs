@@ -189,6 +189,23 @@ try {
     const panel = await button('선반 올리기').boundingBox();
     assert.ok(canvas && panel && canvas.height > 180 && canvas.y + canvas.height <= panel.y);
     await page.screenshot({ path: out + '/height-phone.png' });
+    // The selector must not cover either number when the cabinet gets half of a tablet screen.
+    for (const width of [320, 360, 720, 840, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForFunction((w) => window.innerWidth === w, width);
+        await page.waitForTimeout(300);
+        const visible = await select.evaluate(field => {
+            const output = field.parentElement.querySelector('output');
+            const range = document.createRange();
+            range.selectNodeContents(output);
+            const text = range.getBoundingClientRect();
+            const box = field.getBoundingClientRect();
+            const panel = field.parentElement.getBoundingClientRect();
+            return text.width > 0 && text.left >= panel.left && text.right <= panel.right
+                && (text.bottom <= box.top || text.right <= box.left);
+        });
+        assert.ok(visible, 'Shelf heights obscured at ' + width + 'px');
+    }
     await button('균등 배분').click();
     assert.deepEqual(await weights(), [100, 100, 100]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
