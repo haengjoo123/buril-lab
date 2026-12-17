@@ -29,9 +29,11 @@ export const EXPECTED_LEGACY_TESTS = [
   'waste_disposal_v2_verification.sql',
 ]
 export const EXPECTED_HISTORICAL_PERMISSION_TEST_SHA256 = 'f341d11116a688e1b1879edd7db7c533590748ff228542d172516a178def99f2'
-export const EXPECTED_PERMISSION_TEST_SHA256 = 'f0b42f32eacfc7936a7145a96c96fb1933ba4d8cb6fe34b538708b035435204c'
+export const EXPECTED_PERMISSION_TEST_SHA256 = 'e390c13c8d4702ad7f2ac43d6f145c496f7a31b088760084cbc1da1fa881f01c'
 const LAB_CABINET_SQL = 'lab_membership_and_cabinet_access.sql'
+const ACCESS_HARDENING_SQL = 'security_access_hardening.sql'
 export const EXPECTED_INCREMENTAL_MIGRATIONS = Object.freeze({
+  [`20261217175342_${ACCESS_HARDENING_SQL}`]: 'fb5825010260ca39736f124ff2c152dc05fb8c4115efe1c43f034f375bd30f53',
   [`20261212171142_${LAB_CABINET_SQL}`]: 'db041cd464ee7feffb50c358333db22c99ba7e36c673df6d1e4faf6b410473fe',
   '20261212145939_cabinet_shelf_heights.sql': '3aa4fe655716b1e7eaa69b448bc8384f006eca3e39df95800e0900d1111ea11f',
   '20261212092354_cabinet_model_catalog.sql': '98a88bfdbcce83cb4c88cd8649ca6e600e36446c3534d166e33b1aae82f26e00',
@@ -73,6 +75,7 @@ export const EXPECTED_INCREMENTAL_MIGRATIONS = Object.freeze({
   '20260904070000_ops11_deletion_worker.sql': '6e476e51dc55ed168fb51d590143ad7b752c74d937235bc4a248821a37c0e26c',
 })
 export const EXPECTED_ACTIVE_PERMISSION_TESTS = Object.freeze({
+  [ACCESS_HARDENING_SQL]: '12f980e5355c81f837b0f0cca98cadbd0eaab3ace6c9d4cc238ea008a692e6b7',
   [LAB_CABINET_SQL]: 'f1091f681ecf8068d9498731c968d3ca3ad42dd0be7b65f786196ab6c2ee6b10',
   'agent_query_events_behavior.sql': 'f5b4374468e88e61412fffc962e26a2106ba0118866f9a31f3dca750bd445151',
   'ai_incompatibility_candidates_behavior.sql': '911ed484a2e162bc6782607a5bc9818fdf6a976cc36836f4a33176f45eb8c674',

@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import {
   createApiMiddleware,
+  guestNetwork,
   isAllowedCorsOrigin,
   isProtectedApiPath,
+  resolvePaidDailyLimit,
   resolveRateLimitCategory,
 } from './_middleware'
-import { getApiRequestBodyLimit, resolveApiRoutePolicy } from './_routePolicy'
+import { getApiRequestBodyLimit, KNOWN_EXACT_API_ROUTES, resolveApiRoutePolicy } from './_routePolicy'
 
 describe('AI route middleware contract', () => {
   it('protects both new and Android 1.0.4 compatibility routes', () => {
@@ -180,6 +182,24 @@ describe('API response boundary', () => {
     expect((await run.handler(run.context)).headers.get('Cache-Control')).toBe('no-store')
   })
 
+  it('stops a replaced production version from serving the API at its own address', async () => {
+    const serve = async (origin: string, env: { APP_ENVIRONMENT: string }) => {
+      const run = setup()
+      const request = new Request(`${origin}/api/chemicals/suggest`)
+      const response = await run.handler({ ...run.context, request, env })
+      return { status: response.status, handled: run.next.mock.calls.length }
+    }
+    for (const environment of ['production', 'production-preview-disabled']) {
+      const env = { APP_ENVIRONMENT: environment }
+      expect(await serve('https://d2898282.buril-lab.pages.dev', env)).toEqual({ status: 404, handled: 0 })
+      expect(await serve('https://burillab.com', env)).toEqual({ status: 200, handled: 1 })
+      expect(await serve('https://buril-lab.pages.dev', env)).toEqual({ status: 200, handled: 1 })
+    }
+    // Staging is closed to the public and tests each version at its own address.
+    expect(await serve('https://123e4567.buril-lab-staging.pages.dev', { APP_ENVIRONMENT: 'staging' }))
+      .toEqual({ status: 200, handled: 1 })
+  })
+
   it('returns JSON 404 before auth, Redis, or the SPA fallback', async () => {
     const { handler, context, next, applyRateLimit } = setup('/api/missing')
     const response = await handler(context)
@@ -252,7 +272,7 @@ describe('API response boundary', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
     expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
-    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=86400')
+    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000')
     expect(response.headers.get('X-Request-ID')).toMatch(/^[0-9a-f-]{36}$/)
     expect(next).not.toHaveBeenCalled()
   })
@@ -317,6 +337,103 @@ describe('API response boundary', () => {
     expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0)
     expect(await response.json()).toMatchObject({ code: 'RATE_LIMITED' })
     expect(run.next).not.toHaveBeenCalled()
+  })
+
+  it('gives every route that calls a paid provider a daily allowance per person', async () => {
+    const paidRoutes = KNOWN_EXACT_API_ROUTES.filter((route) => /^\/api\/(?:ai|gemini|voice)\//.test(route))
+    expect(paidRoutes).toHaveLength(10)
+    for (const route of paidRoutes) expect(resolvePaidDailyLimit(route)?.count, route).toBeGreaterThanOrEqual(500)
+    expect(resolvePaidDailyLimit('/api/gemini/scan-label')).toEqual(resolvePaidDailyLimit('/api/ai/scan-label'))
+    expect(resolvePaidDailyLimit('/api/chemicals/enrich')).toBeNull()
+
+    const run = setup('/api/gemini/scan-label', 'POST', { Authorization: 'Bearer fixture-token' })
+    expect((await run.handler(run.context)).status).toBe(200)
+    expect(run.applyRateLimit.mock.calls.map((call) => call.slice(1))).toEqual([
+      ['AI', `/api/ai/scan-label:${USER_ID}`, { count: 1_000, window: '1 d', extra: true }],
+      ['AI', USER_ID, { count: 10, window: '1 m' }],
+    ])
+  })
+
+  it('stops a script at the daily allowance but never turns a person away when that check is down', async () => {
+    const reset = Date.now() + 3_600_000
+    const allowed = { success: true, limit: 10, remaining: 9, reset }
+    const answerDaily = (daily: () => Promise<unknown>) => {
+      const run = setup('/api/ai/classify', 'POST', { Authorization: 'Bearer fixture-token' })
+      run.applyRateLimit.mockImplementation(async (...args: unknown[]) => (
+        (args[3] as { window: string }).window === '1 d' ? daily() : allowed
+      ))
+      return run
+    }
+
+    const spent = answerDaily(async () => ({ success: false, limit: 1_000, remaining: 0, reset }))
+    const refusal = await spent.handler(spent.context)
+    expect(refusal.status).toBe(429)
+    expect(Number(refusal.headers.get('Retry-After'))).toBeGreaterThan(3_000)
+    expect(spent.next).not.toHaveBeenCalled()
+
+    for (const daily of [
+      async () => { throw new Error('offline') },
+      async () => ({ success: true, reason: 'timeout', limit: 0, remaining: 0, reset: 0 }),
+    ]) {
+      const run = answerDaily(daily)
+      const response = await run.handler(run.context)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('X-RateLimit-Limit')).toBe('10')
+    }
+  })
+
+  it('meters guest analytics by network, because a guest chooses their own subject', async () => {
+    const subjects = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+    const metered = []
+    for (const subject of subjects) {
+      const run = setup('/api/analytics/search-event', 'POST', {
+        'cf-connecting-ip': '203.0.113.7', 'X-Buril-Guest-Subject': subject,
+      })
+      expect((await run.handler(run.context)).status).toBe(200)
+      metered.push(run.applyRateLimit.mock.calls.map((call) => call[2]))
+    }
+    const network = 'network:/api/analytics/search-event:203.0.113.7'
+    expect(metered).toEqual(subjects.map((subject) => [network, `guest:${subject}`]))
+
+    // Another guest's searches never use up the allowance for deleting one's own history.
+    const removal = setup('/api/analytics/guest-delete', 'POST', { 'cf-connecting-ip': '203.0.113.7' })
+    await removal.handler(removal.context)
+    expect(removal.applyRateLimit.mock.calls[0][2]).toBe('network:/api/analytics/guest-delete:203.0.113.7')
+  })
+
+  it('refuses a guest whose network is over its limit even with an unused subject', async () => {
+    const run = setup('/api/analytics/search-event', 'POST', { 'cf-connecting-ip': '203.0.113.7' })
+    run.applyRateLimit.mockImplementation(async (...args: unknown[]) => ({
+      success: !String(args[2]).startsWith('network:'), limit: 120, remaining: 0, reset: Date.now() + 60_000,
+    }))
+    expect((await run.handler(run.context)).status).toBe(429)
+    expect(run.next).not.toHaveBeenCalled()
+  })
+
+  it('meters an IPv6 guest by /64 as well, with room for others on the same network', async () => {
+    const addresses = ['2001:db8:1:2::1', '2001:0DB8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2:3:4:5:6']
+    expect(new Set(addresses.map(guestNetwork))).toEqual(new Set(['2001:db8:1:2::/64']))
+    expect(guestNetwork('2001:db8:1:3::1')).not.toBe(guestNetwork(addresses[0]))
+    expect(guestNetwork('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(guestNetwork('::1')).toBe('0:0:0:0::/64')
+    expect(guestNetwork('203.0.113.7')).toBe('203.0.113.7')
+
+    const guest = setup('/api/chemicals/enrich', 'POST', { 'cf-connecting-ip': addresses[0] })
+    await guest.handler(guest.context)
+    expect(guest.applyRateLimit.mock.calls.map((call) => call.slice(1))).toEqual([
+      ['CHEMICALS', 'network:/api/chemicals/enrich:2001:db8:1:2::/64', { count: 80, window: '1 m', extra: true }],
+      ['CHEMICALS', addresses[0], { count: 8, window: '1 m' }],
+    ])
+
+    // An IPv4 guest and a signed-in person keep exactly the one check they had.
+    for (const headers of [
+      { 'cf-connecting-ip': '203.0.113.7' },
+      { 'cf-connecting-ip': addresses[0], Authorization: 'Bearer fixture-token' },
+    ]) {
+      const run = setup('/api/chemicals/enrich', 'POST', headers as Record<string, string>)
+      await run.handler(run.context)
+      expect(run.applyRateLimit).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('does not retry a failing handler or expose its internal exception', async () => {

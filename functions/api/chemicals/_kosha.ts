@@ -127,8 +127,9 @@ export async function fetchKoshaText(
   return { kind: 'transient_error' }
 }
 
+/** Keeps letter case: KOSHA tells "N,N-" from "n,n-", so a miss for one must not be cached for the other. */
 function normalizeName(value: string): string {
-  return value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ')
 }
 
 const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
@@ -288,10 +289,10 @@ export function resolveKoshaIdentityByExactName(
   return resolveKoshaIdentity(
     env,
     `name:${normalized}`,
-    name.normalize('NFKC').trim(),
+    normalized,
     '0',
     (items) => items
-      .filter((item) => exactNameMatches(String(item.chemNameKor ?? ''), name))
+      .filter((item) => exactNameMatches(String(item.chemNameKor ?? ''), normalized))
       .map(identityFromItem)
       .filter((value): value is KoshaIdentity => Boolean(value)),
     fetchImpl,

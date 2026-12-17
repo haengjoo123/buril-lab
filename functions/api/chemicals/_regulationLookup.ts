@@ -1,4 +1,5 @@
 import { createChemicalCacheAdminClient, type ChemicalCacheEnv } from './_cache'
+import { limitSharedCaches } from './_cacheLimits'
 import {
   parseKecoChemicalResponse,
   readKecoResultCode,
@@ -202,4 +203,5 @@ export async function storeRegulations(
       error: error instanceof Error ? error.message : String(error),
     }))
   }
+  await limitSharedCaches(env)
 }

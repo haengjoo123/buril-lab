@@ -18,6 +18,8 @@ const KOSHA_REFERENCE_URL = 'https://msds.kosha.or.kr/MSDSInfo/kcic/msdssearchMs
 const SECTION_NUMBERS = Array.from({ length: 16 }, (_, index) => index + 1)
 const MAX_CONCURRENCY = 3
 const RETRY_DELAYS_MS = [500, 1_500]
+/** Part of the edge cache key. Raise it when cached documents must no longer be served. */
+const EDGE_CACHE_POLICY = '20260824.2'
 
 function jsonResponse(body: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(body), {
@@ -110,7 +112,11 @@ export const onRequestGet = async (context: {
   // `default` is the Cloudflare Cache API extension; intersecting the type
   // keeps this file type-checkable with the standard DOM CacheStorage type too.
   const cache = (caches as CacheStorage & { default: Cache }).default
-  const cacheKey = new Request(requestUrl.toString(), { method: 'GET' })
+  // Built from the checked chemId alone: an extra query parameter must not skip the cache and cost
+  // another 16 KOSHA calls.
+  const cacheUrl = new URL(requestUrl.pathname, requestUrl.origin)
+  cacheUrl.search = new URLSearchParams({ chemId, policy: EDGE_CACHE_POLICY }).toString()
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' })
   const cached = await cache.match(cacheKey)
   if (cached) {
     const browserResponse = new Response(cached.body, cached)
