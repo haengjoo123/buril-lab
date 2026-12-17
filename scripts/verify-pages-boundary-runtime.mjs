@@ -12,7 +12,7 @@ function expectApiHeaders(response, origin = ORIGIN) {
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(response.headers.get('x-frame-options'), 'DENY')
-  assert.equal(response.headers.get('strict-transport-security'), 'max-age=86400')
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000')
   assert.match(response.headers.get('x-request-id') || '', UUID)
   assert.equal(response.headers.get('access-control-allow-origin'), origin)
   assert.match(response.headers.get('vary') || '', /(?:^|,\s*)Origin(?:,|$)/i)

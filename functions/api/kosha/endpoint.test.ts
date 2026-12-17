@@ -67,6 +67,25 @@ describe('KOSHA endpoint content mode', () => {
     expect(upstream.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 
+  it('forwards only the parameters the app uses and bounds the page size', async () => {
+    const upstream = vi.fn().mockResolvedValue(new Response('<response />', { status: 200 }))
+    vi.stubGlobal('fetch', upstream)
+    const search = new URLSearchParams({
+      searchWrd: '아세톤', searchCnd: '0', pageNo: '2', numOfRows: '100000',
+      ServiceKey: 'from-client', _type: 'json', callback: 'x',
+    })
+    await onRequestGet({
+      request: new Request(`https://example.test/api/kosha/chemlist?${search}&searchWrd=second`),
+      env: { KOSHA_API_KEY: 'fixture', BURILLAB_RUNTIME_CONFIG: runtimeConfig('full') },
+      params: { endpoint: 'chemlist' },
+    })
+
+    const upstreamUrl = new URL(upstream.mock.calls[0][0] as string)
+    expect(Array.from(upstreamUrl.searchParams.entries()).sort()).toEqual([
+      ['numOfRows', '100'], ['pageNo', '2'], ['searchCnd', '0'], ['searchWrd', '아세톤'], ['serviceKey', 'fixture'],
+    ])
+  })
+
   it('aborts a hung upstream call at the timeout and fails like a network error', async () => {
     vi.useFakeTimers()
     let aborted = false

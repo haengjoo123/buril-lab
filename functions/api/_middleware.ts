@@ -32,6 +32,12 @@ const NATIVE_APP_ORIGINS = new Set([
 ])
 const LOCAL_ORIGIN_PATTERN = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/
 const IMMUTABLE_STAGING_ORIGIN_PATTERN = /^https:\/\/[a-f0-9]{8}\.buril-lab-staging\.pages\.dev$/
+/**
+ * Cloudflare keeps every published version running at its own address, so a version replaced
+ * because of a flaw would go on offering that flaw there. The web and native apps only use
+ * burillab.com, and buril-lab.pages.dev always serves the current version.
+ */
+const PRODUCTION_VERSION_HOST_PATTERN = /^[^.]+\.buril-lab\.pages\.dev$/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const DELETION_PROCESSOR_ROUTE = '/api/internal/deletions/process'
 
@@ -105,7 +111,7 @@ function withResponseHeaders(
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('Referrer-Policy', 'no-referrer')
   headers.set('X-Frame-Options', 'DENY')
-  if (isProductionEnvironment(env)) headers.set('Strict-Transport-Security', 'max-age=86400')
+  if (isProductionEnvironment(env)) headers.set('Strict-Transport-Security', 'max-age=31536000')
   if (request.method !== 'GET' || isProtectedApiPath(policy.id) || isSensitiveApiPath(policy.id) || response.status >= 400) {
     headers.set('Cache-Control', 'no-store')
   }
@@ -179,8 +185,27 @@ const LIMIT_CONFIGS = {
   },
 } as const
 
+/**
+ * Provider calls that cost money, per signed-in person and route in one day. Each value is several
+ * times a full day of real work (labelling a whole stock room, importing a long ledger), so only a
+ * script running on an account reaches it. Agent mode keeps its own daily allowance.
+ */
+const PAID_DAILY_LIMITS: Readonly<Record<string, number>> = {
+  '/api/ai/classify': 1_000,
+  '/api/ai/scan-label': 1_000,
+  '/api/ai/inventory-import': 1_000,
+  '/api/ai/disposal-guide': 500,
+  '/api/voice/query': 1_000,
+  '/api/voice/transcribe': 500,
+  '/api/voice/speak': 500,
+}
+
+/** Room for the other guests of a shared network when one IPv6 /64 is metered as a whole. */
+const GUEST_NETWORK_FACTOR = 10
+
 type RateLimitCategory = keyof typeof LIMIT_CONFIGS
-type RateLimitConfig = { count: number; window: '1 m' }
+/** `extra` marks a limit that runs beside the main one and is skipped when it cannot answer. */
+type RateLimitConfig = { count: number; window: '1 m' | '1 d'; extra?: true }
 type RateLimitResult = {
   success: boolean
   limit: number
@@ -222,6 +247,29 @@ export function resolveRateLimitCategory(path: string): RateLimitCategory | null
   if (LIMIT_CONFIGS.WASTE.pattern.test(path)) return 'WASTE'
   if (LIMIT_CONFIGS.ANALYTICS.pattern.test(path)) return 'ANALYTICS'
   return null
+}
+
+/** The Android 1.0.4 compatibility routes share the allowance of the route they forward to. */
+export function resolvePaidDailyLimit(path: string): { route: string; count: number } | null {
+  const route = path.replace(/^\/api\/gemini\//, '/api/ai/')
+  const count = PAID_DAILY_LIMITS[route]
+  return count ? { route, count } : null
+}
+
+/**
+ * The network behind a guest address. An IPv6 customer holds at least a whole /64 and can use a new
+ * address for every request, so a limit on the single address alone would never be reached.
+ */
+export function guestNetwork(address: string): string {
+  if (!address.includes(':') || address.includes('.')) return address
+  const [head, tail] = address.toLowerCase().split('%')[0].split('::')
+  const groups = head ? head.split(':') : []
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(':') : []
+    while (groups.length + rest.length < 8) groups.push('0')
+    groups.push(...rest)
+  }
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`
 }
 
 export function shouldFailClosedOnRateLimitError(path: string, category: RateLimitCategory | null): boolean {
@@ -270,11 +318,14 @@ async function applyUpstashRateLimit(
   const url = env.UPSTASH_REDIS_REST_URL?.trim()
   const token = env.UPSTASH_REDIS_REST_TOKEN?.trim()
   if (!url || !token) throw new Error('Rate limiting is not configured.')
+  const daily = config.window === '1 d'
   const ratelimit = new Ratelimit({
     redis: new Redis({ url, token }),
-    limiter: Ratelimit.slidingWindow(config.count, config.window),
-    prefix: `@upstash/ratelimit/${category || 'GLOBAL'}`,
-    timeout: 3_000,
+    limiter: daily
+      ? Ratelimit.fixedWindow(config.count, config.window)
+      : Ratelimit.slidingWindow(config.count, config.window),
+    prefix: `@upstash/ratelimit/${category || 'GLOBAL'}${daily ? '_DAILY' : ''}`,
+    timeout: config.extra ? 1_000 : 3_000,
     analytics: false,
   })
   return ratelimit.limit(identifier)
@@ -295,7 +346,7 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
   const applyRateLimit = dependencies.applyRateLimit || applyUpstashRateLimit
   return async (context) => {
     const { request, env, next } = context
-    const path = new URL(request.url).pathname
+    const { hostname, pathname: path } = new URL(request.url)
     if (path !== '/api' && !path.startsWith('/api/')) return next()
 
     const requestId = crypto.randomUUID()
@@ -304,7 +355,7 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
     const respond = (response: Response) => withResponseHeaders(
       response, request, env, policy || { id: 'unknown', methods: [] }, requestId,
     )
-    if (!policy) {
+    if (!policy || (isProductionEnvironment(env) && PRODUCTION_VERSION_HOST_PATTERN.test(hostname))) {
       return respond(json({ error: 'API route was not found.', code: 'API_NOT_FOUND' }, { status: 404 }))
     }
     const origin = request.headers.get('Origin')
@@ -346,7 +397,8 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
       }
     }
 
-    let identifier = request.headers.get('cf-connecting-ip') || 'anonymous'
+    const clientAddress = request.headers.get('cf-connecting-ip') || 'anonymous'
+    let identifier = clientAddress
     let isUser = false
     let authVerificationFailed = false
     const authHeader = request.headers.get('Authorization')
@@ -382,6 +434,26 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
     const config: RateLimitConfig = category
       ? (isUser ? LIMIT_CONFIGS[category].user : LIMIT_CONFIGS[category].ip)
       : { count: 50, window: '1 m' }
+    // These run beside the main check, so they add no waiting, and the main check still holds when
+    // one of them cannot answer, so an outage here never turns anyone away.
+    const extraChecks: Array<Promise<RateLimitResult | null>> = []
+    const addExtraCheck = (subject: string, count: number, window: RateLimitConfig['window']) => {
+      extraChecks.push(applyRateLimit(env, category, subject, { count, window, extra: true }).catch(() => {
+        safeLog('api_extra_limit_unavailable', { requestId, route: policy.id, category })
+        return null
+      }))
+    }
+    // A guest picks their own analytics subject and can change IPv6 address at will, so the network
+    // they come from is metered too. Each route has its own allowance: one guest's searches never
+    // stand in the way of another guest deleting their history.
+    const network = isUser ? identifier : guestNetwork(clientAddress)
+    if (network !== identifier) {
+      addExtraCheck(`network:${policy.id}:${network}`,
+        category === 'ANALYTICS' ? config.count : config.count * GUEST_NETWORK_FACTOR, config.window)
+    }
+    const paidDailyLimit = isUser ? resolvePaidDailyLimit(policy.id) : null
+    if (paidDailyLimit) addExtraCheck(`${paidDailyLimit.route}:${identifier}`, paidDailyLimit.count, '1 d')
+
     let rateLimit: RateLimitResult | null = null
     try {
       rateLimit = await applyRateLimit(env, category, identifier, config)
@@ -396,6 +468,9 @@ export function createApiMiddleware(dependencies: MiddlewareDependencies = {}): 
           error: 'Request limiting is temporarily unavailable.', code: 'RATE_LIMIT_UNAVAILABLE',
         }, { status: 503, headers: { 'Retry-After': '60' } }))
       }
+    }
+    if (!rateLimit || rateLimit.success) {
+      rateLimit = (await Promise.all(extraChecks)).find((result) => result && !result.success) || rateLimit
     }
     if (rateLimit && !rateLimit.success) {
       const retryAfterSeconds = Math.max(1, Math.ceil((rateLimit.reset - Date.now()) / 1_000))

@@ -117,7 +117,7 @@ export function verifySmokeCacheRow(row, state) {
   check(UUID.test(row.id) && Date.parse(row.created_at) >= Date.parse(state.startedAt)
     && typeof row.cache_key === 'string' && row.cache_key.length <= 16384, 'CACHE_OWNERSHIP_MISMATCH')
   const decisionsCache = row.api_type === 'classify' && row.cache_key.startsWith('classify:decisions:v1:{')
-  check(decisionsCache || row.cache_key.startsWith(row.api_type === 'classify' ? 'classify:v3:{' : 'disposal_guide:v4:{'), 'CACHE_KEY_INVALID')
+  check(decisionsCache || row.cache_key.startsWith(row.api_type === 'classify' ? 'classify:v3:{' : 'disposal_guide:v5:{'), 'CACHE_KEY_INVALID')
   const separator = row.cache_key.indexOf(':{')
   let data
   try { data = JSON.parse(row.cache_key.slice(separator + 1)) } catch { throw new SmokeError('CACHE_KEY_INVALID') }

@@ -84,6 +84,8 @@ const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000
 const KOSHA_BASE_URL = 'https://msds.kosha.or.kr/openapi/service/msdschem'
 const PUBCHEM_BASE_URL = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug'
 const MAX_ITEMS = 25
+const MAX_NAME_LENGTH = 500
+const MAX_CACHED_SUGGESTIONS = 500
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -505,8 +507,16 @@ async function enrichCandidateWithKoshaName(candidate: Candidate, apiKey?: strin
   })
 }
 
-function cacheKeyFor(inputName: string): string {
-  return normalizeName(inputName)
+/**
+ * The key is the exact text that is looked up. "sulfuric, acid" is skipped as a mixture while
+ * "sulfuric acid" is found, so similar spellings from different callers never share an answer.
+ */
+function rememberSuggestion(key: string, entry: { expiresAt: number; value: Omit<CasResolveItemResult, 'id'> }): void {
+  if (suggestionCache.size >= MAX_CACHED_SUGGESTIONS) {
+    const oldest = suggestionCache.keys().next().value
+    if (oldest !== undefined) suggestionCache.delete(oldest)
+  }
+  suggestionCache.set(key, entry)
 }
 
 async function resolveSuggestion(input: CasResolveItemInput, env: Env): Promise<Omit<CasResolveItemResult, 'id'>> {
@@ -626,13 +636,16 @@ export const onRequestPost = async (context: {
     items?: CasResolveItemInput[]
   }
 
-  const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : []
+  const items = (Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : []).map((item) => ({
+    ...item,
+    inputName: typeof item?.inputName === 'string' ? item.inputName.trim().slice(0, MAX_NAME_LENGTH) : '',
+  }))
   if (items.length === 0) {
     return json({ error: 'At least one item is required.' }, { status: 400 })
   }
 
   const results = await Promise.all(items.map(async (item) => {
-    const key = cacheKeyFor(item.inputName)
+    const key = item.inputName
     const now = Date.now()
     const cached = suggestionCache.get(key)
 
@@ -650,7 +663,7 @@ export const onRequestPost = async (context: {
     } catch {
       resolved = {
         status: 'unavailable',
-        matchedInput: item.inputName.trim(),
+        matchedInput: item.inputName,
         evidence: [],
         sources: [],
         confidence: 'low',
@@ -660,7 +673,7 @@ export const onRequestPost = async (context: {
 
     if (resolved.status !== 'unavailable') {
       const ttl = resolved.status === 'no_match' ? NEGATIVE_CACHE_TTL_MS : CACHE_TTL_MS
-      suggestionCache.set(key, {
+      rememberSuggestion(key, {
         expiresAt: now + ttl,
         value: resolved,
       })
