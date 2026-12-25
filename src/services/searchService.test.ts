@@ -15,7 +15,8 @@ vi.mock('./chemicalEnrichmentService', () => ({
 
 vi.mock('./pubchemApi', () => ({ fetchChemicalInfoLegacy: mocks.fetchChemicalInfoLegacy }))
 
-import { ChemicalSearchError, searchChemical } from './searchService'
+import { searchChemical } from './searchService'
+import { ChemicalSearchError } from './chemicalSearchError'
 
 function enrichment(overrides: Partial<ChemicalEnrichmentResult> = {}): ChemicalEnrichmentResult {
   return {
@@ -162,7 +163,7 @@ describe('searchChemical unified lookup', () => {
         name: 'Acetone',
         casNumber: '67-64-1',
       })
-      expect(mocks.fetchChemicalInfoLegacy).toHaveBeenCalledWith('Acetone', { throwOnUnavailable: true })
+      expect(mocks.fetchChemicalInfoLegacy).toHaveBeenCalledWith('Acetone')
       expect(mocks.enrichChemical).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllEnvs()

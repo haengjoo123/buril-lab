@@ -1,5 +1,5 @@
 import type { ReagentPlacement, ShelfData } from '../types/fridge';
-import { getItemDepthPct, getItemVisualWidthPct, getItemPhysicalHeight, getShelfClearanceMap, getShelfZones } from './reagentPlacementMetrics';
+import { createSlotOverlapTest, getItemDepthPct, getItemPhysicalHeight, getShelfClearanceMap, getShelfZones } from './reagentPlacementMetrics';
 
 export interface NearbyReagentSlot {
     shelfId: string;
@@ -13,16 +13,12 @@ interface FindNearbyReagentSlotInput {
     cabinetWidth: number;
     cabinetHeight: number;
     cabinetDepth: number;
-    gapXPct?: number;
-    gapZPct?: number;
-    positionStep?: number;
-    depthStep?: number;
 }
 
-const DEFAULT_GAP_X_PCT = 4;
-const DEFAULT_GAP_Z_PCT = 6;
-const DEFAULT_POSITION_STEP = 2;
-const DEFAULT_DEPTH_STEP = 4;
+const GAP_X_PCT = 4;
+const GAP_Z_PCT = 6;
+const POSITION_STEP = 2;
+const DEPTH_STEP = 4;
 
 function buildOrderedShelves(
     shelves: ShelfData[],
@@ -48,8 +44,7 @@ function buildPositionCandidates(
     xEnd: number,
     width: number,
     referencePosition: number,
-    step: number,
-    includeReferencePosition = true
+    includeReferencePosition: boolean
 ): number[] {
     const maxPosition = xEnd - width;
     if (maxPosition < xStart) return [];
@@ -57,7 +52,7 @@ function buildPositionCandidates(
     const candidates: number[] = [];
     const seen = new Set<number>();
 
-    for (let position = xStart; position <= maxPosition + 0.001; position += step) {
+    for (let position = xStart; position <= maxPosition + 0.001; position += POSITION_STEP) {
         const normalized = Number(position.toFixed(3));
         if (seen.has(normalized)) continue;
         seen.add(normalized);
@@ -91,19 +86,18 @@ function buildDepthCandidates(
     width: number,
     template: ReagentPlacement['template'],
     cabinetDepth: number,
-    referenceDepthPosition: number,
-    step: number
+    referenceDepthPosition: number
 ): number[] {
     const depthPct = getItemDepthPct(template, width, cabinetDepth);
     const depthHalf = depthPct / 2;
-    const minDepth = Math.max(depthHalf, 5 + depthHalf);
-    const maxDepth = Math.min(100 - depthHalf, 95 - depthHalf);
+    const minDepth = 5 + depthHalf;
+    const maxDepth = 95 - depthHalf;
     if (maxDepth < minDepth) return [];
 
     const candidates: number[] = [];
     const seen = new Set<number>();
 
-    for (let depthPosition = minDepth; depthPosition <= maxDepth + 0.001; depthPosition += step) {
+    for (let depthPosition = minDepth; depthPosition <= maxDepth + 0.001; depthPosition += DEPTH_STEP) {
         const normalized = Number(depthPosition.toFixed(3));
         if (seen.has(normalized)) continue;
         seen.add(normalized);
@@ -125,65 +119,12 @@ function buildDepthCandidates(
     });
 }
 
-function collidesWithGap(
-    candidate: NearbyReagentSlot,
-    candidateItem: ReagentPlacement,
-    shelfItems: ReagentPlacement[],
-    cabinetWidth: number,
-    cabinetDepth: number,
-    gapXPct: number,
-    gapZPct: number,
-    ignoreItemId?: string
-): boolean {
-    const candidateVisualWidthPct = getItemVisualWidthPct(
-        candidateItem.template,
-        candidateItem.width,
-        cabinetWidth
-    );
-    const candidateStartX =
-        candidate.position + (candidateItem.width / 2) - (candidateVisualWidthPct / 2) - (gapXPct / 2);
-    const candidateEndX =
-        candidate.position + (candidateItem.width / 2) + (candidateVisualWidthPct / 2) + (gapXPct / 2);
-
-    const candidateDepthPct = getItemDepthPct(
-        candidateItem.template,
-        candidateItem.width,
-        cabinetDepth
-    );
-    const candidateStartZ = candidate.depthPosition - (candidateDepthPct / 2) - (gapZPct / 2);
-    const candidateEndZ = candidate.depthPosition + (candidateDepthPct / 2) + (gapZPct / 2);
-
-    return shelfItems.some((item) => {
-        if (item.id === ignoreItemId) return false;
-
-        const itemVisualWidthPct = getItemVisualWidthPct(item.template, item.width, cabinetWidth);
-        const itemStartX =
-            item.position + (item.width / 2) - (itemVisualWidthPct / 2) - (gapXPct / 2);
-        const itemEndX =
-            item.position + (item.width / 2) + (itemVisualWidthPct / 2) + (gapXPct / 2);
-
-        const xOverlap = !(candidateEndX <= itemStartX || candidateStartX >= itemEndX);
-        if (!xOverlap) return false;
-
-        const itemDepthPct = getItemDepthPct(item.template, item.width, cabinetDepth);
-        const itemDepthPosition = item.depthPosition ?? 50;
-        const itemStartZ = itemDepthPosition - (itemDepthPct / 2) - (gapZPct / 2);
-        const itemEndZ = itemDepthPosition + (itemDepthPct / 2) + (gapZPct / 2);
-
-        return !(candidateEndZ <= itemStartZ || candidateStartZ >= itemEndZ);
-    });
-}
-
 export function findNearbyReagentSlot({
     shelves,
     referenceItem,
     cabinetWidth,
     cabinetHeight,
     cabinetDepth,
-    gapXPct = DEFAULT_GAP_X_PCT,
-    gapZPct = DEFAULT_GAP_Z_PCT,
-    positionStep = DEFAULT_POSITION_STEP,
-    depthStep = DEFAULT_DEPTH_STEP,
 }: FindNearbyReagentSlotInput): NearbyReagentSlot | null {
     const orderedShelves = buildOrderedShelves(shelves, referenceItem.shelfId);
     const clearances = getShelfClearanceMap(shelves, cabinetHeight);
@@ -202,6 +143,22 @@ export function findNearbyReagentSlot({
         }
     ): NearbyReagentSlot | null => {
         if (requiredHeight > (clearances.get(shelf.id) ?? 0) + 1e-9) return null;
+
+        let depthCandidates = buildDepthCandidates(
+            referenceItem.width,
+            referenceItem.template,
+            cabinetDepth,
+            referenceDepthPosition
+        );
+        if (options?.onlyReferenceDepth) {
+            depthCandidates = depthCandidates.filter((depthPosition) => Math.abs(depthPosition - referenceDepthPosition) < 0.001);
+        }
+        if (options?.excludeReferenceDepth) {
+            depthCandidates = depthCandidates.filter((depthPosition) => Math.abs(depthPosition - referenceDepthPosition) >= 0.001);
+        }
+        if (depthCandidates.length === 0) return null;
+
+        const overlaps = createSlotOverlapTest(referenceItem, shelf.items, cabinetWidth, cabinetDepth, GAP_X_PCT, GAP_Z_PCT);
         let bestCandidate: NearbyReagentSlot | null = null;
         let bestScore = Number.POSITIVE_INFINITY;
         const zones = getShelfZones(shelf.dividers);
@@ -212,7 +169,6 @@ export function findNearbyReagentSlot({
                 zone.xEnd,
                 referenceItem.width,
                 referenceItem.position,
-                positionStep,
                 options?.includeReferencePosition ?? true
             );
             if (options?.onlyReferencePosition) {
@@ -220,40 +176,9 @@ export function findNearbyReagentSlot({
             }
             if (positionCandidates.length === 0) continue;
 
-            let depthCandidates = buildDepthCandidates(
-                referenceItem.width,
-                referenceItem.template,
-                cabinetDepth,
-                referenceDepthPosition,
-                depthStep
-            );
-            if (options?.onlyReferenceDepth) {
-                depthCandidates = depthCandidates.filter((depthPosition) => Math.abs(depthPosition - referenceDepthPosition) < 0.001);
-            }
-            if (options?.excludeReferenceDepth) {
-                depthCandidates = depthCandidates.filter((depthPosition) => Math.abs(depthPosition - referenceDepthPosition) >= 0.001);
-            }
-            if (depthCandidates.length === 0) continue;
-
             for (const position of positionCandidates) {
                 for (const depthPosition of depthCandidates) {
-                    const candidate: NearbyReagentSlot = {
-                        shelfId: shelf.id,
-                        position,
-                        depthPosition,
-                    };
-
-                    if (collidesWithGap(
-                        candidate,
-                        referenceItem,
-                        shelf.items,
-                        cabinetWidth,
-                        cabinetDepth,
-                        gapXPct,
-                        gapZPct
-                    )) {
-                        continue;
-                    }
+                    if (overlaps(position, depthPosition)) continue;
 
                     const score =
                         Math.abs(position - referenceItem.position) +
@@ -261,7 +186,7 @@ export function findNearbyReagentSlot({
 
                     if (score < bestScore) {
                         bestScore = score;
-                        bestCandidate = candidate;
+                        bestCandidate = { shelfId: shelf.id, position, depthPosition };
                     }
                 }
             }
@@ -280,7 +205,6 @@ export function findNearbyReagentSlot({
         }
 
         const sameShelfDepthCandidate = searchShelf(referenceShelf, {
-            includeReferencePosition: true,
             onlyReferencePosition: true,
             excludeReferenceDepth: true,
         });

@@ -8,10 +8,10 @@ import {
   SearchX,
   Star,
 } from "lucide-react";
-import { tools, type Tool, type ToolCategory } from "./registry";
+import { toolById, tools, type Tool, type ToolCategory } from "./registry";
 import { toolIcons } from "./toolIcons";
 import { searchTools, type RecentTool } from "./catalog";
-import { useText } from "./ui";
+import { EmptyState, useText } from "./ui";
 
 const categories = [
   ["Lab", "실험", FlaskConical],
@@ -56,10 +56,9 @@ export default function ToolCatalog({
       ? searchTools(query, tools)
       : tools.filter((tool) => favoritesOnly || tool.category === category)
   ).filter((tool) => !favoritesOnly || favorites.includes(tool.id));
-  const byId = (id: string) => tools.find((tool) => tool.id === id);
-  const pinned = favorites.map(byId).filter((tool): tool is Tool => !!tool);
+  const pinned = favorites.map(toolById).filter((tool): tool is Tool => !!tool);
   const recentTools = recent
-    .map((entry) => byId(entry.id))
+    .map((entry) => toolById(entry.id))
     .filter((tool): tool is Tool => !!tool)
     .slice(0, 5);
   const name = (tool: Tool) => t(tool.ko, tool.en);
@@ -168,17 +167,20 @@ export default function ToolCatalog({
           </p>
         )}
         {listed.length === 0 ? (
-          <div className="tool-empty-state">
-            {searching ? (
-              <SearchX size={28} aria-hidden="true" />
-            ) : (
-              <Star size={28} aria-hidden="true" />
-            )}
-            <strong>
-              {searching
+          <EmptyState
+            icon={
+              searching ? (
+                <SearchX size={28} aria-hidden="true" />
+              ) : (
+                <Star size={28} aria-hidden="true" />
+              )
+            }
+            title={
+              searching
                 ? t("맞는 도구가 없습니다", "No matching tools")
-                : t("즐겨찾기한 도구가 없습니다", "No favorite tools yet")}
-            </strong>
+                : t("즐겨찾기한 도구가 없습니다", "No favorite tools yet")
+            }
+          >
             <p>
               {searching
                 ? t(
@@ -199,7 +201,7 @@ export default function ToolCatalog({
                 {t("모든 도구 보기", "Show all tools")}
               </button>
             )}
-          </div>
+          </EmptyState>
         ) : (
           <div className="tool-catalog">
             {listed.map((tool) => {

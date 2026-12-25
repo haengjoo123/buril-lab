@@ -73,6 +73,9 @@ import { labService } from '../../services/labService';
 import { CustomDialog } from '../../components/CustomDialog';
 import { OPERATOR_CONTACT_EMAIL } from '../../config/operator';
 import { formatAuditActionName, formatAuditEntityName } from '../../utils/auditLogFormatting';
+import { escapeHtml } from '../../utils/html';
+import { safeSpreadsheetText } from '../../utils/exportText';
+import { formatMediumDateTime } from '../../utils/dateText';
 
 type DatasetKey = 'risks' | 'waste' | 'audit';
 
@@ -165,13 +168,7 @@ function formatDate(value?: string | null): string {
   return new Date(value).toLocaleDateString('ko-KR');
 }
 
-function formatDateTime(value?: string | null): string {
-  if (!value) return '-';
-  return new Date(value).toLocaleString('ko-KR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-}
+const formatDateTime = (value?: string | null): string => formatMediumDateTime(value, 'ko-KR');
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
@@ -217,20 +214,6 @@ function riskFlagTone(flag: SafetyCenterRiskFlag): string {
   if (flag === 'missing_cas') return 'bg-violet-50 text-violet-700 border-violet-100';
   if (flag === 'ghs_data_review') return 'bg-violet-50 text-violet-700 border-violet-100';
   return 'bg-slate-50 text-slate-700 border-slate-200';
-}
-
-function sanitizeCell(value: unknown): string {
-  const text = String(value ?? '');
-  return /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 }
 
 function MetricCard({
@@ -291,7 +274,6 @@ export function SafetyCenterWorkspace() {
 
   const activeCenter = centers.find((center) => center.id === activeCenterId) ?? centers[0] ?? null;
   const canManageCenter = activeCenter?.member_role === 'owner' || activeCenter?.member_role === 'manager';
-  const canExport = canManageCenter;
   const shellMode = getSafetyCenterShellMode({ hasLoadedCenters, centerStatus: activeCenter?.status });
   useReportSafetyCenterShellMode(shellMode);
   // Before approval the screen is a single form/pending card, so the section
@@ -323,14 +305,25 @@ export function SafetyCenterWorkspace() {
       return;
     }
 
-    const [nextMembers, nextExportLogs] = await Promise.all([
+    const basics = Promise.all([
       safetyCenterService.getCenterMembers(center.id),
       safetyCenterService.getExportLogs(center.id),
     ]);
+    const approvedData = center.status === 'approved' ? Promise.all([
+      safetyCenterService.getLabCandidates(center.id),
+      safetyCenterService.getRiskItems(center.id),
+      safetyCenterService.getWasteLogs(center.id),
+      safetyCenterService.getAuditLogs(center.id, 120),
+      safetyCenterService.getRequests(center.id),
+    ]) : null;
+    // If the first group fails, its error is the one reported; do not leave this one unhandled.
+    void approvedData?.catch(() => undefined);
+
+    const [nextMembers, nextExportLogs] = await basics;
     setMembers(nextMembers);
     setExportLogs(nextExportLogs);
 
-    if (center.status !== 'approved') {
+    if (!approvedData) {
       setCandidates([]);
       setRiskItems([]);
       setWasteLogs([]);
@@ -339,13 +332,7 @@ export function SafetyCenterWorkspace() {
       return;
     }
 
-    const [nextCandidates, nextRiskItems, nextWasteLogs, nextAuditLogs, nextRequests] = await Promise.all([
-      safetyCenterService.getLabCandidates(center.id),
-      safetyCenterService.getRiskItems(center.id),
-      safetyCenterService.getWasteLogs(center.id),
-      safetyCenterService.getAuditLogs(center.id, 120),
-      safetyCenterService.getRequests(center.id),
-    ]);
+    const [nextCandidates, nextRiskItems, nextWasteLogs, nextAuditLogs, nextRequests] = await approvedData;
 
     setCandidates(nextCandidates);
     setRiskItems(nextRiskItems);
@@ -390,24 +377,20 @@ export function SafetyCenterWorkspace() {
     candidates.filter((candidate) => candidate.link_status === 'approved')
   ), [candidates]);
 
-  const openRequestDraft = useCallback((draft: RequestDraft) => {
-    setRequestDraft(draft);
-  }, []);
-
-  const createRequest = useCallback(async () => {
-    if (!activeCenter || !requestDraft) return;
+  const createRequest = useCallback(async (draft: RequestDraft) => {
+    if (!activeCenter) return;
     setIsActionLoading(true);
     setError(null);
     try {
       await safetyCenterService.createRequest({
         centerId: activeCenter.id,
-        labId: requestDraft.labId,
-        title: requestDraft.title,
-        description: requestDraft.description,
-        priority: requestDraft.priority,
-        dueDate: requestDraft.dueDate || null,
-        targetType: requestDraft.targetType,
-        targetId: requestDraft.targetId,
+        labId: draft.labId,
+        title: draft.title,
+        description: draft.description,
+        priority: draft.priority,
+        dueDate: draft.dueDate || null,
+        targetType: draft.targetType,
+        targetId: draft.targetId,
       });
       setRequestDraft(null);
       await loadCenterData(activeCenter);
@@ -418,7 +401,7 @@ export function SafetyCenterWorkspace() {
     } finally {
       setIsActionLoading(false);
     }
-  }, [activeCenter, loadCenterData, navigate, requestDraft, t]);
+  }, [activeCenter, loadCenterData, navigate, t]);
 
   const buildExportRows = useCallback((datasets: DatasetKey[], options: ExportOptions = {}) => {
     const rows: Array<Record<string, unknown>> = [];
@@ -482,7 +465,7 @@ export function SafetyCenterWorkspace() {
     }
 
     return rows.map((row) => Object.fromEntries(
-      Object.entries(row).map(([key, value]) => [key, sanitizeCell(value)])
+      Object.entries(row).map(([key, value]) => [key, safeSpreadsheetText(value)])
     ));
   }, [auditLogs, riskItems, wasteLogs]);
 
@@ -654,8 +637,8 @@ export function SafetyCenterWorkspace() {
             items={riskItems}
             approvedLabs={approvedLabs}
             canCreateRequest={canManageCenter}
-            canExport={canExport}
-            onOpenRequest={openRequestDraft}
+            canExport={canManageCenter}
+            onOpenRequest={setRequestDraft}
             onExport={(format) => void exportDatasets(format, ['risks'])}
           />
         ) : activeSection === 'requests' ? (
@@ -666,9 +649,8 @@ export function SafetyCenterWorkspace() {
             <RequestsPage
               requests={requests}
               approvedLabs={approvedLabs}
-              canCreate={canManageCenter}
               canManage={canManageCenter}
-              onOpenRequest={openRequestDraft}
+              onOpenRequest={setRequestDraft}
               onRequestsChanged={async () => {
                 setRequests(await safetyCenterService.getRequests(activeCenter.id));
               }}
@@ -677,7 +659,7 @@ export function SafetyCenterWorkspace() {
         ) : activeSection === 'exports' ? (
           <ExportsPage
             approvedLabs={approvedLabs}
-            canExport={canExport}
+            canExport={canManageCenter}
             isActionLoading={isActionLoading}
             exportLogs={exportLogs}
             onExport={(format, datasets, options) => void exportDatasets(format, datasets, options)}
@@ -700,7 +682,7 @@ export function SafetyCenterWorkspace() {
               requests={requests}
               auditLogs={auditLogs}
               canCreateRequest={canManageCenter}
-              onOpenRequest={openRequestDraft}
+              onOpenRequest={setRequestDraft}
             />
           </>
         )}
@@ -708,11 +690,10 @@ export function SafetyCenterWorkspace() {
 
       {requestDraft && (
         <RequestDraftModal
-          draft={requestDraft}
+          initialDraft={requestDraft}
           isLoading={isActionLoading}
-          onChange={setRequestDraft}
           onClose={() => setRequestDraft(null)}
-          onSubmit={createRequest}
+          onSubmit={(draft) => void createRequest(draft)}
         />
       )}
     </div>
@@ -1028,10 +1009,11 @@ function DashboardPage({
   onOpenRequest: (draft: RequestDraft) => void;
 }) {
   const { t } = useTranslation();
-  const topRisks = [...riskItems]
+  const topRisks = riskItems
     .map((item) => ({ item, assessment: assessRiskItem(item) }))
     .sort((left, right) => right.assessment.score - left.assessment.score)
     .slice(0, 5);
+  const openRequests = requests.filter((request) => request.status !== 'resolved');
 
   return (
     <div className="space-y-5">
@@ -1177,10 +1159,10 @@ function DashboardPage({
           <h2 className="text-base font-medium text-slate-950 dark:text-white">{t('sc_open_inspections')}</h2>
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {requests.filter((request) => request.status !== 'resolved').slice(0, 6).map((request) => (
+          {openRequests.slice(0, 6).map((request) => (
             <RequestCard key={request.id} request={request} />
           ))}
-          {requests.filter((request) => request.status !== 'resolved').length === 0 && (
+          {openRequests.length === 0 && (
             <p className="text-sm text-slate-500">{t('sc_no_open_requests')}</p>
           )}
         </div>
@@ -1609,14 +1591,12 @@ function RiskDetailPanel({
 function RequestsPage({
   requests,
   approvedLabs,
-  canCreate,
   canManage,
   onOpenRequest,
   onRequestsChanged,
 }: {
   requests: SafetyCenterRequest[];
   approvedLabs: SafetyCenterLabCandidate[];
-  canCreate: boolean;
   /** Owners and managers close requests once they have reviewed the lab's reply. */
   canManage: boolean;
   onOpenRequest: (draft: RequestDraft) => void;
@@ -1643,7 +1623,7 @@ function RequestsPage({
           </div>
           <button
             type="button"
-            disabled={!canCreate || approvedLabs.length === 0}
+            disabled={!canManage || approvedLabs.length === 0}
             onClick={() => {
               const lab = approvedLabs[0];
               if (!lab) return;
@@ -2120,11 +2100,6 @@ function SettingsPage({
 }) {
   const { t } = useTranslation();
   const onSignOut = useSafetyCenterSignOut();
-  const statusLabel = center.status === 'approved'
-    ? t('sc_link_approved')
-    : center.status === 'pending'
-      ? t('sc_status_pending_approval')
-      : t('sc_link_rejected');
   return (
     <div className="space-y-5">
       {isWasteV2Enabled && (
@@ -2138,7 +2113,7 @@ function SettingsPage({
             [t('sc_center_name'), center.center_name],
             [t('sc_req_institution_name'), center.institution_name],
             [t('sc_institution_domain'), center.institution_domain],
-            [t('sc_approval_status'), statusLabel],
+            [t('sc_approval_status'), t('sc_link_approved')],
             [t('sc_opened_on'), formatDate(center.created_at)],
             [t('sc_approved_on'), formatDate(center.approved_at)],
           ].map(([label, value]) => (
@@ -2185,19 +2160,24 @@ function SettingsPage({
 }
 
 function RequestDraftModal({
-  draft,
+  initialDraft,
   isLoading,
-  onChange,
   onClose,
   onSubmit,
 }: {
-  draft: RequestDraft;
+  initialDraft: RequestDraft;
   isLoading: boolean;
-  onChange: (draft: RequestDraft) => void;
   onClose: () => void;
-  onSubmit: () => void;
+  onSubmit: (draft: RequestDraft) => void;
 }) {
   const { t } = useTranslation();
+  // The edited copy lives here, so typing does not re-render the page behind the dialog.
+  const [draft, setDraft] = useState(initialDraft);
+  const [source, setSource] = useState(initialDraft);
+  if (source !== initialDraft) {
+    setSource(initialDraft);
+    setDraft(initialDraft);
+  }
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/40 p-4">
       <div className="w-full max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
@@ -2215,7 +2195,7 @@ function RequestDraftModal({
             {t('sc_title_label')}
             <input
               value={draft.title}
-              onChange={(event) => onChange({ ...draft, title: event.target.value })}
+              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
               className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-950"
             />
           </label>
@@ -2223,7 +2203,7 @@ function RequestDraftModal({
             {t('sc_request_body')}
             <textarea
               value={draft.description}
-              onChange={(event) => onChange({ ...draft, description: event.target.value })}
+              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               rows={4}
               className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-950"
             />
@@ -2233,7 +2213,7 @@ function RequestDraftModal({
               <span>{t('sc_priority')}</span>
               <AppSelect
                 value={draft.priority}
-                onChange={(value) => onChange({ ...draft, priority: value as SafetyCenterRequestPriority })}
+                onChange={(value) => setDraft({ ...draft, priority: value as SafetyCenterRequestPriority })}
                 options={[
                   { value: 'low', label: t('sc_priority_low') },
                   { value: 'normal', label: t('sc_priority_normal') },
@@ -2249,7 +2229,7 @@ function RequestDraftModal({
               <input
                 type="date"
                 value={draft.dueDate}
-                onChange={(event) => onChange({ ...draft, dueDate: event.target.value })}
+                onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
                 className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal dark:border-slate-700 dark:bg-slate-950"
               />
             </label>
@@ -2262,7 +2242,7 @@ function RequestDraftModal({
           <button
             type="button"
             disabled={isLoading || !draft.title.trim()}
-            onClick={onSubmit}
+            onClick={() => onSubmit(draft)}
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
             {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

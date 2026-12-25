@@ -47,11 +47,12 @@ import {
     parseInventoryExpiryFilter,
 } from './inventoryExpiryFilter';
 import { InventoryCsvImportModal } from './InventoryCsvImportModal';
-import { isAiHandlingDraftsEnabled, isCabinetLockRulesEnabled, isHazardRegisterExportEnabled, isInventoryImportV2Enabled, isPurchaseRequestsEnabled, isQrLabelsEnabled, isRegulationBatchEnabled, isSdsAttachmentsEnabled } from '../../config/featureFlags';
+import { formatStorageLabel } from './storageLabel';
+import { isAiHandlingDraftsEnabled, isCabinetLockRulesEnabled, isDailyInspectionEnabled, isHazardRegisterExportEnabled, isInspectionPrepExportEnabled, isInventoryImportV2Enabled, isPurchaseRequestsEnabled, isQrLabelsEnabled, isRegulationBatchEnabled, isSdsAttachmentsEnabled, isWasteContainersEnabled } from '../../config/featureFlags';
 import { requiresLockedStorage } from '../../utils/storageCompatibilityChecker';
 import { hasObligation, obligationsForEntries } from '../../utils/regulationObligations';
-import { isDailyInspectionEnabled, isInspectionPrepExportEnabled, isWasteContainersEnabled } from '../../config/featureFlags';
-import { buildInspectionPrepSheets, downloadInspectionPrep } from '../inspectionPrep/inspectionPrep';
+import { buildInspectionPrepSheets } from '../inspectionPrep/inspectionPrep';
+import { downloadSheetWorkbook } from '../../utils/excelFiles';
 import { inspectionPrepCopy } from '../inspectionPrep/copy';
 import { buildContainerTasks } from '../admin/labAdminTasks';
 import { wasteStreamLabel } from '../../utils/wasteLabels';
@@ -66,11 +67,12 @@ import { hazardousRegulationEntries, type ChemicalRegulationLookup } from '../..
 import { PurchaseRequestsDialog } from '../purchaseRequests/PurchaseRequestsDialog';
 import { purchaseCopy } from '../purchaseRequests/copy';
 import { PURCHASES_PARAM } from '../purchaseRequests/purchaseLink';
-import { buildRegisterRows, downloadHazardRegister } from '../hazardRegister/hazardRegister';
+import { buildRegisterRows, downloadHazardRegister, isoDate } from '../hazardRegister/hazardRegister';
 import { hazardRegisterCopy } from '../hazardRegister/copy';
 import { InventorySdsSection } from '../inventorySds/InventorySdsSection';
 import { LabelPrintDialog } from '../qrLabels/LabelPrintDialog';
 import { StocktakeDialog, type StocktakeLocationOption } from '../qrLabels/StocktakeDialog';
+import { loadQrDecoder } from '../qrLabels/useQrScan';
 import { locationKeyOf, type StocktakeItem } from '../qrLabels/stocktake';
 import type { LabelSheetItem } from '../qrLabels/labelSheet';
 import { ITEM_PARAM, SPACE_PARAM } from '../qrLabels/qrPayload';
@@ -123,6 +125,7 @@ import {
     findInventoryIdentityConflictItemIds,
     partitionInventoryItemsByIdentity,
 } from '../../utils/inventoryGrouping';
+import type { ReagentGhsStatus } from '../../types/fridge';
 
 type BulkMoveTargetType = 'other' | 'cabinet';
 type InventorySortOption = 'expiry_asc' | 'location_asc' | 'name_asc' | 'remaining_asc' | 'created_at_desc' | 'created_at_asc';
@@ -141,18 +144,36 @@ type InventoryScanResultItem = {
     id: string;
     imageSrc: string;
     result: ReagentScanResult;
-    createdAt: number;
 };
 type InventoryGhsState =
     | { status: 'loading' }
-    | {
-        status: 'loaded';
-        snapshot: InventoryHazardSnapshot;
-        freshness: 'fresh' | 'stale';
-        isRefreshing: boolean;
-        updateError?: string;
-    }
+    | { status: 'loaded'; snapshot: InventoryHazardSnapshot }
     | { status: 'error'; error?: string };
+
+function ghsStatusOf(ghsState: InventoryGhsState | null): ReagentGhsStatus {
+    if (!ghsState) return 'not_checked';
+    if (ghsState.status === 'loading') return 'pending';
+    if (ghsState.status === 'error') return 'transient_error';
+    return ghsState.snapshot.status === 'classified' || ghsState.snapshot.status === 'not_classified' ? 'success' : 'no_ghs';
+}
+
+/** Classifies each item once: rows, cards and counts all ask for the same item on every render. */
+function createInventoryHazardClassifier(getGhsState: (item: InventoryItem) => InventoryGhsState | null) {
+    const cache = new WeakMap<InventoryItem, ReturnType<typeof classifyInventoryHazard>>();
+    return (item: InventoryItem) => {
+        let hazard = cache.get(item);
+        if (!hazard) {
+            const ghsState = getGhsState(item);
+            hazard = classifyInventoryHazard(item, {
+                hCodes: ghsState?.status === 'loaded' ? ghsState.snapshot.hCodes : [],
+                ghsStatus: ghsStatusOf(ghsState),
+            });
+            cache.set(item, hazard);
+        }
+        return hazard;
+    };
+}
+
 type InventoryGhsPictogram = {
     label: string;
     url: string;
@@ -172,6 +193,8 @@ const QUICK_QUANTITY_SAVE_DELAY_MS = 600;
 const getTrackedManufacturerDate = (item: InventoryItem) => (
     hasManufacturerDate(item.manufacturer_date_type) ? item.expiry_date : null
 );
+const getWasteBatchActionKey = (item: InventoryItem) =>
+    `${item._source || 'inventory'}:${item.id}`;
 
 type InventoryToast = { message: string; tone: 'success' | 'error' };
 type QuickUsagePatch = { quantity?: number; remaining_percent?: number };
@@ -205,16 +228,14 @@ function applyQuickUsageOverrides(
 // One shared collator: `localeCompare(…, 'ko')` builds a new one on every comparison of a sort.
 const koCollator = new Intl.Collator('ko');
 
-function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: InventorySortOption): number {
-    if (sortBy === 'expiry_asc') {
-        const expiryA = getExpiryStatus(getTrackedManufacturerDate(a));
-        const expiryB = getExpiryStatus(getTrackedManufacturerDate(b));
-        const daysLeftA = expiryA ? expiryA.daysLeft : Number.POSITIVE_INFINITY;
-        const daysLeftB = expiryB ? expiryB.daysLeft : Number.POSITIVE_INFINITY;
-        if (daysLeftA !== daysLeftB) return daysLeftA - daysLeftB;
-        return koCollator.compare(a.name, b.name);
-    }
+/** The part of the sort order that needs date parsing, worked out once per item. */
+function inventorySortRank(item: InventoryItem, sortBy: InventorySortOption): number {
+    if (sortBy === 'expiry_asc') return getExpiryStatus(getTrackedManufacturerDate(item))?.daysLeft ?? Number.POSITIVE_INFINITY;
+    if (sortBy === 'created_at_asc' || sortBy === 'created_at_desc') return new Date(item.created_at).getTime();
+    return 0;
+}
 
+function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: InventorySortOption): number {
     if (sortBy === 'location_asc') {
         const typeRankA = a.storage_type === 'cabinet' ? 0 : 1;
         const typeRankB = b.storage_type === 'cabinet' ? 0 : 1;
@@ -236,10 +257,6 @@ function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: Inven
         return koCollator.compare(a.name, b.name);
     }
 
-    if (sortBy === 'name_asc') {
-        return koCollator.compare(a.name, b.name);
-    }
-
     if (sortBy === 'remaining_asc') {
         const remainingA = a.remaining_percent ?? 100;
         const remainingB = b.remaining_percent ?? 100;
@@ -247,33 +264,27 @@ function compareInventoryItems(a: InventoryItem, b: InventoryItem, sortBy: Inven
         return koCollator.compare(a.name, b.name);
     }
 
-    const createdAtDiff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-    if (createdAtDiff !== 0) {
-        return sortBy === 'created_at_asc' ? createdAtDiff : -createdAtDiff;
-    }
-
     return koCollator.compare(a.name, b.name);
 }
 
-function buildInventoryGroups(sourceItems: InventoryItem[], sortBy: InventorySortOption): InventoryGroup[] {
+// sourceItems are already sorted; grouping keeps their order.
+function buildInventoryGroups(sourceItems: InventoryItem[]): InventoryGroup[] {
     if (sourceItems.length === 0) return [];
 
     return partitionInventoryItemsByIdentity(sourceItems)
         .map((groupItems) => {
-            const sortedItems = [...groupItems].sort((left, right) => compareInventoryItems(left, right, sortBy));
-            const uniqueNames = Array.from(new Set(sortedItems.map((item) => item.name.trim()).filter(Boolean)));
-            const uniqueCasNumbers = Array.from(new Set(sortedItems.map((item) => (item.cas_number || '').trim()).filter(Boolean)));
+            const uniqueNames = Array.from(new Set(groupItems.map((item) => item.name.trim()).filter(Boolean)));
+            const uniqueCasNumbers = Array.from(new Set(groupItems.map((item) => (item.cas_number || '').trim()).filter(Boolean)));
             return {
-                id: sortedItems.map((item) => item.id).sort().join('::'),
-                items: sortedItems,
-                primaryItem: sortedItems[0],
-                totalQuantity: sortedItems.reduce((sum, item) => sum + Math.max(1, item.quantity || 1), 0),
-                cardCount: sortedItems.length,
+                id: groupItems.map((item) => item.id).sort().join('::'),
+                items: groupItems,
+                primaryItem: groupItems[0],
+                totalQuantity: groupItems.reduce((sum, item) => sum + Math.max(1, item.quantity || 1), 0),
+                cardCount: groupItems.length,
                 uniqueNames,
                 uniqueCasNumbers,
             };
-        })
-        .sort((left, right) => compareInventoryItems(left.primaryItem, right.primaryItem, sortBy));
+        });
 }
 
 export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, onStartWasteBatch }) => {
@@ -299,6 +310,13 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const [hazardFilter, setHazardFilter] = useState<InventoryHazardFilter>('all');
     // ?filter=expired|expiring|attention (from the lab admin overview) narrows the list until the chip is removed.
     const [searchParams, setSearchParams] = useSearchParams();
+    const dropSearchParam = useCallback((name: string) => {
+        setSearchParams((current) => {
+            const next = new URLSearchParams(current);
+            next.delete(name);
+            return next;
+        }, { replace: true });
+    }, [setSearchParams]);
     const expiryFilter = parseInventoryExpiryFilter(searchParams.get(INVENTORY_FILTER_PARAM));
     const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
     // Wide layouts expose registration in the header instead of the phone popup.
@@ -358,18 +376,17 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const touchInventoryHazardSnapshots = useInventoryHazardStore((state) => state.touchSnapshots);
     const markInventoryHazardRuntime = useInventoryHazardStore((state) => state.markRuntime);
     const clearInventoryHazardRuntime = useInventoryHazardStore((state) => state.clearRuntime);
-    const retryInventoryHazardNow = useInventoryHazardStore((state) => state.retryNow);
     const [hazardRetryGeneration, setHazardRetryGeneration] = useState(0);
     const wasteBatchPendingRef = useRef<Set<string>>(new Set());
     const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressTriggeredRef = useRef(false);
-    const bulkMoveInfoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const inventoryIdentityInFlightRef = useRef<Set<string>>(new Set());
     // Names already looked up in this lab; quick edits re-render the list often and must not re-query them.
     const inventoryIdentityAttemptedRef = useRef<Set<string>>(new Set());
-    const bulkErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const bulkMoveRequestRef = useRef<{ signature: string; requestId: string } | null>(null);
     const loadRequestRef = useRef(0);
+    // Keys whose last-used time was already updated; quick edits change `items` without changing the keys.
+    const touchedHazardKeysRef = useRef('');
 
     const loadData = useCallback(async (options?: { background?: boolean }) => {
         const token: LabRequestToken = {
@@ -392,7 +409,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
             const [fetchedItems, fetchedLocations, fetchedCabinets] = await Promise.all([
                 inventoryService.getItems(),
                 storageLocationService.getLocations(),
-                cabinetService.getCabinets(),
+                cabinetService.getCabinets({ photos: false }),
             ]);
             if (!isCurrentRequest()) return;
             setItems(applyQuickUsageOverrides(fetchedItems, quickOverridesRef.current, requestStartedAt));
@@ -452,6 +469,12 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         };
     }, [loadData]);
 
+    // The stocktake and the label sheet load their QR code parts on demand. Fetch them once the
+    // view is open, so both also work if the connection drops later.
+    useEffect(() => {
+        if (isQrLabelsEnabled) void Promise.allSettled([loadQrDecoder(), import('../qrLabels/qrSvg')]);
+    }, []);
+
     useEffect(() => {
         setIsSelectMode(false);
         setSelectedItemIds([]);
@@ -467,23 +490,17 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
 
     useEffect(() => {
         if (!bulkMoveInfo) return;
-        if (bulkMoveInfoTimerRef.current) {
-            clearTimeout(bulkMoveInfoTimerRef.current);
-        }
-        bulkMoveInfoTimerRef.current = setTimeout(() => {
-            setBulkMoveInfo(null);
-        }, 2500);
+        const timer = setTimeout(() => setBulkMoveInfo(null), 2500);
+        return () => clearTimeout(timer);
     }, [bulkMoveInfo]);
 
     useEffect(() => {
         if (!bulkDeleteError && !bulkMoveError) return;
-        if (bulkErrorTimerRef.current) {
-            clearTimeout(bulkErrorTimerRef.current);
-        }
-        bulkErrorTimerRef.current = setTimeout(() => {
+        const timer = setTimeout(() => {
             setBulkDeleteError(null);
             setBulkMoveError(null);
         }, 3000);
+        return () => clearTimeout(timer);
     }, [bulkDeleteError, bulkMoveError]);
 
     useEffect(() => {
@@ -495,12 +512,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     useEffect(() => {
         const quickTimers = quickTimersRef.current;
         return () => {
-            if (bulkMoveInfoTimerRef.current) {
-                clearTimeout(bulkMoveInfoTimerRef.current);
-            }
-            if (bulkErrorTimerRef.current) {
-                clearTimeout(bulkErrorTimerRef.current);
-            }
             if (highlightTimerRef.current) {
                 clearTimeout(highlightTimerRef.current);
             }
@@ -509,32 +520,14 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     }, []);
 
     useEffect(() => {
-        if (locations.length === 0) {
-            setBulkMoveLocationId('');
-            return;
-        }
-        if (!bulkMoveLocationId) {
-            setBulkMoveLocationId(locations[0].id);
-            return;
-        }
-        const exists = locations.some(loc => loc.id === bulkMoveLocationId);
-        if (!exists) {
-            setBulkMoveLocationId(locations[0].id);
+        if (!locations.some((location) => location.id === bulkMoveLocationId)) {
+            setBulkMoveLocationId(locations[0]?.id ?? '');
         }
     }, [locations, bulkMoveLocationId]);
 
     useEffect(() => {
-        if (cabinets.length === 0) {
-            setBulkMoveCabinetId('');
-            return;
-        }
-        if (!bulkMoveCabinetId) {
-            setBulkMoveCabinetId(cabinets[0].id);
-            return;
-        }
-        const exists = cabinets.some(cab => cab.id === bulkMoveCabinetId);
-        if (!exists) {
-            setBulkMoveCabinetId(cabinets[0].id);
+        if (!cabinets.some((cabinet) => cabinet.id === bulkMoveCabinetId)) {
+            setBulkMoveCabinetId(cabinets[0]?.id ?? '');
         }
     }, [cabinets, bulkMoveCabinetId]);
 
@@ -544,15 +537,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         if (!entryKey) return null;
         const snapshot = inventoryHazardSnapshots[entryKey];
         const runtime = inventoryHazardRuntime[entryKey];
-        if (snapshot) {
-            return {
-                status: 'loaded',
-                snapshot,
-                freshness: isInventoryHazardSnapshotFresh(snapshot) ? 'fresh' : 'stale',
-                isRefreshing: runtime?.status === 'loading' || runtime?.status === 'refreshing',
-                ...(runtime?.status === 'error' && runtime.error ? { updateError: runtime.error } : {}),
-            };
-        }
+        if (snapshot) return { status: 'loaded', snapshot };
         if (runtime?.status === 'loading' || runtime?.status === 'refreshing') return { status: 'loading' };
         if (runtime?.status === 'error') return { status: 'error', error: runtime.error };
         return null;
@@ -563,22 +548,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         return ghsState?.status === 'loaded' ? ghsState.snapshot.hCodes : [];
     }, [getInventoryGhsState]);
 
-    const getInventoryGhsStatus = useCallback((item: InventoryItem) => {
-        const ghsState = getInventoryGhsState(item);
-        if (!ghsState) return 'not_checked' as const;
-        if (ghsState.status === 'loading') return 'pending' as const;
-        if (ghsState.status === 'error') return 'transient_error' as const;
-        return ghsState.snapshot.status === 'classified' || ghsState.snapshot.status === 'not_classified'
-            ? 'success' as const
-            : 'no_ghs' as const;
-    }, [getInventoryGhsState]);
-
-    const classifyInventoryItemHazard = useCallback((item: InventoryItem) => (
-        classifyInventoryHazard(item, {
-            hCodes: getInventoryGhsHCodes(item),
-            ghsStatus: getInventoryGhsStatus(item),
-        })
-    ), [getInventoryGhsHCodes, getInventoryGhsStatus]);
+    const classifyInventoryItemHazard = useMemo(() => createInventoryHazardClassifier(getInventoryGhsState), [getInventoryGhsState]);
 
     // Lab-wide 화관법 classification, filled in as the batch lookup answers.
     const regulationCasNumbers = useMemo(() => items.map((item) => item.cas_number), [items]);
@@ -682,18 +652,19 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     }, [hazardFilterCounts, regulationCounts, t, unresolvedHazardCount, userId]);
 
     // 만료/위치 우선으로 빠르게 확인할 수 있게 화면 전용 정렬 목록을 만든다.
-    const visibleItems = useMemo(() => {
-        return [...filteredItems].sort((a, b) => compareInventoryItems(a, b, sortBy));
-    }, [filteredItems, sortBy]);
-    const visibleGroups = useMemo(() => buildInventoryGroups(visibleItems, sortBy), [visibleItems, sortBy]);
+    const visibleItems = useMemo(() => filteredItems
+        .map((item) => ({ item, rank: inventorySortRank(item, sortBy) }))
+        .sort((a, b) => (a.rank !== b.rank
+            ? (sortBy === 'created_at_desc' ? b.rank - a.rank : a.rank - b.rank)
+            : compareInventoryItems(a.item, b.item, sortBy)))
+        .map(({ item }) => item), [filteredItems, sortBy]);
+    const visibleGroups = useMemo(() => buildInventoryGroups(visibleItems), [visibleItems]);
     const identityReviewItemIds = useMemo(() => findInventoryIdentityConflictItemIds(items), [items]);
     const selectedDesktopItem = useMemo(
         () => visibleItems.find((item) => item.id === selectedDesktopItemId) || visibleItems[0] || null,
         [selectedDesktopItemId, visibleItems]
     );
-    const selectedDesktopWasteBatchKey = selectedDesktopItem
-        ? `${selectedDesktopItem._source || 'inventory'}:${selectedDesktopItem.id}`
-        : null;
+    const selectedDesktopWasteBatchKey = selectedDesktopItem ? getWasteBatchActionKey(selectedDesktopItem) : null;
     const isStartingDesktopWasteBatch = selectedDesktopWasteBatchKey
         ? wasteBatchPendingKeys.includes(selectedDesktopWasteBatchKey)
         : false;
@@ -870,7 +841,12 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         ).values());
         if (allCandidates.length === 0) return;
 
-        touchInventoryHazardSnapshots(allCandidates.map((candidate) => candidate.key));
+        const candidateKeys = allCandidates.map((candidate) => candidate.key);
+        const touchedKeys = [...candidateKeys].sort().join('\n');
+        if (touchedHazardKeysRef.current !== touchedKeys) {
+            touchedHazardKeysRef.current = touchedKeys;
+            touchInventoryHazardSnapshots(candidateKeys);
+        }
         const now = Date.now();
         const initialStore = useInventoryHazardStore.getState();
         const candidates = allCandidates.filter((candidate) => {
@@ -1022,12 +998,8 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     const closePurchases = useCallback(() => {
         setIsPurchasesDialogOpen(false);
         if (!searchParams.has(PURCHASES_PARAM)) return;
-        setSearchParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete(PURCHASES_PARAM);
-            return next;
-        }, { replace: true });
-    }, [searchParams, setSearchParams]);
+        dropSearchParam(PURCHASES_PARAM);
+    }, [searchParams, dropSearchParam]);
     const qrItemId = isQrLabelsEnabled ? searchParams.get(ITEM_PARAM) : null;
     const qrSpacePending = isQrLabelsEnabled && searchParams.has(SPACE_PARAM);
     useEffect(() => {
@@ -1040,38 +1012,34 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         } else {
             setQrNotice(qrText.itemNotFound);
         }
-        setSearchParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete(ITEM_PARAM);
-            return next;
-        }, { replace: true });
-    }, [currentLabId, highlightItem, isLoading, items, loadedLabId, qrItemId, qrSpacePending, qrText.itemNotFound, setSearchParams]);
+        dropSearchParam(ITEM_PARAM);
+    }, [currentLabId, highlightItem, isLoading, items, loadedLabId, qrItemId, qrSpacePending, qrText.itemNotFound, dropSearchParam]);
 
-    const storageLabelOf = useCallback((item: InventoryItem): string => (item.storage_type === 'cabinet'
-        ? `${item.cabinet_name || t('inventory_loc_cabinet')}${typeof item.shelf_level === 'number' ? ` (${t('inventory_shelf_level', { level: Number(item.shelf_level) + 1 })})` : ''}`
-        : (translateLocationName(item.storage_location_name || '', t) || t('inventory_loc_other'))), [t]);
+    const storageLabelOf = useCallback((item: InventoryItem) => formatStorageLabel(item, t), [t]);
     const toLabelItem = (item: InventoryItem): LabelSheetItem => ({
         id: item.id,
         name: item.name,
         casNumber: item.cas_number,
         location: storageLabelOf(item),
     });
-    const selectedItemsForLabels = items.filter((item) => selectedIdSet.has(item.id)).map(toLabelItem);
-    const stocktakeItems = useMemo<StocktakeItem[]>(() => items.map((item) => ({
+    const openSelectedLabels = () => setLabelPrintItems(items.filter((item) => selectedIdSet.has(item.id)).map(toLabelItem));
+    // Both lists are only needed while the stocktake dialog is open.
+    const stocktakeItems = useMemo<StocktakeItem[]>(() => (isStocktakeOpen ? items.map((item) => ({
         id: item.id,
         name: item.name,
         casNumber: item.cas_number,
         locationKey: locationKeyOf(item),
         locationLabel: storageLabelOf(item),
-    })), [items, storageLabelOf]);
+    })) : []), [isStocktakeOpen, items, storageLabelOf]);
     const stocktakeLocations = useMemo<StocktakeLocationOption[]>(() => {
+        if (!isStocktakeOpen) return [];
         const options: StocktakeLocationOption[] = [
             ...cabinets.map((cabinet) => ({ key: `cabinet:${cabinet.id}`, label: cabinet.name })),
             ...locations.map((location) => ({ key: `location:${location.id}`, label: translateLocationName(location.name, t) || location.name })),
         ];
         if (stocktakeItems.some((item) => item.locationKey === 'other')) options.push({ key: 'other', label: t('inventory_loc_other') });
         return options;
-    }, [cabinets, locations, stocktakeItems, t]);
+    }, [cabinets, isStocktakeOpen, locations, stocktakeItems, t]);
 
     // Bring a freshly saved item into view (expanding its group first) once it is rendered.
     useEffect(() => {
@@ -1092,6 +1060,13 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         pendingScrollItemIdRef.current = null;
         target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }, [expandedGroupIds, highlightItemId, visibleGroups]);
+
+    const clearExpiryFilter = () => dropSearchParam(INVENTORY_FILTER_PARAM);
+    const clearFilters = () => {
+        setSearchQuery('');
+        setHazardFilter('all');
+        if (expiryFilter) clearExpiryFilter();
+    };
 
     const handleFormSaved = (result: InventoryFormSaveResult) => {
         const { kind, itemId, values } = result;
@@ -1128,15 +1103,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 expiryFilter,
             );
             if (hiddenBySearch || hiddenByHazard || hiddenByExpiry) {
-                setSearchQuery('');
-                setHazardFilter('all');
-                if (expiryFilter) {
-                    setSearchParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.delete(INVENTORY_FILTER_PARAM);
-                        return next;
-                    }, { replace: true });
-                }
+                clearFilters();
             }
         } else if (kind === 'updated') {
             setItems((prev) => prev.map((candidate) => {
@@ -1284,7 +1251,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
             updateScanQueueItem(task.id, { status: 'success', label: result.name || t('scan_unknown_reagent') });
             setScanResults((prev) => [
                 ...prev,
-                { id: task.id, imageSrc: task.imageSrc, result, createdAt: Date.now() },
+                { id: task.id, imageSrc: task.imageSrc, result },
             ]);
             setToast({ message: t('inventory_scan_result_ready', { name: result.name || t('scan_unknown_reagent') }), tone: 'success' });
         } catch (error) {
@@ -1335,13 +1302,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         setIsFormOpen(true);
     };
 
-    const handleDeleteClick = (item: InventoryItem) => {
-        setItemToDelete(item);
-    };
-
-    const getWasteBatchActionKey = (item: InventoryItem) =>
-        `${item._source || 'inventory'}:${item.id}`;
-
     const handleStartWasteBatch = async (item: InventoryItem) => {
         if (!onStartWasteBatch) return;
         const actionKey = getWasteBatchActionKey(item);
@@ -1369,136 +1329,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         }
     };
 
-    /* const handleOpenCasReview = async () => {
-        if (blankCasItems.length === 0 || isCasReviewLoading) return;
-
-        setIsCasReviewOpen(true);
-        setIsCasReviewLoading(true);
-        setIsApplyingCasReview(false);
-        setCasReviewError(null);
-        setCasReviewEntries([]);
-        setSelectedCasReviewIds([]);
-
-        try {
-            const results = await resolveCasSuggestions(
-                blankCasItems.map((item) => ({
-                    id: item.id,
-                    inputName: item.name,
-                    sourceType: 'inventory_bulk_review',
-                    brand: item.brand || undefined,
-                    productNumber: item.product_number || undefined,
-                    capacity: item.capacity || undefined,
-                }))
-            );
-
-            const itemMap = new Map(blankCasItems.map((item) => [item.id, item] as const));
-            const nextEntries = results
-                .map((suggestion) => {
-                    const item = itemMap.get(suggestion.id);
-                    return item ? { item, suggestion } : null;
-                })
-                .filter((entry): entry is CasReviewEntry => Boolean(entry));
-
-            setCasReviewEntries(nextEntries);
-            setSelectedCasReviewIds(
-                nextEntries
-                    .filter((entry) => entry.suggestion.status === 'match' && entry.suggestion.confidence === 'high' && Boolean(entry.suggestion.casNumber))
-                    .map((entry) => entry.item.id)
-            );
-        } catch (error) {
-            console.error('Failed to resolve bulk CAS suggestions:', error);
-            setCasReviewError(t('inv_cas_err_load'));
-        } finally {
-            setIsCasReviewLoading(false);
-        }
-    };
-
-    const handleCloseCasReview = () => {
-        if (isApplyingCasReview) return;
-        setIsCasReviewOpen(false);
-        setIsCasReviewLoading(false);
-        setCasReviewError(null);
-        setCasReviewEntries([]);
-        setSelectedCasReviewIds([]);
-    };
-
-    const toggleCasReviewSelection = (itemId: string) => {
-        setSelectedCasReviewIds((prev) =>
-            prev.includes(itemId)
-                ? prev.filter((id) => id !== itemId)
-                : [...prev, itemId]
-        );
-    };
-
-    const handleApplyCasReview = async () => {
-        if (selectedCasReviewIds.length === 0 || isApplyingCasReview) return;
-
-        const selectedEntries = casReviewSuggestedEntries.filter((entry) => selectedCasReviewIds.includes(entry.item.id) && entry.suggestion.casNumber);
-        if (selectedEntries.length === 0) return;
-
-        setIsApplyingCasReview(true);
-        setCasReviewError(null);
-
-        try {
-            let successCount = 0;
-            let failedCount = 0;
-            const successfulIds = new Set<string>();
-
-            for (const entry of selectedEntries) {
-                try {
-                    await inventoryService.updateItemCasWithLinkedSync(entry.item, entry.suggestion.casNumber);
-                    successCount += 1;
-                    successfulIds.add(entry.item.id);
-                    await analyticsService.trackCommerceIntentEvent({
-                        eventType: entry.item._source === 'cabinet_item' ? 'cabinet_item_updated' : 'inventory_updated',
-                        sourceScreen: 'inventory_list_view',
-                        storageType: entry.item.storage_type,
-                        sourceItemType: entry.item._source || 'inventory',
-                        sourceItemId: entry.item.id,
-                        brandName: entry.item.brand,
-                        productNumber: entry.item.product_number,
-                        quantity: entry.item.quantity,
-                        capacityText: entry.item.capacity,
-                        casNumber: entry.suggestion.casNumber,
-                        casInputMethod: 'bulk_confirmed',
-                        metadata: {
-                            action: 'bulk_cas_review',
-                            canonical_name: entry.suggestion.canonicalName,
-                            localized_name: entry.suggestion.localizedName,
-                            confidence: entry.suggestion.confidence,
-                            sources: entry.suggestion.sources,
-                        },
-                    });
-                } catch (error) {
-                    failedCount += 1;
-                    console.error('Failed to apply bulk CAS suggestion:', error);
-                }
-            }
-
-            await loadData();
-
-            if (successCount > 0) {
-                setBulkMoveInfo(t('inv_cas_applied_count', { count: successCount }));
-            }
-
-            if (failedCount > 0) {
-                setCasReviewError(t('inv_cas_failed_count', { count: failedCount }));
-                setCasReviewEntries((prev) => prev.filter((entry) => !successfulIds.has(entry.item.id)));
-                setSelectedCasReviewIds((prev) => prev.filter((id) => !successfulIds.has(id)));
-                return;
-            }
-
-            setIsCasReviewOpen(false);
-            setIsCasReviewLoading(false);
-            setCasReviewError(null);
-            setCasReviewEntries([]);
-            setSelectedCasReviewIds([]);
-        } finally {
-            setIsApplyingCasReview(false);
-        }
-    };
-
-    */
     const [isExportingRegister, setIsExportingRegister] = useState(false);
     // The header scrolls sideways (overflow auto), so the menu is placed with fixed coordinates.
     const [reportMenuAnchor, setReportMenuAnchor] = useState<{ top: number; right: number } | null>(null);
@@ -1542,7 +1372,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                         hCodes: ghsState.snapshot.hCodes,
                         signalWord: ghsState.snapshot.signalWord,
                         pictograms: ghsState.snapshot.pictogramCodes,
-                        classified: ghsState.snapshot.status === 'classified',
                     }
                     : null,
                 hazardGroups: classifyInventoryItemHazard(item).groupLabelKeys.map((key) => t(key)),
@@ -1611,11 +1440,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                     ? { list: containers, attentionCount: buildContainerTasks(containers, Date.now()).length, streamLabel: (code) => wasteStreamLabel(code, i18n.language) }
                     : null,
             }, prepText, language);
-            const date = new Date();
-            await downloadInspectionPrep(built, {
-                guideSheetName: prepText.sheets.guide,
-                fileName: prepText.fileName(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`),
-            });
+            await downloadSheetWorkbook(built, { guideSheetName: prepText.sheets.guide, fileName: prepText.fileName(isoDate(new Date())) });
         } catch (error) {
             console.error('Failed to export the inspection prep bundle:', error);
             setQrNotice(prepText.failed);
@@ -1651,9 +1476,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 [t('inventory_cas_number')]: item.cas_number || '',
                 [t('inventory_quantity')]: item.quantity,
                 [t('inventory_capacity')]: item.capacity || '',
-                [t('inventory_csv_table_storage')]: item.storage_type === 'cabinet'
-                    ? `${item.cabinet_name || t('inventory_loc_cabinet')}${typeof item.shelf_level === 'number' ? ` (${t('inventory_shelf_level', { level: Number(item.shelf_level) + 1 })})` : ''}`
-                    : (item.storage_location_name || t('inventory_loc_other')),
+                [t('inventory_csv_table_storage')]: item.storage_type === 'cabinet' ? storageLabelOf(item) : (item.storage_location_name || t('inventory_loc_other')),
                 [t('manufacturer_date_type_label')]: t(getManufacturerDateLabelKey(item.manufacturer_date_type)),
                 [t('manufacturer_date_label')]: getTrackedManufacturerDate(item) || '',
                 [t('inventory_received_date')]: item.received_date || '',
@@ -1722,9 +1545,10 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     };
 
     const toggleSelectionForIds = (itemIds: string[]) => {
+        const ids = new Set(itemIds);
         const isAllSelected = itemIds.every((itemId) => selectedIdSet.has(itemId));
         const nextSelectedIds = isAllSelected
-            ? selectedItemIds.filter((itemId) => !itemIds.includes(itemId))
+            ? selectedItemIds.filter((itemId) => !ids.has(itemId))
             : Array.from(new Set([...selectedItemIds, ...itemIds]));
 
         if (nextSelectedIds.length === 0) {
@@ -1735,30 +1559,19 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         setSelectedItemIds(nextSelectedIds);
     };
 
-    const startLongPress = (itemIds: string | string[]) => {
+    const startLongPress = (itemIds: string[]) => {
         if (isSelectMode) return;
         clearLongPressTimer();
         longPressTriggeredRef.current = false;
         longPressTimerRef.current = setTimeout(() => {
             setIsSelectMode(true);
-            addSelectedIds(Array.isArray(itemIds) ? itemIds : [itemIds]);
+            addSelectedIds(itemIds);
             setBulkDeleteError(null);
             longPressTriggeredRef.current = true;
         }, 450);
     };
 
-    const toggleItemSelection = (itemId: string) => {
-        const nextSelectedIds = selectedItemIds.includes(itemId)
-            ? selectedItemIds.filter(id => id !== itemId)
-            : [...selectedItemIds, itemId];
-
-        if (nextSelectedIds.length === 0) {
-            exitSelectMode();
-            return;
-        }
-
-        setSelectedItemIds(nextSelectedIds);
-    };
+    const toggleItemSelection = (itemId: string) => toggleSelectionForIds([itemId]);
 
     const toggleGroupExpanded = (groupId: string) => {
         setExpandedGroupIds((prev) =>
@@ -1769,19 +1582,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     };
 
     const handleSelectAllFiltered = () => {
-        if (visibleItems.length === 0) return;
-        const filteredIds = visibleItems.map(item => item.id);
-        const isAllSelected = filteredIds.every(id => selectedIdSet.has(id));
-        if (isAllSelected) {
-            const nextSelectedIds = selectedItemIds.filter(id => !filteredIds.includes(id));
-            if (nextSelectedIds.length === 0) {
-                exitSelectMode();
-                return;
-            }
-            setSelectedItemIds(nextSelectedIds);
-            return;
-        }
-        setSelectedItemIds(Array.from(new Set([...selectedItemIds, ...filteredIds])));
+        if (visibleItems.length > 0) toggleSelectionForIds(visibleItems.map((item) => item.id));
     };
 
     const handleOpenBulkDeleteConfirm = () => {
@@ -1810,7 +1611,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         setIsBulkDeleting(true);
         setBulkDeleteError(null);
         try {
-            const selectedItems = items.filter(item => selectedItemIds.includes(item.id));
+            const selectedItems = items.filter(item => selectedIdSet.has(item.id));
             await inventoryService.deleteItems(selectedItems);
 
             const deletedIds = new Set(selectedItems.map(item => item.id));
@@ -1843,7 +1644,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         setBulkMoveError(null);
         setBulkMoveInfo(null);
         try {
-            const selectedItems = items.filter((item) => selectedItemIds.includes(item.id));
+            const selectedItems = items.filter((item) => selectedIdSet.has(item.id));
             if (selectedItems.length !== selectedItemIds.length) {
                 throw new Error('selected_inventory_items_changed');
             }
@@ -1986,24 +1787,24 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
             setIsBulkMoveConfirmOpen(false);
         }
     };
-    const renderStorageBadge = (item: InventoryItem) => {
+    const getStorageSummaryText = (item: InventoryItem) => {
         if (item.storage_type === 'cabinet') {
             const shelfLabel = typeof item.shelf_level === 'number'
                 ? t('inventory_shelf_level', { level: item.shelf_level + 1 })
                 : '';
-            const storageLabel = `${item.cabinet_name || t('inventory_cabinet_unassigned')}${shelfLabel ? ` · ${shelfLabel}` : ''}`;
-            return (
-                <span className="inline-flex max-w-full items-center gap-1.5 overflow-hidden whitespace-nowrap py-1 text-xs font-medium text-slate-500 dark:text-slate-400" title={storageLabel}>
-                    <Archive className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{storageLabel}</span>
-                </span>
-            );
+            return `${item.cabinet_name || t('inventory_cabinet_unassigned')}${shelfLabel ? ` · ${shelfLabel}` : ''}`;
         }
 
-        const storageLabel = translateLocationName(item.storage_location_name, t) || t('inventory_other_storage');
+        return translateLocationName(item.storage_location_name, t) || t('inventory_other_storage');
+    };
+
+    const renderStorageBadge = (item: InventoryItem) => {
+        const storageLabel = getStorageSummaryText(item);
         return (
             <span className="inline-flex max-w-full items-center gap-1.5 overflow-hidden whitespace-nowrap py-1 text-xs font-medium text-slate-500 dark:text-slate-400" title={storageLabel}>
-                <StorageLocationIcon icon={item.storage_location_icon} className="h-3.5 w-3.5 shrink-0" />
+                {item.storage_type === 'cabinet'
+                    ? <Archive className="h-3.5 w-3.5 shrink-0" />
+                    : <StorageLocationIcon icon={item.storage_location_icon} className="h-3.5 w-3.5 shrink-0" />}
                 <span className="truncate">{storageLabel}</span>
             </span>
         );
@@ -2169,7 +1970,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 <button
                     type="button"
                     onClick={() => {
-                        if (entryKey) retryInventoryHazardNow(entryKey);
+                        if (entryKey) clearInventoryHazardRuntime([entryKey]);
                         setHazardRetryGeneration((generation) => generation + 1);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
@@ -2182,28 +1983,14 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         }
 
         if (
-            ghsState?.status === 'loaded'
-            && (ghsState.snapshot.status === 'not_classified' || ghsState.snapshot.status === 'source_absent')
+            hazard.filterCategories.length === 0
+            || (ghsState?.status === 'loaded'
+                && (ghsState.snapshot.status === 'not_classified' || ghsState.snapshot.status === 'source_absent'))
         ) {
             return <span className="text-xs text-slate-400" title={t('inventory_ghs_no_pictogram')}>-</span>;
         }
 
-        if (hazard.filterCategories.length === 0) {
-            return <span className="text-xs text-slate-400" title={t('inventory_ghs_no_pictogram')}>-</span>;
-        }
-
         return <ShieldAlert className={`h-4 w-4 ${hazard.filterCategories.includes('special_high') ? 'text-red-500' : 'text-orange-500'}`} />;
-    };
-
-    const getStorageSummaryText = (item: InventoryItem) => {
-        if (item.storage_type === 'cabinet') {
-            const shelfLabel = typeof item.shelf_level === 'number'
-                ? t('inventory_shelf_level', { level: item.shelf_level + 1 })
-                : '';
-            return `${item.cabinet_name || t('inventory_cabinet_unassigned')}${shelfLabel ? ` · ${shelfLabel}` : ''}`;
-        }
-
-        return translateLocationName(item.storage_location_name, t) || t('inventory_other_storage');
     };
 
     const getGroupBorderClass = (group: InventoryGroup) => {
@@ -2516,19 +2303,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         );
     };
 
-    const clearExpiryFilter = () => {
-        setSearchParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete(INVENTORY_FILTER_PARAM);
-            return next;
-        }, { replace: true });
-    };
     const hasActiveFilters = Boolean(searchQuery.trim()) || hazardFilter !== 'all' || expiryFilter !== null;
-    const clearFilters = () => {
-        setSearchQuery('');
-        setHazardFilter('all');
-        if (expiryFilter) clearExpiryFilter();
-    };
     const expiryFilterLabel = expiryFilter ? t(INVENTORY_EXPIRY_FILTER_LABEL_KEYS[expiryFilter]) : '';
     const renderEmptyState = () => {
         if (items.length === 0) {
@@ -2630,17 +2405,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                         data-onboarding-target="inventory-tools"
                         className="inventory-header-tools flex flex-wrap items-center gap-1.5 table:gap-2"
                     >
-                        {/*
-                        <button
-                            onClick={handleOpenCasReview}
-                            disabled={blankCasItems.length === 0 || isCasReviewLoading}
-                            title={t('inv_cas_fill_blank')}
-                            className="p-1.5 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 flex items-center gap-1.5 transition-colors hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            <Search className={`w-4 h-4 table:w-3.5 table:h-3.5 ${isCasReviewLoading ? 'animate-pulse' : ''}`} />
-                            <span className="hidden table:inline whitespace-nowrap">{t('inv_cas_fill_blank')}</span>
-                        </button>
-                        */}
                         <button
                             onClick={handleOpenScanRegistration}
                             title={t('inventory_add_menu_scan')}
@@ -2905,7 +2669,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                         {isQrLabelsEnabled && (
                             <button
                                 type="button"
-                                onClick={() => setLabelPrintItems(selectedItemsForLabels)}
+                                onClick={openSelectedLabels}
                                 disabled={selectedItemIds.length === 0}
                                 className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700/50 text-slate-600 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
                             >
@@ -3132,7 +2896,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                         {isQrLabelsEnabled && (
                             <button
                                 type="button"
-                                onClick={() => setLabelPrintItems(selectedItemsForLabels)}
+                                onClick={openSelectedLabels}
                                 disabled={selectedItemIds.length === 0}
                                 className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                             >
@@ -3416,13 +3180,8 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                                 {(() => {
                                     const hazard = classifyInventoryItemHazard(selectedDesktopItem);
                                     const ghsState = getInventoryGhsState(selectedDesktopItem);
-                                    const pictograms = getInventoryGhsPictograms(selectedDesktopItem);
 
-                                    if (
-                                        pictograms.length > 0
-                                        || Boolean(ghsState)
-                                        || !normalizeGhsCas(selectedDesktopItem.cas_number)
-                                    ) {
+                                    if (ghsState || !normalizeGhsCas(selectedDesktopItem.cas_number)) {
                                         return renderGhsPictograms(selectedDesktopItem, hazard, { variant: 'detail' });
                                     }
 
@@ -3581,7 +3340,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                                                 role="menuitem"
                                                 onClick={() => {
                                                     setIsDetailMenuOpen(false);
-                                                    handleDeleteClick(selectedDesktopItem);
+                                                    setItemToDelete(selectedDesktopItem);
                                                 }}
                                                 disabled={isDeleting || isBulkDeleting || isStartingDesktopWasteBatch}
                                                 className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30"
@@ -3810,7 +3569,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 isDestructive={true}
                 onConfirm={confirmDelete}
                 confirmText={t('inventory_delete_confirm')}
-                cancelText={t('btn_cancel')}
                 isConfirmLoading={isDeleting}
                 preventCloseWhileLoading={true}
             />
@@ -3824,7 +3582,6 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 isDestructive={true}
                 onConfirm={confirmBulkDelete}
                 confirmText={t('inventory_bulk_delete_confirm')}
-                cancelText={t('btn_cancel')}
                 isConfirmLoading={isBulkDeleting}
                 preventCloseWhileLoading={true}
             />
@@ -3838,122 +3595,9 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 isDestructive={false}
                 onConfirm={confirmBulkMove}
                 confirmText={t('inventory_bulk_move_confirm')}
-                cancelText={t('btn_cancel')}
                 isConfirmLoading={isBulkMoving}
                 preventCloseWhileLoading={true}
             />
-
-            {/*
-                <div className="adaptive-overlay fixed inset-0 z-[110] flex items-center justify-center p-4 animate-in fade-in duration-200">
-                    <div
-                        className="absolute inset-0 bg-slate-900/45 backdrop-blur-sm"
-                        onClick={handleCloseCasReview}
-                    />
-                    <div className="relative z-10 w-full max-w-3xl rounded-3xl border border-slate-200 bg-white shadow-2xl">
-                        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
-                            <div>
-                                <h2 className="text-xl font-bold text-slate-900">{t('inv_cas_fill_blank')}</h2>
-                                <p className="mt-1 text-sm text-slate-600">
-                                    {t('inv_cas_blank_summary', { blank: blankCasItems.length, suggested: casReviewSuggestedEntries.length })}
-                                </p>
-                            </div>
-                            <button
-                                onClick={handleCloseCasReview}
-                                disabled={isApplyingCasReview}
-                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                            >
-                                {t('btn_close', '닫기')}
-                            </button>
-                        </div>
-
-                        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">
-                            {isCasReviewLoading ? (
-                                <div className="flex flex-col items-center justify-center gap-3 py-16 text-sm text-slate-500">
-                                    <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />
-                                    <p>{t('inv_cas_searching')}</p>
-                                </div>
-                            ) : (
-                                <>
-                                    {casReviewError && (
-                                        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                                            {casReviewError}
-                                        </div>
-                                    )}
-
-                                    {casReviewSuggestedEntries.length > 0 ? (
-                                        <div className="space-y-3">
-                                            {casReviewSuggestedEntries.map((entry) => (
-                                                <CasSuggestionCard
-                                                    key={entry.item.id}
-                                                    state="suggestion"
-                                                    suggestion={entry.suggestion}
-                                                    inputName={entry.item.name}
-                                                    actionSlot={(
-                                                        <label className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={selectedCasReviewIds.includes(entry.item.id)}
-                                                                onChange={() => toggleCasReviewSelection(entry.item.id)}
-                                                                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                                                            />
-                                                            {t('inv_apply')}
-                                                        </label>
-                                                    )}
-                                                />
-                                            ))}
-                                        </div>
-                                    ) : !casReviewError ? (
-                                        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-600">
-                                            {t('inv_cas_none_found')}
-                                        </div>
-                                    ) : null}
-
-                                    {casReviewBlockedEntries.length > 0 && (
-                                        <details className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                                            <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-                                                {t('inv_cas_blocked_count', { count: casReviewBlockedEntries.length })}
-                                            </summary>
-                                            <div className="mt-3 space-y-3">
-                                                {casReviewBlockedEntries.map((entry) => (
-                                                    <CasSuggestionCard
-                                                        key={`${entry.item.id}:blocked`}
-                                                        state={getCasReviewCardState(entry.suggestion)}
-                                                        suggestion={entry.suggestion}
-                                                        inputName={entry.item.name}
-                                                    />
-                                                ))}
-                                            </div>
-                                        </details>
-                                    )}
-                                </>
-                            )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-6 py-4">
-                            <p className="text-sm text-slate-500">
-                                {t('inv_cas_only_selected')}
-                            </p>
-                            <div className="flex items-center gap-2">
-                                <button
-                                    onClick={handleCloseCasReview}
-                                    disabled={isApplyingCasReview}
-                                    className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                                >
-                                    {t('btn_cancel')}
-                                </button>
-                                <button
-                                    onClick={handleApplyCasReview}
-                                    disabled={selectedCasReviewCount === 0 || isCasReviewLoading || isApplyingCasReview}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    {isApplyingCasReview && <Loader2 className="h-4 w-4 animate-spin" />}
-                                    {t('inv_apply_selected_count', { count: selectedCasReviewCount })}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            */}
         </AdaptivePaneLayout>
     );
 };

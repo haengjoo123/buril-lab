@@ -136,12 +136,16 @@ describe('scheduled Worker in the Cloudflare runtime', () => {
         user_id: null,
         image_path: sourceNames[0],
       }])
-      if (url.pathname === '/storage/v1/object/list/cabinets') return Response.json(sourceNames.map((name, index) => ({
-        name,
-        id: `33333333-3333-4333-8333-${String(index + 1).padStart(12, '0')}`,
-        updated_at: '2026-08-25T00:00:00.000Z',
-        metadata: { size: sourceBodies[index].byteLength, eTag: `source-${index}` },
-      })))
+      if (url.pathname === '/storage/v1/object/list-v2/cabinets') return Response.json({
+        folders: [],
+        objects: sourceNames.map((name, index) => ({
+          name,
+          id: `33333333-3333-4333-8333-${String(index + 1).padStart(12, '0')}`,
+          updated_at: '2026-08-25T00:00:00.000Z',
+          metadata: { size: sourceBodies[index].byteLength, eTag: `source-${index}` },
+        })),
+        hasNext: false,
+      })
       const index = sourceNames.findIndex((name) => url.pathname === `/storage/v1/object/cabinets/${name}`)
       if (index < 0) throw new Error('Unexpected synthetic source request')
       downloads += 1

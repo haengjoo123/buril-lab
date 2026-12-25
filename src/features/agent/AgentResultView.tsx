@@ -2,19 +2,18 @@ import { useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { AlertCircle, ArrowRight, Loader2, MapPin, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { AlertCircle, Loader2, MapPin, RotateCcw, Search, Sparkles } from 'lucide-react';
 import type { InventoryItem } from '../../services/inventoryService';
 import type { AgentStatus, AgentTurn } from '../../store/useAgentStore';
 import { getExpiryStatus, type ExpiryStatus } from '../../utils/expiryStatus';
 import { agentActions } from './agentActions';
-import { AgentAnnouncer, AgentNotice, AgentRowLink, AgentSkeleton } from './AgentCardParts';
+import { AgentAnnouncer, AgentEmptyInventory, AgentGoButton, AgentNotice, AgentRowLink, AgentSkeleton } from './AgentCardParts';
 import { AgentProposalCard } from './AgentProposalCards';
 import { AgentStatusCard } from './AgentStatusCards';
 import {
   AGENT_BADGE,
   AGENT_CARD,
   AGENT_CARD_TITLE,
-  AGENT_DIRECTIONAL_ICON,
   AGENT_FACT_LABEL,
   AGENT_FOOTNOTE,
   AGENT_LINK_BUTTON,
@@ -29,6 +28,7 @@ import {
   AGENT_SUGGESTION,
 } from './agentCardStyles';
 import { isAgentStatusCapabilityId, type AgentFacet } from './agentContract';
+import { itemKey, itemLocationLabel } from './agentItemText';
 import {
   isAgentProposalResult,
   isAgentStatusResult,
@@ -69,15 +69,6 @@ function interpretedLabel(plan: AgentRunnablePlan | null, t: TFunction): string 
     return t(`agent_interpreted_${plan.kind}`);
   }
   return null;
-}
-
-function locationLabel(item: InventoryItem, t: TFunction): string {
-  if (item.storage_type === 'cabinet' && item.cabinet_name) {
-    return typeof item.shelf_level === 'number'
-      ? `${item.cabinet_name} · ${t('cabinet_shelf_level', { level: item.shelf_level + 1 })}`
-      : item.cabinet_name;
-  }
-  return item.storage_location_name || t('agent_location_missing');
 }
 
 function cabinetAction(item: InventoryItem): AgentUiAction | null {
@@ -138,7 +129,7 @@ function ItemRow({ item, facet, onUiAction }: {
         <Fact label={t('agent_fact_location')} isEmphasized={facet === 'location'}>
           <span className="flex min-w-0 items-baseline gap-1">
             <MapPin className="h-3.5 w-3.5 shrink-0 translate-y-0.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-            <span className="min-w-0">{locationLabel(item, t)}</span>
+            <span className="min-w-0">{itemLocationLabel(item, t)}</span>
           </span>
         </Fact>
         <Fact label={t('agent_fact_remaining')} isEmphasized={facet === 'remaining'}>
@@ -171,12 +162,7 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
   onProposalConfirmed: () => void;
 }) {
   const { t } = useTranslation();
-  const openInventory = (
-    <button type="button" className={AGENT_SECONDARY_BUTTON} onClick={() => onUiAction({ type: 'open_screen', screen: 'inventory' })}>
-      {t('agent_open_inventory')}
-      <ArrowRight className={AGENT_DIRECTIONAL_ICON} aria-hidden="true" />
-    </button>
-  );
+  const openInventory = <AgentGoButton label={t('agent_open_inventory')} onClick={() => onUiAction({ type: 'open_screen', screen: 'inventory' })} />;
 
   if (isAgentStatusResult(result)) return <AgentStatusCard result={result} onUiAction={onUiAction} />;
 
@@ -206,7 +192,7 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
         )}
         <ul className="mt-4">
           {result.items.map((item) => (
-            <ItemRow key={`${item._source ?? 'inventory'}:${item.id}`} item={item} facet={result.facet} onUiAction={onUiAction} />
+            <ItemRow key={itemKey(item)} item={item} facet={result.facet} onUiAction={onUiAction} />
           ))}
         </ul>
         {result.hiddenCount > 0 && (
@@ -218,9 +204,7 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
 
   if (result.type === 'item_no_match') {
     return result.inventoryIsEmpty ? (
-      <AgentNotice title={t('agent_inventory_empty_title')} actions={openInventory}>
-        {t('agent_inventory_empty_desc')}
-      </AgentNotice>
+      <AgentEmptyInventory onUiAction={onUiAction} />
     ) : (
       <AgentNotice
         title={t('agent_item_no_match_title', { query: result.query })}
@@ -240,13 +224,7 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
   if (result.type === 'expiry_list') {
     const filter = inventoryFilterForWindow(result.window);
     const hiddenCount = result.total - result.rows.length;
-    if (result.inventoryCount === 0) {
-      return (
-        <AgentNotice title={t('agent_inventory_empty_title')} actions={openInventory}>
-          {t('agent_inventory_empty_desc')}
-        </AgentNotice>
-      );
-    }
+    if (result.inventoryCount === 0) return <AgentEmptyInventory onUiAction={onUiAction} />;
     return (
       <section className={AGENT_CARD}>
         <h3 className={AGENT_CARD_TITLE}>
@@ -260,7 +238,7 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
         {result.rows.length > 0 && (
           <ul className="mt-4">
             {result.rows.map(({ item }) => (
-              <ItemRow key={`${item._source ?? 'inventory'}:${item.id}`} item={item} facet="expiry" onUiAction={onUiAction} />
+              <ItemRow key={itemKey(item)} item={item} facet="expiry" onUiAction={onUiAction} />
             ))}
           </ul>
         )}
@@ -268,14 +246,10 @@ function ResultBlock({ result, onUiAction, onExample, onDismissProposal, onPropo
           <p className={`mt-3 ${AGENT_NOTE}`}>{t('agent_more_items', { count: hiddenCount })}</p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={AGENT_SECONDARY_BUTTON}
+          <AgentGoButton
+            label={t(result.total > 0 ? 'agent_open_inventory_filtered' : 'agent_open_inventory')}
             onClick={() => onUiAction({ type: 'open_inventory', filter: result.total > 0 ? filter : null })}
-          >
-            {t(result.total > 0 ? 'agent_open_inventory_filtered' : 'agent_open_inventory')}
-            <ArrowRight className={AGENT_DIRECTIONAL_ICON} aria-hidden="true" />
-          </button>
+          />
         </div>
       </section>
     );

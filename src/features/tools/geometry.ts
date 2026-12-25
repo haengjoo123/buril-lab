@@ -203,10 +203,3 @@ export function colorCoverage(
     areaFraction: rgba.length ? matched / (rgba.length / 4) : 0,
   };
 }
-export function colorFraction(
-  rgba: Uint8ClampedArray,
-  rgb: number[],
-  tolerance: number
-) {
-  return colorCoverage(rgba, rgb, tolerance).fraction;
-}

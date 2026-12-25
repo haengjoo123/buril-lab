@@ -23,6 +23,7 @@ import {
 
 const STAGING_ORIGIN = 'https://qpgnomuqdcucjmxrunnw.supabase.co'
 const STAGING_REF = 'qpgnomuqdcucjmxrunnw'
+const STORAGE_LIST_PATH = '/storage/v1/object/list-v2/cabinets'
 const CABINET_A = '11111111-1111-4111-8111-111111111111'
 const CABINET_B = '11111111-1111-4111-8111-222222222222'
 const CABINET_C = '11111111-1111-4111-8111-333333333333'
@@ -323,7 +324,7 @@ class FakeSource {
     expect(headers.get('authorization')).toBe(this.expectedAuthorization)
 
     if (url.pathname === '/rest/v1/cabinets') return this.cabinetResponse(url)
-    if (url.pathname === '/storage/v1/object/list/cabinets') return this.storageListResponse(init)
+    if (url.pathname === STORAGE_LIST_PATH) return this.storageListResponse(init)
     if (url.pathname.startsWith('/storage/v1/object/cabinets/')) {
       return this.downloadResponse(url, init?.signal)
     }
@@ -341,50 +342,41 @@ class FakeSource {
     return Response.json(sorted.slice(offset, offset + limit))
   }
 
+  // Follows Supabase Storage list-v2 without a delimiter: full object paths in name order, no folders,
+  // and an opaque cursor that is present only when another page exists.
   private async storageListResponse(init?: RequestInit): Promise<Response> {
-    const rawBody = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : null
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
-      return Response.json({ error: 'invalid body' }, { status: 400 })
-    }
-    const body = rawBody as Record<string, unknown>
-    const prefix = typeof body.prefix === 'string' ? body.prefix : ''
-    const offset = typeof body.offset === 'number' ? body.offset : 0
-    const limit = typeof body.limit === 'number' ? body.limit : 100
-    if (prefix === '' && offset === 0) this.storagePass += 1
+    const body = JSON.parse(String(init?.body)) as { limit: number; cursor?: string }
+    expect(body).toEqual({
+      with_delimiter: false,
+      limit: expect.any(Number),
+      sortBy: { column: 'name', order: 'asc' },
+      ...(body.cursor === undefined ? {} : { cursor: expect.any(String) }),
+    })
+    const after = body.cursor === undefined
+      ? ''
+      : Buffer.from(body.cursor, 'base64').toString().split('\n')[0].slice('l:'.length)
+    if (body.cursor === undefined) this.storagePass += 1
     const objects = this.objectsForPass
       ? this.objectsForPass(this.storagePass, this.objects.map((object) => ({ ...object, body: object.body.slice() })))
       : this.objects
-
-    const entries = new Map<string, Record<string, unknown>>()
-    for (const object of objects) {
-      const requiredPrefix = prefix ? `${prefix}/` : ''
-      if (!object.path.startsWith(requiredPrefix)) continue
-      const remaining = object.path.slice(requiredPrefix.length)
-      const slash = remaining.indexOf('/')
-      if (slash >= 0) {
-        const folder = remaining.slice(0, slash)
-        entries.set(folder, {
-          name: folder,
-          id: null,
-          metadata: null,
-          updated_at: null,
-        })
-      } else {
-        entries.set(remaining, {
-          name: remaining,
-          id: object.id,
-          updated_at: object.updatedAt,
-          metadata: {
-            size: object.body.byteLength,
-            eTag: object.etag,
-          },
-        })
-      }
-    }
-    const sorted = [...entries.values()].sort((left, right) => (
-      String(left.name).localeCompare(String(right.name), 'en')
-    ))
-    return Response.json(sorted.slice(offset, offset + limit))
+    const remaining = objects
+      .filter((object) => object.path > after)
+      .sort((left, right) => (left.path < right.path ? -1 : 1))
+    const page = remaining.slice(0, body.limit)
+    const hasNext = remaining.length > page.length
+    return Response.json({
+      folders: [],
+      objects: page.map((object) => ({
+        id: object.id,
+        name: object.path,
+        updated_at: object.updatedAt,
+        metadata: { size: object.body.byteLength, eTag: object.etag },
+      })),
+      hasNext,
+      ...(hasNext
+        ? { nextCursor: Buffer.from(`l:${page[page.length - 1].path}\no:asc\nc:name`).toString('base64') }
+        : {}),
+    })
   }
 
   private async downloadResponse(url: URL, signal?: AbortSignal | null): Promise<Response> {
@@ -463,29 +455,44 @@ function validFixtures(mode: 'legacy_url' | 'private_path' = 'legacy_url') {
   return { pointers, objects }
 }
 
+function storageListing(...paths: string[]) {
+  return {
+    folders: [],
+    objects: paths.map((path, index) => ({
+      id: fixtureUuid(index),
+      name: path,
+      updated_at: '2026-08-25T11:00:00.000Z',
+      metadata: { size: 1, eTag: 'source-listing' },
+    })),
+    hasNext: false,
+  }
+}
+
 function fixtureUuid(serial: number): string {
   return `77777777-7777-4777-8777-${serial.toString(16).padStart(12, '0')}`
 }
 
-function scaledLabFixtures(labCount: number, photosPerLab: number) {
+// Photos sit where the app writes them, with one folder per cabinet. Leftovers are replaced photos that
+// no cabinet references anymore. Owners alternate between labs and personal accounts.
+function cabinetPhotoFixtures(ownerCount: number, photosPerOwner: number, leftoverCount = 0) {
   const pointers: PointerFixture[] = []
   const objects: ObjectFixture[] = []
-  for (let labIndex = 0; labIndex < labCount; labIndex += 1) {
-    const labId = fixtureUuid(10_000 + labIndex)
-    for (let photoIndex = 0; photoIndex < photosPerLab; photoIndex += 1) {
-      const itemIndex = (labIndex * photosPerLab) + photoIndex
-      const path = `load/lab-${labIndex}/photo-${photoIndex}.webp`
-      objects.push({
-        ...object(fixtureUuid(20_000 + itemIndex), path),
-        etag: `source-load-${itemIndex}`,
-      })
-      pointers.push({
-        id: fixtureUuid(30_000 + itemIndex),
-        lab_id: labId,
-        user_id: null,
-        image_url: publicUrl(path),
-      })
-    }
+  const cabinetCount = ownerCount * photosPerOwner
+  for (let index = 0; index < cabinetCount + leftoverCount; index += 1) {
+    const cabinetIndex = index % cabinetCount
+    const ownerIndex = Math.floor(cabinetIndex / photosPerOwner)
+    const isLab = ownerIndex % 2 === 0
+    const ownerId = fixtureUuid(10_000 + ownerIndex)
+    const cabinetId = fixtureUuid(30_000 + cabinetIndex)
+    const path = `${isLab ? 'labs' : 'users'}/${ownerId}/cabinets/${cabinetId}/${fixtureUuid(40_000 + index)}.webp`
+    objects.push({ ...object(fixtureUuid(20_000 + index), path), etag: `source-load-${index}` })
+    if (index >= cabinetCount) continue
+    pointers.push({
+      id: cabinetId,
+      lab_id: isLab ? ownerId : null,
+      user_id: isLab ? null : ownerId,
+      image_path: path,
+    })
   }
   return { pointers, objects }
 }
@@ -504,7 +511,7 @@ function bindings(
     SOURCE_POINTER_MODE: 'legacy_url',
     SOURCE_STORAGE_BUCKET: 'cabinets',
     SUPABASE_SERVICE_ROLE_KEY: TEST_SECRET,
-    WORKERS_SUBREQUEST_LIMIT: '4000',
+    WORKERS_SUBREQUEST_LIMIT: '6500',
     WORKERS_USAGE_PLAN: 'paid',
     ...overrides,
   }
@@ -714,7 +721,7 @@ describe('OFF-first activation and environment isolation', () => {
       WORKERS_SUBREQUEST_LIMIT: '1199',
     }))).toThrow('config_invalid')
     expect(() => resolveSourceConfig(bindings(kv, r2, {
-      WORKERS_SUBREQUEST_LIMIT: '4000',
+      WORKERS_SUBREQUEST_LIMIT: '6500',
       WORKERS_USAGE_PLAN: 'free_off_only',
     }))).toThrow('config_invalid')
   })
@@ -753,7 +760,7 @@ describe('OFF-first activation and environment isolation', () => {
 
   it.each([
     ['GET 302', '/rest/v1/cabinets', 302, 'GET'],
-    ['POST 307', '/storage/v1/object/list/cabinets', 307, 'POST'],
+    ['POST 307', STORAGE_LIST_PATH, 307, 'POST'],
   ] as const)('follows one exact-origin HTTPS redirect for %s without changing the method', async (
     _label,
     pathname,
@@ -845,7 +852,7 @@ describe('OFF-first activation and environment isolation', () => {
     let rejectedPostRedirects = 0
     const methodChangingFetch: typeof fetch = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input : input.url)
-      if (url.pathname === '/storage/v1/object/list/cabinets') {
+      if (url.pathname === STORAGE_LIST_PATH) {
         rejectedPostRedirects += 1
         return new Response(null, { status: 302, headers: { Location: url.toString() } })
       }
@@ -880,7 +887,7 @@ describe('OFF-first activation and environment isolation', () => {
       vars: {
         BACKUP_ENVIRONMENT: 'staging',
         SUPABASE_PROJECT_REF: STAGING_REF,
-        WORKERS_SUBREQUEST_LIMIT: '4000',
+        WORKERS_SUBREQUEST_LIMIT: '6500',
         WORKERS_USAGE_PLAN: 'paid',
       },
     })
@@ -892,66 +899,27 @@ describe('OFF-first activation and environment isolation', () => {
       vars: {
         BACKUP_ENVIRONMENT: 'production',
         SUPABASE_PROJECT_REF: 'zafxzidbtbryiksemlwc',
-        WORKERS_SUBREQUEST_LIMIT: '4000',
+        WORKERS_SUBREQUEST_LIMIT: '6500',
         WORKERS_USAGE_PLAN: 'paid',
       },
     })
-    expect(staging).toMatchObject({ limits: { subrequests: 4000 } })
-    expect(production).toMatchObject({ limits: { subrequests: 4000 } })
+    expect(staging).toMatchObject({ limits: { subrequests: 6500 } })
+    expect(production).toMatchObject({ limits: { subrequests: 6500 } })
     expect(staging.triggers).not.toEqual(production.triggers)
   })
 
   it('keeps the supported paid-plan ceiling above the exact static worst case', () => {
     const worstCase = calculateWorstCaseSubrequests({ ...STORAGE_BACKUP_LIMITS })
 
-    expect(STORAGE_BACKUP_LIMITS.maxPointers).toBe(250)
+    expect(STORAGE_BACKUP_LIMITS.maxPointers).toBe(500)
     expect(STORAGE_BACKUP_LIMITS.maxPointersPerOwner).toBe(50)
-    expect(STORAGE_BACKUP_LIMITS.maxStorageObjects).toBe(250)
-    expect(worstCase).toBe(3751)
+    expect(STORAGE_BACKUP_LIMITS.maxStorageObjects).toBe(500)
+    expect(worstCase).toBe(6171)
     expect(worstCase).toBeLessThan(STORAGE_BACKUP_LIMITS.maxSubrequests)
     expect(() => resolveSourceConfig(
       bindings(new FakeKv(), new FakeR2()),
       { ...STORAGE_BACKUP_LIMITS, maxSubrequests: worstCase - 1 },
     )).toThrow('config_invalid')
-  })
-
-  it('backs up the reviewed Staging load shape of five labs with fifty photos each', async () => {
-    const fixtures = scaledLabFixtures(5, 50)
-    const { result, r2 } = await runFixture(new FakeSource(fixtures.pointers, fixtures.objects), {
-      dependencyOverrides: {
-        limits: {
-          dbPageSize: 100,
-          storagePageSize: 100,
-          requestTimeoutMs: 25,
-          retryDelayMs: 1,
-        },
-      },
-    })
-
-    expect(result).toMatchObject({ status: 'completed', count: 250, orphanCount: 0 })
-    expect(latestManifest(r2)).toMatchObject({
-      objectCount: 250,
-      referencedObjectCount: 250,
-      uploadedBodyCount: 250,
-      reusedBodyCount: 0,
-    })
-  })
-
-  it('rejects the fifty-first referenced photo in one ownership scope', async () => {
-    const fixtures = scaledLabFixtures(1, 51)
-    const { result, r2 } = await runFixture(new FakeSource(fixtures.pointers, fixtures.objects), {
-      dependencyOverrides: {
-        limits: {
-          dbPageSize: 100,
-          storagePageSize: 100,
-          requestTimeoutMs: 25,
-          retryDelayMs: 1,
-        },
-      },
-    })
-
-    expect(result).toMatchObject({ status: 'failed', code: 'source_limit_exceeded' })
-    expect(completeKeys(r2)).toHaveLength(0)
   })
 
   it('stops before any subrequest at the exact 15-minute invocation boundary', async () => {
@@ -1095,6 +1063,122 @@ describe('OFF-first activation and environment isolation', () => {
     } finally {
       log.mockRestore()
     }
+  })
+})
+
+describe('cabinet scale and source limits', () => {
+  // Small test pages hide a limit that binds too early, so these cases keep the production limits.
+  const production = {
+    bindingOverrides: { SOURCE_POINTER_MODE: 'private_path' },
+    dependencyOverrides: { limits: {} },
+  }
+  const SIMULATED_REQUEST_MS = 250
+  // Hundreds of photos take well under a second, but a fully loaded CI runner can be much slower.
+  const SCALE_TIMEOUT_MS = 30_000
+
+  // Every KV, Supabase, and R2 call moves the clock, so a run also has to fit the execution deadline.
+  async function runOnRequestClock(source: FakeSource, r2: FakeR2, startedAt: number) {
+    r2.now = startedAt
+    let requests = 0
+    const counted = <T extends object>(target: T): T => new Proxy(target, {
+      get(current, property) {
+        const member = Reflect.get(current, property) as unknown
+        if (typeof member !== 'function') return member
+        return (...args: unknown[]) => {
+          requests += 1
+          return Reflect.apply(member, current, args) as unknown
+        }
+      },
+    })
+    const result = await runScheduledBackup(
+      bindings(counted(new FakeKv()), counted(r2), production.bindingOverrides),
+      {
+        ...testOverrides(source),
+        ...production.dependencyOverrides,
+        fetch: (input, init) => {
+          requests += 1
+          return source.fetch(input, init)
+        },
+        now: () => startedAt + (requests * SIMULATED_REQUEST_MS),
+      },
+    )
+    return { result, requests }
+  }
+
+  // The request counts are also listed in the README.
+  it.each([
+    { cabinets: 21, owners: 1, listPages: 1, firstRun: 164, nextRun: 86 },
+    { cabinets: 100, owners: 2, listPages: 1, firstRun: 640, nextRun: 246 },
+    { cabinets: 250, owners: 5, listPages: 3, firstRun: 1_548, nextRun: 554 },
+    { cabinets: 250, owners: 250, listPages: 3, firstRun: 1_548, nextRun: 554 },
+    { cabinets: 500, owners: 10, listPages: 5, firstRun: 3_060, nextRun: 1_066 },
+  ])('backs up $cabinets cabinets with photos from $owners owners, then reuses every photo', async ({
+    cabinets,
+    owners,
+    listPages,
+    firstRun,
+    nextRun,
+  }) => {
+    const fixtures = cabinetPhotoFixtures(owners, cabinets / owners)
+    const r2 = new FakeR2()
+
+    for (const day of [
+      { startedAt: FIXED_NOW, requests: firstRun, uploaded: cabinets, reused: 0 },
+      { startedAt: FIXED_NOW + TEST_DAY_MS, requests: nextRun, uploaded: 0, reused: cabinets },
+    ]) {
+      const source = new FakeSource(fixtures.pointers, fixtures.objects)
+      const { result, requests } = await runOnRequestClock(source, r2, day.startedAt)
+
+      expect(result).toMatchObject({ status: 'completed', code: 'backup_completed', count: cabinets, orphanCount: 0 })
+      expect(latestManifest(r2)).toMatchObject({
+        objectCount: cabinets,
+        referencedObjectCount: cabinets,
+        uploadedBodyCount: day.uploaded,
+        reusedBodyCount: day.reused,
+      })
+      expect(source.storagePass).toBe(3)
+      expect(source.fetchCalls.filter((call) => call.url.endsWith(STORAGE_LIST_PATH))).toHaveLength(3 * listPages)
+      expect(requests).toBe(day.requests)
+      expect(result.durationMs).toBeLessThan(STORAGE_BACKUP_LIMITS.maxRunDurationMs)
+    }
+  }, SCALE_TIMEOUT_MS)
+
+  it('backs up 250 cabinets together with 250 leftover photos', async () => {
+    const fixtures = cabinetPhotoFixtures(5, 50, 250)
+    const { result } = await runFixture(new FakeSource(fixtures.pointers, fixtures.objects), production)
+
+    expect(result).toMatchObject({
+      status: 'completed',
+      code: 'backup_completed_with_quarantine',
+      count: 500,
+      orphanCount: 250,
+    })
+  }, SCALE_TIMEOUT_MS)
+
+  it.each([
+    ['250 cabinets and 251 leftover photos', cabinetPhotoFixtures(5, 50, 251)],
+    ['501 cabinets with photos', cabinetPhotoFixtures(167, 3)],
+    ['a fifty-first photo for one owner', cabinetPhotoFixtures(1, 51)],
+  ])('fails safely on %s and keeps the last good snapshot', async (_label, fixtures) => {
+    const previous = cabinetPhotoFixtures(1, 1)
+    const { r2 } = await runFixture(new FakeSource(previous.pointers, previous.objects), {
+      ...production,
+      now: FIXED_NOW - TEST_DAY_MS,
+    })
+    const latest = r2.text('control/latest.json')
+    const source = new FakeSource(fixtures.pointers, fixtures.objects)
+    const { result } = await runFixture(source, { ...production, r2 })
+
+    expect(result).toMatchObject({ status: 'failed', code: 'source_limit_exceeded' })
+    expect(source.downloadAttempts.size).toBe(0)
+    expect(r2.text('control/latest.json')).toBe(latest)
+    expect(completeKeys(r2)).toHaveLength(1)
+  }, SCALE_TIMEOUT_MS)
+
+  it('reaches the photo limits before the page limits', () => {
+    const limits = STORAGE_BACKUP_LIMITS
+    expect(limits.dbPageSize * limits.maxDbPages).toBeGreaterThan(limits.maxPointers)
+    expect(limits.storagePageSize * limits.maxStoragePages).toBeGreaterThan(limits.maxStorageObjects)
   })
 })
 
@@ -1581,6 +1665,10 @@ describe('snapshot creation and consistency barriers', () => {
     ['duplicate Storage UUID', 'source_drift', (pointers: PointerFixture[], objects: ObjectFixture[]) => ({
       pointers,
       objects: objects.map((item, index) => index === 1 ? { ...item, id: objects[0].id } : item),
+    })],
+    ['duplicate Storage path', 'source_drift', (pointers: PointerFixture[], objects: ObjectFixture[]) => ({
+      pointers,
+      objects: [...objects, { ...objects[0], id: fixtureUuid(1) }],
     })],
     ['no owner scope', 'ownership_ambiguous', (pointers: PointerFixture[], objects: ObjectFixture[]) => ({
       pointers: pointers.map((item, index) => index === 0 ? pointer(item.id, objects[0].path, 'none') : item),
@@ -2249,6 +2337,31 @@ describe('network, R2, checksum, and lock failures', () => {
     const { result, r2 } = await runFixture(source)
 
     expect(result.code).toBe('source_contract_invalid')
+    expect(source.downloadAttempts.size).toBe(0)
+    expect(completeKeys(r2)).toHaveLength(0)
+  })
+
+  it.each([
+    ['is a folder-by-folder array', [], 'source_contract_invalid'],
+    ['does not say whether it ended', { folders: [], objects: [] }, 'source_contract_invalid'],
+    ['groups photos into folders', {
+      ...storageListing(), folders: [{ id: null, name: 'labs/' }],
+    }, 'source_contract_invalid'],
+    ['promises another page without a cursor', { ...storageListing(), hasNext: true }, 'source_contract_invalid'],
+    ['ends with a cursor left over', { ...storageListing(), nextCursor: 'bDpsYWJz' }, 'source_contract_invalid'],
+    ['returns more objects than requested', storageListing('1.webp', '2.webp', '3.webp'), 'source_contract_invalid'],
+    ['contains an empty path segment', storageListing('labs//photo.webp'), 'source_contract_invalid'],
+    ['contains a parent path segment', storageListing('labs/../photo.webp'), 'source_contract_invalid'],
+    ['nests a photo below nine folders', storageListing('1/2/3/4/5/6/7/8/9/photo.webp'), 'source_limit_exceeded'],
+  ] as const)('stops before any copy when the Storage listing %s', async (_label, listing, expectedCode) => {
+    const fixtures = validFixtures()
+    const source = new FakeSource(fixtures.pointers, fixtures.objects)
+    const listingFetch: typeof fetch = async (input, init) => (
+      String(input).endsWith(STORAGE_LIST_PATH) ? Response.json(listing) : source.fetch(input, init)
+    )
+    const { result, r2 } = await runFixture(source, { dependencyOverrides: { fetch: listingFetch } })
+
+    expect(result).toMatchObject({ status: 'failed', code: expectedCode })
     expect(source.downloadAttempts.size).toBe(0)
     expect(completeKeys(r2)).toHaveLength(0)
   })

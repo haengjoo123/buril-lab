@@ -12,8 +12,11 @@ import { useThemeMode } from '../hooks/useThemeMode';
 import type { FeedbackType } from '../types/feedback';
 import type { AppTab } from '../hooks/useAppUiState';
 import { useLabStore } from '../store/useLabStore';
+import { getNewPasswordErrorKey } from '../utils/authOutcome';
 import { buildFeedbackInsert } from '../utils/feedbackPayload';
 import { analyticsService } from '../services/analyticsService';
+import { clearSearchAnalyticsSession } from '../services/searchAnalyticsService';
+import { reloadPage } from '../utils/reloadPage';
 import {
     LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY,
     SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY,
@@ -24,6 +27,13 @@ import { ReminderSettingsPanel } from '../features/reminders/ReminderSettingsPan
 import { isDailyInspectionEnabled, isDeviceRemindersEnabled } from '../config/featureFlags';
 
 const onboardingPlatform = Capacitor.isNativePlatform() ? 'native' : 'web';
+/** How long reloading waits for the server to delete the search history. */
+const HISTORY_DELETE_WAIT_MS = 3000;
+
+const forgetSafetyAcknowledgement = () => {
+    localStorage.removeItem(SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+};
 
 interface SettingsModalProps {
     isAuthenticated?: boolean;
@@ -36,7 +46,7 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: authenticatedFromLayout, userEmail, onSignOut, onClose, feedbackSourceScreen }) => {
-        const clearCart = useWasteStore((state) => state.clearCart);
+        const clearAllCarts = useWasteStore((state) => state.clearAllCarts);
         const clearSearchHistory = useWasteStore((state) => state.clearSearchHistory);
         const resetOnboarding = useOnboardingStore((state) => state.resetOnboarding);
     const dialogRef = React.useRef<HTMLDivElement>(null);
@@ -55,7 +65,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
         description: string;
         isDestructive?: boolean;
         onConfirm?: () => void;
-        inputValue?: string;
         inputPlaceholder?: string;
         isConfirmLoading?: boolean;
     }>({ isOpen: false, type: 'alert', title: '', description: '' });
@@ -92,18 +101,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
             description: t('settings_reset_confirm_desc'),
             isDestructive: true,
             onConfirm: () => {
-                clearCart();
-                clearSearchHistory();
-                const currentLang = i18n.language;
-                localStorage.clear();
-                localStorage.setItem('i18nextLng', currentLang);
+                // Only what the notice names. The rest of what this browser keeps,
+                // the login first of all, stays.
+                clearAllCarts();
+                const historyDeleted = clearSearchHistory();
+                clearSearchAnalyticsSession();
+                forgetSafetyAcknowledgement();
 
                 setDialogConfig({
                     isOpen: true,
                     type: 'alert',
                     title: t('settings_reset_complete_title'),
                     description: t('settings_reset_complete_desc'),
-                    onConfirm: () => window.location.reload()
+                    // Reloading at once would cut the deletion on the server short.
+                    onConfirm: () => {
+                        const limit = new Promise((resolve) => setTimeout(resolve, HISTORY_DELETE_WAIT_MS));
+                        void Promise.race([historyDeleted, limit]).then(reloadPage);
+                    }
                 });
             }
         });
@@ -116,8 +130,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
             title: t('settings_view_guide'),
             description: t('settings_view_guide_confirm_desc'),
             onConfirm: () => {
-                localStorage.removeItem(SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
-                localStorage.removeItem(LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+                forgetSafetyAcknowledgement();
                 setDialogConfig({
                     isOpen: true,
                     type: 'alert',
@@ -151,7 +164,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
             description: t('settings_delete_account_confirm'),
             isDestructive: true,
             inputPlaceholder: t('settings_delete_account_confirm_input', { phrase: deleteConfirmPhrase }),
-            onConfirm: async () => {} // Logic is handled in CustomDialog onConfirm prop directly
         });
     };
 
@@ -160,18 +172,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
         setPasswordChangeError('');
         setPasswordChangeSuccess('');
 
-        if (!accountPassword.trim() || !accountPasswordConfirm.trim()) {
-            setPasswordChangeError(t('settings_password_change_empty'));
-            return;
-        }
-
-        if (accountPassword !== accountPasswordConfirm) {
-            setPasswordChangeError(t('auth_error_password_mismatch'));
-            return;
-        }
-
-        if (accountPassword.length < 6) {
-            setPasswordChangeError(t('auth_error_password_short'));
+        const errorKey = getNewPasswordErrorKey(accountPassword, accountPasswordConfirm, 'settings_password_change_empty');
+        if (errorKey) {
+            setPasswordChangeError(t(errorKey));
             return;
         }
 
@@ -432,9 +435,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
                                     setDialogConfig({
                                         isOpen: true,
                                         type: 'alert',
-                                        title: t('cmp_settings_login_required_title', '로그인이 필요합니다'),
-                                        description: t('cmp_settings_login_required_desc', '앱 개선 제안은 로그인을 하셔야 접수하실 수 있습니다.'),
-                                        onConfirm: () => setDialogConfig(prev => ({ ...prev, isOpen: false }))
+                                        title: t('cmp_settings_login_required_title'),
+                                        description: t('cmp_settings_login_required_desc'),
                                     });
                                     return;
                                 }
@@ -614,13 +616,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
                             href="/privacy"
                             className="font-semibold hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2 transition-colors"
                         >
-                            {t('settings_privacy_policy', '개인정보처리방침')}
+                            {t('settings_privacy_policy')}
                         </a>
                         <a
                             href="/terms"
                             className="hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2 transition-colors"
                         >
-                            {t('settings_terms_of_service', '이용약관')}
+                            {t('settings_terms_of_service')}
                         </a>
                     </div>
                     <span>{t('app_title')} v1.0.0</span>
@@ -655,10 +657,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
                             alert(t('settings_delete_account_error') + '\n' + error);
                         } else {
                             closeDialog();
-                            setTimeout(() => alert(t(
-                                'settings_delete_account_queued',
-                                '계정 삭제 요청이 안전하게 접수되었습니다.',
-                            )), 100);
+                            setTimeout(() => alert(t('settings_delete_account_queued')), 100);
                         }
                     } else if (dialogConfig.onConfirm) {
                         dialogConfig.onConfirm();

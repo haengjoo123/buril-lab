@@ -1,5 +1,6 @@
 import { searchKoshaNames, type KoshaEnv } from './_kosha'
 import { createChemicalCacheAdminClient } from './_cache'
+import { normalizeLookupText } from '../_shared/text'
 
 interface FunctionContext {
   request: Request
@@ -67,7 +68,7 @@ async function fetchApprovedAliasSuggestions(
 ): Promise<string[]> {
   const adminClient = createChemicalCacheAdminClient(env)
   if (!adminClient) return []
-  const normalized = query.normalize('NFKC').trim().toLocaleLowerCase('en-US').replace(/\s+/g, ' ')
+  const normalized = normalizeLookupText(query)
   const { data, error } = await adminClient
     .from('global_reagent_aliases')
     .select('canonical_name')
@@ -100,10 +101,6 @@ const MAX_FORM_CHOICES = 6
 // Reviewer rejections of this kind mean "the name also fits another form", not a wrong name.
 const FORM_CHOICE_REJECTION_PREFIX = '검수자 지적'
 
-function normalizeAliasKey(value: string): string {
-  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US').replace(/\s+/g, ' ')
-}
-
 /**
  * A name that fits several reagent drafts (anhydrous / hydrate / solution, or TEA for
  * triethylamine / triethanolamine / triethylaluminium) is never linked to one reagent.
@@ -115,7 +112,7 @@ async function fetchFormChoices(query: string, env: KoshaEnv): Promise<ChemicalF
   const { data, error } = await adminClient
     .from('reagent_alias_drafts')
     .select('draft_id, reject_reason, reagent_reference_drafts(name_ko, name_en)')
-    .eq('normalized_alias', normalizeAliasKey(query))
+    .eq('normalized_alias', normalizeLookupText(query))
     .neq('kind', 'common_typos')
     .limit(20)
   if (error) {

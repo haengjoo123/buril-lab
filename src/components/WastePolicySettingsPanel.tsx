@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowLeft, Check, ChevronDown, Loader2, MapPin, Save, Undo2 } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Loader2, MapPin, Save, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { WasteStreamCode } from '../types';
 import {
     getActiveWastePolicyV2,
     upsertLabWasteStreamOverrideV2,
     type ActiveWastePolicy,
+    type LabWasteStreamOverrideInput,
 } from '../services/wastePolicyService';
 import {
     getWastePolicySourceLabelKey,
@@ -17,7 +18,6 @@ import {
 
 interface WastePolicySettingsPanelProps {
     labId: string;
-    onBack?: () => void;
 }
 
 interface FormState {
@@ -47,7 +47,7 @@ const STATE_CHIP_CLASSES: Record<WasteStreamOverrideState, string> = {
     disabled: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200',
 };
 
-export const WastePolicySettingsPanel: React.FC<WastePolicySettingsPanelProps> = ({ labId, onBack }) => {
+export const WastePolicySettingsPanel: React.FC<WastePolicySettingsPanelProps> = ({ labId }) => {
     const { t, i18n } = useTranslation();
     const [policy, setPolicy] = useState<ActiveWastePolicy | null>(null);
     const [selectedCode, setSelectedCode] = useState<WasteStreamCode | ''>('');
@@ -124,50 +124,43 @@ export const WastePolicySettingsPanel: React.FC<WastePolicySettingsPanelProps> =
         setJustDone(null);
     };
 
-    const save = async (event: React.FormEvent) => {
-        event.preventDefault();
-        if (!selectedCode || saving) return;
+    const submitOverride = async (
+        streamCode: WasteStreamCode,
+        fields: Omit<LabWasteStreamOverrideInput, 'labId' | 'streamCode'>,
+        done: 'save' | 'reset',
+    ) => {
         setSaving(true);
         setError(null);
         setMessage(null);
         setJustDone(null);
         try {
-            await upsertLabWasteStreamOverrideV2({
-                labId,
-                streamCode: selectedCode,
-                containerLabel: form.containerLabel,
-                containerColor: form.containerColor,
-                location: form.location,
-                handlerContact: form.handlerContact,
-                replacementLocation: form.isDisabled ? form.replacementLocation : null,
-                isDisabled: form.isDisabled,
-            });
-            await loadPolicy(selectedCode);
-            setMessage(t('waste_policy_saved'));
-            setJustDone('save');
-        } catch (saveError) {
-            setError(saveError instanceof Error ? saveError.message : t('waste_policy_save_error'));
+            await upsertLabWasteStreamOverrideV2({ labId, streamCode, ...fields });
+            await loadPolicy(streamCode);
+            setMessage(t(done === 'save' ? 'waste_policy_saved' : 'waste_policy_reset_done'));
+            setJustDone(done);
+        } catch (submitError) {
+            setError(submitError instanceof Error ? submitError.message : t('waste_policy_save_error'));
         } finally {
             setSaving(false);
         }
     };
 
+    const save = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!selectedCode || saving) return;
+        await submitOverride(selectedCode, {
+            containerLabel: form.containerLabel,
+            containerColor: form.containerColor,
+            location: form.location,
+            handlerContact: form.handlerContact,
+            replacementLocation: form.isDisabled ? form.replacementLocation : null,
+            isDisabled: form.isDisabled,
+        }, 'save');
+    };
+
     const reset = async () => {
         if (!selectedCode || saving || !window.confirm(t('waste_policy_reset_confirm'))) return;
-        setSaving(true);
-        setError(null);
-        setMessage(null);
-        setJustDone(null);
-        try {
-            await upsertLabWasteStreamOverrideV2({ labId, streamCode: selectedCode });
-            await loadPolicy(selectedCode);
-            setMessage(t('waste_policy_reset_done'));
-            setJustDone('reset');
-        } catch (resetError) {
-            setError(resetError instanceof Error ? resetError.message : t('waste_policy_save_error'));
-        } finally {
-            setSaving(false);
-        }
+        await submitOverride(selectedCode, {}, 'reset');
     };
 
     const errorAlert = error && (
@@ -182,17 +175,6 @@ export const WastePolicySettingsPanel: React.FC<WastePolicySettingsPanelProps> =
 
     return (
         <div className="space-y-4">
-            {onBack && (
-                <button
-                    type="button"
-                    onClick={onBack}
-                    className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                    {t('lab_mgmt_btn_back')}
-                </button>
-            )}
-
             {!selectedStream && errorAlert}
             <div aria-live="polite" className="sr-only">{message}</div>
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { TFunction } from 'i18next';
@@ -15,7 +15,9 @@ import { hasCasNumberFormat, normalizeCasNumber } from '../utils/casNumber';
 import {
   recordSearchAction,
   recordSearchEvent,
+  type RecordSearchEventInput,
   type SearchAnalyticsChannel,
+  type SearchAnalyticsOutcome,
 } from '../services/searchAnalyticsService';
 
 /** not_found is a normal outcome, not a failure; technical errors can be retried. */
@@ -109,6 +111,14 @@ export function useSearchFlow({
       && !pathname.startsWith('/feedback-admin');
   }, [pathname]);
 
+  const clearResults = useCallback(() => {
+    setResult(null);
+    setMediaProducts([]);
+    setMediaBrands([]);
+    setMediaCount(0);
+    setCabinetResults([]);
+  }, []);
+
   const performSearch = useCallback(async (
     searchQuery: string,
     brand: string = 'all',
@@ -120,6 +130,24 @@ export function useSearchFlow({
     const searchSequence = ++searchSequenceRef.current;
     const searchChannel = pendingSearchChannelRef.current;
     const searchStartedAt = performance.now();
+    // Records the outcome of a submitted search; null when untracked or overtaken by a newer search.
+    const trackOutcome = async (
+      outcome: SearchAnalyticsOutcome,
+      details: Partial<RecordSearchEventInput> = {},
+    ): Promise<string | null> => {
+      if (!trackSubmittedSearch) return null;
+      const eventId = await recordSearchEvent({
+        rawQuery: searchQuery,
+        searchChannel,
+        outcome,
+        labId,
+        latencyMs: Math.round(performance.now() - searchStartedAt),
+        ...details,
+      });
+      if (searchSequenceRef.current !== searchSequence) return null;
+      setCurrentSearchEventId(eventId);
+      return eventId;
+    };
     if (trackSubmittedSearch) {
       pendingSearchChannelRef.current = 'url';
       setCurrentSearchEventId(null);
@@ -132,25 +160,11 @@ export function useSearchFlow({
     if (hasCasNumberFormat(searchQuery) && !normalizeCasNumber(searchQuery)) {
       setIsLoading(false);
       setIsAiAnalyzing(false);
-      setResult(null);
-      setMediaProducts([]);
-      setMediaBrands([]);
-      setMediaCount(0);
-      setCabinetResults([]);
+      clearResults();
       setLastSearchQuery(searchQuery);
       setError(t('search_invalid_cas_checksum', 'CAS 번호의 검증 숫자가 올바르지 않습니다. 번호를 확인해 주세요.'));
       setErrorKind('invalid_query');
-      if (trackSubmittedSearch) {
-        void recordSearchEvent({
-          rawQuery: searchQuery,
-          searchChannel,
-          outcome: 'invalid_query',
-          labId,
-          latencyMs: Math.round(performance.now() - searchStartedAt),
-        }).then((eventId) => {
-          if (searchSequenceRef.current === searchSequence) setCurrentSearchEventId(eventId);
-        });
-      }
+      void trackOutcome('invalid_query');
       return;
     }
 
@@ -158,11 +172,7 @@ export function useSearchFlow({
     setIsAiAnalyzing(false);
     setError(null);
     setErrorKind(null);
-    setResult(null);
-    setMediaProducts([]);
-    setMediaBrands([]);
-    setMediaCount(0);
-    setCabinetResults([]);
+    clearResults();
     setLastSearchQuery(searchQuery);
 
     try {
@@ -237,59 +247,37 @@ export function useSearchFlow({
         addSearchHistory(searchQuery);
       }
 
-      if (trackSubmittedSearch) {
-        const chemical = chemicalData;
-        void recordSearchEvent({
-          rawQuery: searchQuery,
-          searchChannel,
-          outcome: chemicalData || mediaSearchResult.products.length > 0 || cabinetSearchResult.length > 0
-            ? 'matched'
-            : 'no_result',
-          labId,
-          chemicalResultCount: chemicalData ? 1 : 0,
-          productResultCount: mediaSearchResult.totalCount,
-          cabinetResultCount: cabinetSearchResult.length,
-          latencyMs: Math.round(performance.now() - searchStartedAt),
-          matchedCas: chemical?.casNumber || null,
-          matchedPubchemCid: chemical && /^\d+$/.test(chemical.id) ? Number(chemical.id) : null,
-          matchedKoshaId: chemical?.koshaId ?? null,
-          matchedStandardName: chemical?.name || null,
-        }).then((eventId) => {
-          if (searchSequenceRef.current !== searchSequence) return;
-          setCurrentSearchEventId(eventId);
-          if (eventId && chemical) {
-            void recordSearchAction({
-              eventId,
-              actionType: 'result_opened',
-              targetType: 'chemical',
-              targetRef: chemical.id,
-              matchedCas: chemical.casNumber || null,
-              matchedStandardName: chemical.name,
-            });
-          }
+      const hasMatch = Boolean(chemicalData) || mediaSearchResult.products.length > 0 || cabinetSearchResult.length > 0;
+      void trackOutcome(hasMatch ? 'matched' : 'no_result', {
+        chemicalResultCount: chemicalData ? 1 : 0,
+        productResultCount: mediaSearchResult.totalCount,
+        cabinetResultCount: cabinetSearchResult.length,
+        matchedCas: chemicalData?.casNumber || null,
+        matchedPubchemCid: chemicalData && /^\d+$/.test(chemicalData.id) ? Number(chemicalData.id) : null,
+        matchedKoshaId: chemicalData?.koshaId ?? null,
+        matchedStandardName: chemicalData?.name || null,
+      }).then((eventId) => {
+        if (!eventId || !chemicalData) return;
+        void recordSearchAction({
+          eventId,
+          actionType: 'result_opened',
+          targetType: 'chemical',
+          targetRef: chemicalData.id,
+          matchedCas: chemicalData.casNumber || null,
+          matchedStandardName: chemicalData.name,
         });
-      }
+      });
     } catch (err) {
       if (searchSequenceRef.current !== searchSequence) return;
       const isOnline = typeof navigator === 'undefined' || navigator.onLine;
       setError(t(getSearchErrorMessageKey(err, isOnline)));
       setErrorKind('technical');
       if (import.meta.env.DEV) console.error(err);
-      if (trackSubmittedSearch) {
-        void recordSearchEvent({
-          rawQuery: searchQuery,
-          searchChannel,
-          outcome: 'technical_error',
-          labId,
-          latencyMs: Math.round(performance.now() - searchStartedAt),
-        }).then((eventId) => {
-          if (searchSequenceRef.current === searchSequence) setCurrentSearchEventId(eventId);
-        });
-      }
+      void trackOutcome('technical_error');
     } finally {
       if (searchSequenceRef.current === searchSequence) setIsLoading(false);
     }
-  }, [t, addSearchHistory, labId]);
+  }, [t, addSearchHistory, labId, clearResults]);
 
   useEffect(() => () => {
     searchSequenceRef.current += 1;
@@ -310,11 +298,7 @@ export function useSearchFlow({
     if (!lastSearchQuery) return;
 
     setQuery('');
-    setResult(null);
-    setMediaProducts([]);
-    setMediaBrands([]);
-    setMediaCount(0);
-    setCabinetResults([]);
+    clearResults();
     setShowAllProducts(false);
     setSelectedBrand('all');
     setSortBy('relevance');
@@ -323,7 +307,7 @@ export function useSearchFlow({
     setErrorKind(null);
     setIsAiAnalyzing(false);
     setCurrentSearchEventId(null);
-  }, [urlQuery, lastSearchQuery, isLoading, performSearch, isSearchTab]);
+  }, [urlQuery, lastSearchQuery, isLoading, performSearch, isSearchTab, clearResults]);
 
   // Debounced autocomplete effect
   useEffect(() => {
@@ -444,6 +428,10 @@ export function useSearchFlow({
       clearTimeout(referencePhRetryRef.current);
       referencePhRetryRef.current = null;
     }
+    // The search just dropped no longer unlocks the box, so this does. The router
+    // changes the address in a transition; doing both in one keeps a search that
+    // was waiting for the dropped one from starting in between.
+    startTransition(() => setIsLoading(false));
     navigate(labAppRoute());
   }, [navigate]);
 

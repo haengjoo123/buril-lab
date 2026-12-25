@@ -1,7 +1,7 @@
 import { useContext, useId } from "react";
 import { X } from "lucide-react";
 import ReagentLookup, { type Reagent } from "./ReagentLookup";
-import { parseNumber } from "./format";
+import { nameList, parseNumber, plain } from "./format";
 import {
   fromMolarityBase,
   molarityTargets,
@@ -21,14 +21,12 @@ import {
   ErrorMessage,
   CopyButton,
   HandoffBanner,
+  ToggleGroup,
   calculate,
   need,
   format,
   plainNumber,
 } from "./ui";
-
-/** A number inside a sentence: as the screen shows it, without grouping. */
-const plain = (value: number) => plainNumber(value, 7);
 
 export default function MolarityTool() {
   const t = useText(),
@@ -104,40 +102,30 @@ export default function MolarityTool() {
     };
   });
   const r = result.value;
-  const list = (names: string[]) =>
-    names.length > 1
-      ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-      : names.join("");
   const corrected = weighed && (parseNumber(d.purity) ?? 100) !== 100;
   const purityTerm = t("순도", "purity");
-  const formula =
-    basis === "amount"
-      ? target === "amount"
-        ? "n = C × V"
-        : target === "volume"
-        ? "V = n / C"
-        : "C = n / V"
-      : basis === "massConcentration"
-      ? target === "massConcentration"
-        ? "ρ = C × MW"
-        : target === "mw"
-        ? "MW = ρ / C"
-        : "C = ρ / MW"
-      : corrected
-      ? target === "mass"
-        ? `m = C × MW × V / ${purityTerm}`
-        : target === "volume"
-        ? `V = m × ${purityTerm} / (C × MW)`
-        : target === "mw"
-        ? `MW = m × ${purityTerm} / (C × V)`
-        : `C = m × ${purityTerm} / (MW × V)`
-      : target === "mass"
-      ? "m = C × MW × V"
-      : target === "volume"
-      ? "V = m / (C × MW)"
-      : target === "mw"
-      ? "MW = m / (C × V)"
-      : "C = m / (MW × V)";
+  const m = corrected ? `m × ${purityTerm}` : "m";
+  const formulas: Record<
+    MolarityBasis,
+    Partial<Record<MolarityTarget, string>>
+  > = {
+    mass: {
+      concentration: `C = ${m} / (MW × V)`,
+      mass: `m = C × MW × V${corrected ? ` / ${purityTerm}` : ""}`,
+      volume: `V = ${m} / (C × MW)`,
+      mw: `MW = ${m} / (C × V)`,
+    },
+    amount: {
+      concentration: "C = n / V",
+      amount: "n = C × V",
+      volume: "V = n / C",
+    },
+    massConcentration: {
+      concentration: "C = ρ / MW",
+      massConcentration: "ρ = C × MW",
+      mw: "MW = ρ / C",
+    },
+  };
   // A unit change keeps the number that was typed; the result follows.
   const changeUnit = (key: MolarityTarget, unit: string) =>
     set({
@@ -211,35 +199,25 @@ export default function MolarityTool() {
           });
         }}
       />
-      <div
+      <ToggleGroup
         className="tool-molarity-bases"
-        role="group"
-        aria-label={t("계산 기준", "Calculation basis")}
-      >
-        {(
-          [
-            ["mass", t("질량으로", "From mass")],
-            ["amount", t("몰수로", "From moles")],
-            ["massConcentration", t("질량농도로", "From concentration")],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            aria-pressed={basis === key}
-            onClick={() =>
-              set({
-                ...d,
-                basis: key,
-                solve: molarityTargets[key].includes(target)
-                  ? target
-                  : "concentration",
-              })
-            }
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+        label={t("계산 기준", "Calculation basis")}
+        value={basis}
+        options={[
+          ["mass", t("질량으로", "From mass")],
+          ["amount", t("몰수로", "From moles")],
+          ["massConcentration", t("질량농도로", "From concentration")],
+        ]}
+        onChange={(key) =>
+          set({
+            ...d,
+            basis: key,
+            solve: molarityTargets[key].includes(target)
+              ? target
+              : "concentration",
+          })
+        }
+      />
       <div className="tool-molarity-layout">
         <section className="tool-molarity-inputs">
           <fieldset className="tool-molarity-targets">
@@ -257,7 +235,7 @@ export default function MolarityTool() {
               ))}
             </div>
           </fieldset>
-          <p className="tool-molarity-formula">{formula}</p>
+          <p className="tool-molarity-formula">{formulas[basis][target]}</p>
           <div className="tool-molarity-fields">
             {required.map((key) => (
               <div className="tool-molarity-quantity" key={key}>
@@ -408,7 +386,7 @@ export default function MolarityTool() {
             <p className="tool-muted" role="status">
               {t(
                 `${missing.join(", ")} 값을 입력하면 바로 계산됩니다.`,
-                `Enter the ${list(
+                `Enter the ${nameList(
                   missing.map((label) => label.toLowerCase())
                 )} to calculate instantly.`
               )}

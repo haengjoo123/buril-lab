@@ -8,7 +8,6 @@ import {
 } from '../_shared'
 
 type State = {
-  success: true
   imagePath: string | null
   legacyImagePending: boolean
   scopePrefix: string
@@ -30,7 +29,7 @@ function checkedState(value: unknown, cabinetId: string): State | null {
     || !validPhotoPrefix(row.scope_prefix, cabinetId)
     || !Number.isSafeInteger(row.referenced_count) || (row.referenced_count as number) < 0
     || (row.referenced_count as number) > 50 || row.warning !== ((row.referenced_count as number) >= 40)) return null
-  return { success: true, imagePath: row.image_path as string | null,
+  return { imagePath: row.image_path as string | null,
     legacyImagePending: row.legacy_image_pending as boolean, scopePrefix: row.scope_prefix as string,
     referencedCount: row.referenced_count as number, warning: row.warning as boolean }
 }

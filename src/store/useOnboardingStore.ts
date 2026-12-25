@@ -95,9 +95,7 @@ interface OnboardingState {
     skipOnboarding: () => void;
     resetOnboarding: () => void;
     markGuideSeen: (key: OnboardingGuideKey) => void;
-    setCurrentMission: (key: OnboardingMissionKey) => void;
     markMissionCompleted: (key: OnboardingMissionKey) => void;
-    dismissHint: (key: OnboardingHintKey) => void;
 }
 
 function getNextIncompleteMission(completedMissions: CompletedMissions): OnboardingMissionKey {
@@ -171,6 +169,15 @@ function toSnapshot(state: OnboardingState): PersistedOnboardingSnapshot {
         completedMissions: state.completedMissions,
         dismissedHints: state.dismissedHints,
         hasCompletedMissionOnboarding: state.hasCompletedMissionOnboarding,
+    };
+}
+
+/** Patch that applies a snapshot and stores it under the active user. */
+function snapshotPatch(state: OnboardingState, snapshot: PersistedOnboardingSnapshot, isWelcomeOpen: boolean) {
+    return {
+        ...snapshot,
+        users: state.activeUserId ? { ...state.users, [state.activeUserId]: snapshot } : { ...state.users },
+        isWelcomeOpen,
     };
 }
 
@@ -259,19 +266,7 @@ export const useOnboardingStore = create<OnboardingState>()(
                     currentMission: getNextIncompleteMission(state.completedMissions),
                 })),
             finishOnboarding: () =>
-                set((state) => {
-                    const nextSnapshot = createCompletedSnapshot(toSnapshot(state));
-                    const users = { ...state.users };
-                    if (state.activeUserId) {
-                        users[state.activeUserId] = nextSnapshot;
-                    }
-                    return {
-                        ...nextSnapshot,
-                        activeUserId: state.activeUserId,
-                        users,
-                        isWelcomeOpen: false,
-                    };
-                }),
+                set((state) => snapshotPatch(state, createCompletedSnapshot(toSnapshot(state)), false)),
             skipOnboarding: () =>
                 set({
                     hasCompletedWelcome: false,
@@ -280,21 +275,7 @@ export const useOnboardingStore = create<OnboardingState>()(
                     isWelcomeOpen: false,
                 }),
             resetOnboarding: () =>
-                set((state) => {
-                    const nextSnapshot = createInitialSnapshot();
-                    const users = { ...state.users };
-
-                    if (state.activeUserId) {
-                        users[state.activeUserId] = nextSnapshot;
-                    }
-
-                    return {
-                        ...nextSnapshot,
-                        activeUserId: state.activeUserId,
-                        users,
-                        isWelcomeOpen: true,
-                    };
-                }),
+                set((state) => snapshotPatch(state, createInitialSnapshot(), true)),
             markGuideSeen: (key) =>
                 set((state) => ({
                     seenGuides: {
@@ -302,12 +283,6 @@ export const useOnboardingStore = create<OnboardingState>()(
                         [key]: true,
                     },
                 })),
-            setCurrentMission: (key) =>
-                set({
-                    currentMission: key,
-                    isWelcomeOpen: true,
-                    hasSkippedOnboarding: false,
-                }),
             markMissionCompleted: (key) =>
                 set((state) => {
                     if (state.completedMissions[key]) {
@@ -320,21 +295,11 @@ export const useOnboardingStore = create<OnboardingState>()(
                     };
 
                     if (isMissionFlowComplete(completedMissions)) {
-                        const nextSnapshot = createCompletedSnapshot({
+                        return snapshotPatch(state, createCompletedSnapshot({
                             ...toSnapshot(state),
                             completedMissions,
                             currentMission: getNextIncompleteMission(completedMissions),
-                        });
-                        const users = { ...state.users };
-                        if (state.activeUserId) {
-                            users[state.activeUserId] = nextSnapshot;
-                        }
-                        return {
-                            ...nextSnapshot,
-                            activeUserId: state.activeUserId,
-                            users,
-                            isWelcomeOpen: false,
-                        };
+                        }), false);
                     }
 
                     return {
@@ -342,13 +307,6 @@ export const useOnboardingStore = create<OnboardingState>()(
                         currentMission: getNextIncompleteMission(completedMissions),
                     };
                 }),
-            dismissHint: (key) =>
-                set((state) => ({
-                    dismissedHints: {
-                        ...state.dismissedHints,
-                        [key]: true,
-                    },
-                })),
         }),
         {
             name: 'buril-onboarding-store',

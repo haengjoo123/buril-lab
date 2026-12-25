@@ -13,8 +13,6 @@ interface Props {
     onApply?: (candidate?: CasResolveCandidateOption) => void;
     onDismiss?: () => void;
     onUndo?: () => void;
-    actionSlot?: React.ReactNode;
-    className?: string;
 }
 
 function getUnavailableText(
@@ -80,14 +78,12 @@ export const CasSuggestionCard: React.FC<Props> = ({
     onApply,
     onDismiss,
     onUndo,
-    actionSlot,
-    className,
 }) => {
     const { t } = useTranslation();
 
     if (state === 'checking') {
         return (
-            <div className={`mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600 ${className || ''}`}>
+            <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
                 <div className="flex items-center gap-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
                     <span>{t('cmp_cas_suggestion_loading', '이름과 맞는 CAS 후보를 확인하고 있어요.')}</span>
@@ -98,7 +94,7 @@ export const CasSuggestionCard: React.FC<Props> = ({
 
     if (state === 'applied' && suggestion?.casNumber) {
         return (
-            <div className={`mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-800 ${className || ''}`}>
+            <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-800">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 font-semibold">
@@ -137,7 +133,7 @@ export const CasSuggestionCard: React.FC<Props> = ({
         if (!unavailableText) return null;
 
         return (
-            <div className={`mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600 ${className || ''}`}>
+            <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
                 <div className="flex items-start gap-2">
                     <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                     <span className="break-keep break-words leading-5">{unavailableText}</span>
@@ -164,7 +160,7 @@ export const CasSuggestionCard: React.FC<Props> = ({
         : 'bg-amber-100 text-amber-700';
 
     return (
-        <div className={`mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 ${className || ''}`}>
+        <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
             <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
@@ -180,7 +176,7 @@ export const CasSuggestionCard: React.FC<Props> = ({
                             )}
                         </div>
                     </div>
-                    {isSingleSuggestion && (actionSlot || renderTopActionGroup(t, onDismiss, onApply))}
+                    {isSingleSuggestion && renderTopActionGroup(t, onDismiss, onApply)}
                 </div>
 
                 {isAlternativeSuggestion ? (

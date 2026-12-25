@@ -13,7 +13,6 @@ export interface ContainerComponentSummary {
     /** Sum of item-level solution volumes; null when no deposit recorded one. */
     recordedVolumeMl: number | null;
     hazardFlags: WasteHazardFlag[];
-    firstAt: string;
     lastAt: string;
 }
 
@@ -88,7 +87,6 @@ export function summarizeContainer(
                     existing.recordedVolumeMl = (existing.recordedVolumeMl ?? 0) + item.solutionVolumeMl;
                 }
                 existing.hazardFlags = sortHazards([...existing.hazardFlags, ...item.hazardFlags]);
-                if (deposit.createdAt < existing.firstAt) existing.firstAt = deposit.createdAt;
                 if (deposit.createdAt > existing.lastAt) existing.lastAt = deposit.createdAt;
             } else {
                 components.set(key, {
@@ -98,7 +96,6 @@ export function summarizeContainer(
                     depositCount: 1,
                     recordedVolumeMl: item.solutionVolumeMl,
                     hazardFlags: sortHazards(item.hazardFlags),
-                    firstAt: deposit.createdAt,
                     lastAt: deposit.createdAt,
                 });
             }
@@ -120,7 +117,6 @@ export function summarizeContainer(
             merged.recordedVolumeMl = (merged.recordedVolumeMl ?? 0) + component.recordedVolumeMl;
         }
         merged.hazardFlags = sortHazards([...merged.hazardFlags, ...component.hazardFlags]);
-        if (component.firstAt < merged.firstAt) merged.firstAt = component.firstAt;
         if (component.lastAt > merged.lastAt) merged.lastAt = component.lastAt;
         components.delete(key);
     });
@@ -173,6 +169,18 @@ export function formatMassMg(value: number): string {
         return `${Number.isInteger(grams) ? grams : grams.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')} g`;
     }
     return `${Number.isInteger(value) ? value : value.toFixed(1).replace(/\.0$/, '')} mg`;
+}
+
+function pad(value: number): string {
+    return String(value).padStart(2, '0');
+}
+
+/** yyyy-mm-dd in local time; empty for a missing or invalid date. */
+export function formatLabelDate(value: string | Date | null | undefined): string {
+    if (!value) return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /**

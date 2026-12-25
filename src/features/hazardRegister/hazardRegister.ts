@@ -1,4 +1,5 @@
 import { GHS_KO } from '../../data/ghsCodes';
+import { downloadSheetWorkbook } from '../../utils/excelFiles';
 
 /**
  * Draft chemical list for a lab's prior hazard analysis (사전유해인자위험분석).
@@ -18,7 +19,7 @@ export interface RegisterItem {
     location: string;
     expiryDate: string | null;
     /** Loaded GHS data for the item's CAS number, or null when not looked up yet. */
-    ghs: { hCodes: string[]; signalWord?: string | null; pictograms: string[]; classified: boolean } | null;
+    ghs: { hCodes: string[]; signalWord?: string | null; pictograms: string[] } | null;
     /** App hazard groups such as flammable or toxic, already translated. */
     hazardGroups: string[];
     hasSds: boolean;
@@ -150,45 +151,22 @@ export function registerColumns(rows: readonly RegisterRow[], copy: Pick<Registe
     };
 }
 
+/** yyyy-mm-dd in local time. */
+export const isoDate = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
 export async function downloadHazardRegister(rows: readonly RegisterRow[], copy: RegisterSheetCopy, meta: { space: string; date: Date }): Promise<void> {
-    const { Workbook } = await import('exceljs');
-    const workbook = new Workbook();
-    const date = `${meta.date.getFullYear()}-${String(meta.date.getMonth() + 1).padStart(2, '0')}-${String(meta.date.getDate()).padStart(2, '0')}`;
-
-    const sheet = workbook.addWorksheet(copy.sheetName);
-    sheet.addRow([copy.title(meta.space, date)]).font = { bold: true, size: 13 };
-    sheet.addRow([]);
+    const date = isoDate(meta.date);
     const columns = registerColumns(rows, copy);
-    const automaticHeaders = columns.headers;
-    const header = sheet.addRow([...automaticHeaders, ...copy.manualHeaders]);
-    header.font = { bold: true };
-    header.eachCell((cell, column) => {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: column > automaticHeaders.length ? 'FFFFF7ED' : 'FFF1F5F9' } };
-        cell.alignment = { wrapText: true, vertical: 'middle' };
-    });
-    for (const row of rows) {
-        const added = sheet.addRow([...columns.values(row), ...copy.manualHeaders.map(() => '')]);
-        added.alignment = { wrapText: true, vertical: 'top' };
-    }
-    const withRegulation = columns.withRegulation;
-    const widths = [...columns.widths, ...copy.manualHeaders.map(() => 16)];
-    widths.forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
-    sheet.views = [{ state: 'frozen', ySplit: 3 }];
-
-    const guide = workbook.addWorksheet(copy.guideSheetName);
-    // The regulation note goes just before the closing "not the official form" line.
-    const guideLines = withRegulation ? [...copy.guide.slice(0, -1), copy.regulationGuide, ...copy.guide.slice(-1)] : copy.guide;
-    guideLines.forEach((line, index) => {
-        const row = guide.addRow([line]);
-        if (index === 0) row.font = { bold: true, size: 13 };
-        row.alignment = { wrapText: true };
-    });
-    guide.getColumn(1).width = 110;
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const { exportBlobPartAsFile } = await import('../../utils/fileExport');
-    await exportBlobPartAsFile(Uint8Array.from(buffer as unknown as ArrayLike<number>).buffer, {
-        fileName: copy.fileName(date),
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+    await downloadSheetWorkbook({
+        sheets: [{
+            name: copy.sheetName,
+            title: copy.title(meta.space, date),
+            headers: [...columns.headers, ...copy.manualHeaders],
+            automaticHeaderCount: columns.headers.length,
+            rows: rows.map((row) => [...columns.values(row), ...copy.manualHeaders.map(() => '')]),
+            widths: [...columns.widths, ...copy.manualHeaders.map(() => 16)],
+        }],
+        // The regulation note goes just before the closing "not the official form" line.
+        guide: columns.withRegulation ? [...copy.guide.slice(0, -1), copy.regulationGuide, ...copy.guide.slice(-1)] : copy.guide,
+    }, { guideSheetName: copy.guideSheetName, fileName: copy.fileName(date) });
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useTranslation } from 'react-i18next';
-import { Wifi, WifiOff, RefreshCw, X } from 'lucide-react';
+import { WifiOff, RefreshCw, X } from 'lucide-react';
 
 function ReloadPrompt() {
     const { t } = useTranslation();
@@ -48,7 +48,7 @@ function ReloadPrompt() {
                 <div className="p-4 flex items-start gap-3">
                     {/* Icon */}
                     <div className={`flex-shrink-0 mt-0.5 w-9 h-9 rounded-xl flex items-center justify-center ${needRefresh ? 'bg-amber-500/15 text-amber-400' : 'bg-teal-500/15 text-teal-400'}`}>
-                        {needRefresh ? <RefreshCw size={18} /> : offlineReady ? <WifiOff size={18} /> : <Wifi size={18} />}
+                        {needRefresh ? <RefreshCw size={18} /> : <WifiOff size={18} />}
                     </div>
 
                     {/* Content */}

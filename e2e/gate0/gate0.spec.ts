@@ -88,12 +88,11 @@ test('login → lab → inventory search → reviewed waste record → direct li
       console.info('GATE0_CSP_VIOLATION', event.effectiveDirective)
     })
     window.localStorage.setItem('i18nextLng', 'ko')
-    // Support the versioned Gate0 contract and the pre-Gate0 local snapshot.
+    // Skip the versioned safety notice.
     window.localStorage.setItem('buril:safety-acknowledgement', JSON.stringify({
       version: '2026-08-24.1',
       acknowledgedAt: '2026-08-24T00:00:00.000Z',
     }))
-    window.localStorage.setItem('buril-safety-acknowledged', 'true')
   })
 
   if (stagingTarget) {

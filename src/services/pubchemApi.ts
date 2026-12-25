@@ -2,8 +2,6 @@
 import type { Chemical, MsdsSection } from '../types';
 import { COMMON_CHEMICALS } from '../data/commonChemicals';
 import { hasCasNumberFormat, normalizeCasNumber } from '../utils/casNumber';
-import { isChemicalEnrichmentEnabled } from '../config/featureFlags';
-import { chemicalFromEnrichment, enrichChemical } from './chemicalEnrichmentService';
 
 const PUBCHEM_BASE_URL = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug';
 const PUBCHEM_VIEW_URL = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound';
@@ -159,14 +157,7 @@ const recoverCasFromEquivalentRecords = async (
     return candidates.length === 1 ? candidates[0] : undefined;
 };
 
-export interface LegacyChemicalFetchOptions {
-    throwOnUnavailable?: boolean;
-}
-
-export const fetchChemicalInfoLegacy = async (
-    query: string,
-    options: LegacyChemicalFetchOptions = {},
-): Promise<Chemical | null> => {
+export const fetchChemicalInfoLegacy = async (query: string): Promise<Chemical | null> => {
     if (!query) return null;
 
     const trimmedQuery = query.trim();
@@ -258,26 +249,7 @@ export const fetchChemicalInfoLegacy = async (
 
     } catch (error) {
         console.error("Failed to fetch chemical info:", error);
-        if (options.throwOnUnavailable) throw error;
-        return null; // Return null on network error to allow manual retry or handling
-    }
-};
-
-export const fetchChemicalInfo = async (query: string): Promise<Chemical | null> => {
-    if (!isChemicalEnrichmentEnabled) return fetchChemicalInfoLegacy(query);
-    const trimmed = query.trim();
-    if (!trimmed) return null;
-    const casNumber = normalizeCasNumber(trimmed);
-    if (hasCasNumberFormat(trimmed) && !casNumber) return null;
-    try {
-        const result = await enrichChemical({
-            requestId: `search:${trimmed}`,
-            ...(casNumber ? { casNumber } : { name: trimmed }),
-        });
-        return chemicalFromEnrichment(result);
-    } catch (error) {
-        console.warn('[Chemical enrichment] Search lookup failed:', error);
-        return null;
+        throw error;
     }
 };
 

@@ -40,22 +40,6 @@
   color: var(--tool-muted, #64748b);
   font-size: 0.875rem;
 }
-.tool-tabs {
-  display: flex;
-  gap: 6px;
-  border-bottom: 1px solid var(--tool-border, #cbd5e1);
-  margin: 22px 0;
-}
-.tool-tabs button {
-  border: 0 !important;
-  border-radius: 0 !important;
-  padding: 12px 20px !important;
-}
-.tool-tabs button[aria-selected="true"] {
-  border-bottom: 3px solid #2563eb !important;
-  color: #2563eb;
-  font-weight: 700;
-}
 .tool-catalog {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
@@ -76,7 +60,6 @@
 .tool-card a {
   font-weight: 650;
   font-size: 1.1rem;
-  color: inherit;
   text-decoration: none;
 }
 .tool-card a:after {
@@ -98,16 +81,8 @@
 .tool-card:hover {
   border-color: #60a5fa;
 }
-.tool-panel {
-  background: var(--tool-panel, white);
-  border: 1px solid var(--tool-border, #e2e8f0);
-  padding: 22px;
-  border-radius: 12px;
-  margin: 16px 0;
-}
 .tool-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 14px;
 }
 .tool-field {
@@ -133,7 +108,6 @@
 }
 .tools-workspace button,
 .tools-workspace .tool-button {
-  min-height: 42px;
   border: 1px solid var(--tool-border, #cbd5e1);
   border-radius: 7px;
   padding: 7px 13px;
@@ -161,7 +135,6 @@
   border: 0;
   background: transparent;
   font-variant-numeric: tabular-nums;
-  font-size: 1.1rem;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -200,7 +173,6 @@
 .tool-plot {
   width: 100%;
   height: auto;
-  max-height: 360px;
   background: var(--tool-panel, white);
 }
 .tool-image-stage {
@@ -214,26 +186,18 @@
   user-select: none;
 }
 .tool-clock {
-  font-size: clamp(2rem, 8vw, 4rem);
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
 }
 .tool-plate {
   display: grid;
   gap: 4px;
-  overflow: auto;
   padding: 6px;
 }
 .tool-plate button {
   min-width: 40px;
-  min-height: 40px;
   border-radius: 50%;
   font-size: 11px;
   padding: 2px;
-}
-.tool-status {
-  font-size: 0.8rem;
 }
 .tool-calendar {
   display: grid;
@@ -245,34 +209,6 @@
   border: 1px solid var(--tool-border, #cbd5e1);
   padding: 5px;
   overflow: hidden;
-}
-.tool-day button {
-  min-height: 24px;
-  font-size: 11px;
-  width: 100%;
-  padding: 3px;
-  margin-top: 3px;
-  text-align: left;
-}
-.tool-periodic {
-  display: grid;
-  grid-template-columns: repeat(18, minmax(44px, 1fr));
-  gap: 4px;
-  overflow: auto;
-}
-.tool-periodic button {
-  padding: 3px;
-  font-size: 11px;
-  min-width: 44px;
-}
-.tool-periodic strong {
-  display: block;
-  font-size: 17px;
-}
-.tool-library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
 }
 .tools-workspace label:has(> input[type="checkbox"]) {
   display: inline-flex;
@@ -288,16 +224,12 @@
   .tools-workspace {
     padding: 16px 12px;
   }
-  .tool-panel {
-    padding: 16px;
-  }
   .tool-catalog {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
   }
   .tool-card {
     padding: 18px 12px;
-    min-height: 140px;
   }
   .tool-card a {
     font-size: 0.95rem;
@@ -357,9 +289,6 @@
   font-size: 1.4rem;
   font-weight: 650;
 }
-.tool-toolbar .tool-muted {
-  display: none;
-}
 
 .tool-equation-layout {
   display: grid;
@@ -409,17 +338,6 @@
 .tools-workspace .tool-button {
   min-height: 44px;
 }
-.tool-toolbar > input:not([type="checkbox"]) {
-  flex: 1;
-  width: auto;
-  min-width: 150px;
-}
-.tool-actions
-  > input:not([type="file"]):not([type="checkbox"]):not([type="color"]) {
-  flex: 1;
-  width: auto;
-  min-width: 160px;
-}
 .tool-toolbar h1 {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -449,10 +367,6 @@
   line-height: 1.65;
 }
 @media (max-width: 600px) {
-  .tools-workspace h1 {
-    font-size: 1.3rem;
-    line-height: 1.4;
-  }
   .tool-toolbar {
     gap: 8px;
     margin-bottom: 16px;
@@ -495,14 +409,6 @@
   position: relative;
 }
 
-.tool-row-controls {
-  white-space: nowrap;
-  min-width: 150px;
-}
-.tool-row-controls > button {
-  vertical-align: middle;
-  margin-right: 8px;
-}
 .tool-check-button {
   display: inline-flex;
   align-items: center;
@@ -931,13 +837,8 @@
 }
 @media (max-width: 600px) {
   .tool-choice-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
     margin-bottom: 20px;
-  }
-  .tool-choice-grid button {
-    font-size: 13px;
-    padding: 8px 5px;
   }
   .tool-counting-grid {
     gap: 10px;
@@ -993,7 +894,6 @@
 }
 
 .tool-image-stage-toolbar {
-  top: 0;
   box-shadow: 0 2px 0 var(--tool-border, #cbd5e1);
 }
 .tool-heading {
@@ -1012,9 +912,6 @@
   font-weight: 500;
 }
 .tool-back {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   padding: 0 !important;
 }
@@ -1044,8 +941,6 @@
   padding: 11px 12px 11px 41px !important;
   width: 100% !important;
   height: 46px;
-  background: var(--tool-panel, #fff);
-  border-radius: 9px;
 }
 .tool-favorite-filter {
   display: inline-flex;
@@ -1193,8 +1088,7 @@
     padding: 12px;
   }
   .tools-catalog-page .tool-heading,
-  .tools-catalog-page .tool-tabs,
-  .tools-catalog-page .tool-connection {
+  .tools-catalog-page .tool-tabs {
     flex-shrink: 0;
   }
   .tools-catalog-page .tool-tabs {
@@ -1231,15 +1125,6 @@
   }
   .dark .tools-catalog-page .tool-favorite-filter.active {
     background: #172b4d !important;
-  }
-  .tools-catalog-page .tool-catalog {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    align-content: start;
-    padding: 3px 3px calc(88px + env(safe-area-inset-bottom, 0px));
-    margin: -3px;
-    scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
 }
 .tool-notes-layout {
@@ -1349,12 +1234,6 @@
   color: var(--tool-muted, #64748b);
   white-space: nowrap;
 }
-.tool-amino-card img {
-  width: 100%;
-  height: 170px;
-  object-fit: contain;
-  background: #f5f5f5;
-}
 .tool-amino-card p {
   display: flex;
   justify-content: space-between;
@@ -1377,14 +1256,6 @@
   font-size: 15px;
   font-weight: 400;
   color: var(--tool-muted, #64748b);
-}
-.tool-amino-detail img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 20px auto;
-  border-radius: 12px;
-  background: #f5f5f5;
 }
 .tool-button-inline {
   display: inline-flex;
@@ -1420,7 +1291,6 @@
   gap: 12px;
   flex-wrap: wrap;
   align-items: center;
-  margin: 20px 0;
   font-weight: 600;
 }
 .tool-codon-reading span {
@@ -1432,9 +1302,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
-}
-.tool-codon-results {
-  padding: 16px 0;
 }
 .tool-codon-entry {
   display: flex !important;
@@ -1476,8 +1343,6 @@
 }
 .tool-codon-table {
   min-width: 850px;
-  border-collapse: separate;
-  border-spacing: 6px;
 }
 .tool-codon-table caption {
   text-align: left;
@@ -1532,13 +1397,9 @@
 }
 .tools-workspace .tool-periodic {
   display: grid;
-  grid-template-columns: repeat(18, minmax(34px, 1fr));
   gap: 4px;
-  min-width: 680px;
-  overflow: visible;
 }
 .tool-periodic.expanded {
-  min-width: 1500px;
   gap: 6px;
 }
 .tools-workspace .tool-periodic .tool-element {
@@ -1566,10 +1427,6 @@
 }
 .tool-periodic .tool-element.dimmed {
   opacity: 0.18;
-}
-.tool-periodic .tool-element[aria-pressed="true"] {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
 }
 .tool-periodic.expanded .tool-element {
   min-height: 90px;
@@ -1672,9 +1529,6 @@
   flex-shrink: 0;
   border-radius: 50%;
 }
-.tool-timer-settings {
-  margin: 10px 0;
-}
 .tool-clock {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
@@ -1705,9 +1559,6 @@
   }
   .tool-amino-card strong {
     font-size: 14px;
-  }
-  .tool-amino-card img {
-    height: 145px;
   }
   .tool-amino-card p {
     display: block;
@@ -1770,7 +1621,6 @@
 .tools-workspace .tool-calculator-input {
   text-align: right;
   font-size: 23px;
-  min-height: 60px;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -1826,9 +1676,6 @@
   background: #1b3152;
   color: #bfdbfe;
 }
-.tool-calculator-equals {
-  grid-column: 1/-1;
-}
 .tool-history-row {
   display: flex;
   align-items: center;
@@ -1843,13 +1690,7 @@
 .tool-history-row > button {
   font-size: 13px;
 }
-.tool-equation-layout > .tool-panel:only-child {
-  grid-column: 1/-1;
-}
 @media (max-width: 600px) {
-  .tool-choice-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
   .tool-choice-grid button {
     font-size: 12px;
     padding: 8px 3px;
@@ -1861,28 +1702,6 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-.tool-mix-rows {
-  margin: 22px 0;
-}
-.tool-mix-row {
-  display: grid;
-  grid-template-columns:
-    minmax(150px, 1.8fr) minmax(100px, 1fr) 85px minmax(95px, 0.7fr)
-    auto;
-  gap: 16px;
-  align-items: center;
-  padding: 16px 0;
-  border-top: 1px solid var(--tool-border, #e2e8f0);
-}
-.tool-mix-row:last-child {
-  border-bottom: 1px solid var(--tool-border, #e2e8f0);
-}
-.tool-mix-row > .tool-field {
-  margin: 0;
-}
-.tool-mix-row.done .tool-mix-total {
-  color: #16a34a;
-}
 .tool-mix-total > span {
   display: block;
   font-size: 13px;
@@ -1891,20 +1710,12 @@
   color: var(--tool-muted, #64748b);
 }
 .tool-mix-total output {
-  display: block;
   min-height: 44px;
   display: flex;
   align-items: center;
   font-size: 18px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.tool-mix-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 24px;
 }
 .tool-weekdays {
   display: flex;
@@ -1913,8 +1724,6 @@
   margin: 12px 0;
 }
 .tool-weekdays label {
-  display: flex;
-  align-items: center;
   justify-content: center;
   padding: 9px 10px;
   border: 1px solid var(--tool-border, #cbd5e1);
@@ -1933,41 +1742,9 @@
   color: #bfdbfe;
   border-color: #42658c;
 }
-.tool-checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 8px 0 14px;
-  font-size: 13px;
-  min-height: 36px;
-}
 @media (max-width: 800px) {
-  .tool-mix-row {
-    grid-template-columns: minmax(0, 1fr) 85px;
-    gap: 10px;
-  }
-  .tool-mix-row > .tool-field:first-child {
-    grid-column: 1/-1;
-  }
-  .tool-mix-total {
-    grid-column: 1;
-  }
   .tool-mix-total > span {
     margin: 0;
-  }
-  .tool-mix-actions {
-    grid-column: 2;
-    justify-content: flex-end;
-    margin: 0;
-  }
-  .tool-mix-actions .tool-check-button {
-    padding: 8px;
-  }
-  .tool-mix-actions .tool-check-button + .tool-check-icon {
-    display: none;
-  }
-  .tool-mix-row:has(.tool-check-button) {
-    grid-template-columns: minmax(0, 1fr) 110px;
   }
   .tool-mix-total output {
     font-size: 21px;
@@ -2052,10 +1829,6 @@
 .tool-quantity > .tool-field {
   min-width: 0;
 }
-.tool-result-unit {
-  max-width: 180px;
-  margin-top: 14px;
-}
 .tool-plate button {
   aspect-ratio: 1;
   width: 100%;
@@ -2066,18 +1839,12 @@
 .dark .tool-plate {
   --tool-well-bg: #24354e;
 }
-.tool-timer-create + .tool-panel {
-  max-width: 720px;
-}
 .tool-upload-zone input {
   cursor: pointer;
 }
 @media (max-width: 600px) {
   .tool-quantity-grid {
     gap: 5px;
-  }
-  .tool-result-unit {
-    max-width: 180px;
   }
 }
 .tool-codon-controls {
@@ -2117,16 +1884,6 @@
 }
 .tool-codon-controls + .tool-codon-reading {
   gap: 12px;
-}
-.tool-mix-row:has(.tool-check-button) {
-  grid-template-columns:
-    minmax(150px, 1.8fr) minmax(100px, 1fr) 85px minmax(95px, 0.7fr)
-    auto;
-}
-@media (max-width: 800px) {
-  .tool-mix-row:has(.tool-check-button) {
-    grid-template-columns: minmax(0, 1fr) 130px;
-  }
 }
 @media (max-width: 600px) {
   .tool-codon-controls {
@@ -2242,12 +1999,6 @@
 .tools-workspace .tool-molarity-control :focus-visible {
   outline: none;
 }
-.tools-workspace .tool-molarity-quantity input[type="number"] {
-  border-radius: 7px 0 0 7px;
-  border-right: 0;
-  min-width: 0;
-  font-variant-numeric: tabular-nums;
-}
 .tools-workspace .tool-molarity-control > select,
 .tool-molarity-fixed-unit {
   border: 1px solid var(--tool-border, #cbd5e1);
@@ -2264,7 +2015,6 @@
 }
 .tool-molarity-volume-note {
   font-size: 12px;
-  line-height: 1.6;
   margin: 12px 0;
 }
 .tool-molarity-lookup {
@@ -2428,9 +2178,6 @@
   width: 96px;
   flex-shrink: 0;
 }
-.tool-molarity-answer > span {
-  font-size: 14px;
-}
 .tool-molarity-equivalents {
   margin-top: 18px;
   border-top: 1px solid var(--tool-border, #e2e8f0);
@@ -2469,7 +2216,6 @@
   .tool-molarity-result {
     padding: 16px;
   }
-  .tools-workspace .tool-molarity input[type="number"],
   .tools-workspace .tool-molarity input[type="search"],
   .tools-workspace .tool-molarity select {
     font-size: 16px;
@@ -2506,9 +2252,6 @@
 }
 .tool-calibration-layout > section {
   min-width: 0;
-}
-.tool-calibration-layout > [hidden] {
-  display: none;
 }
 .tool-calibration-section-heading {
   display: flex;
@@ -2559,12 +2302,7 @@
   font-variant-numeric: tabular-nums;
 }
 .tool-calibration-table .is-excluded input {
-  color: var(--tool-muted, #64748b);
-  background: transparent;
   text-decoration: line-through;
-}
-.tool-calibration-table .is-invalid input {
-  border-color: #dc2626;
 }
 .tools-workspace .tool-calibration-icon,
 .tools-workspace .tool-calibration-include {
@@ -2682,11 +2420,7 @@
 .tool-calibration .tool-calibration-plot {
   display: block;
   width: 100%;
-  max-height: none;
   border-radius: 6px;
-}
-.tool-calibration .tool-calibration-plot[hidden] {
-  display: none;
 }
 .tool-calibration-fit {
   padding: 14px 0;
@@ -2877,7 +2611,6 @@
     margin-top: 18px;
   }
   .tools-workspace .tool-calibration input[type="text"],
-  .tools-workspace .tool-calibration input[type="number"],
   .tools-workspace .tool-calibration select,
   .tools-workspace .tool-calibration textarea {
     font-size: 16px;
@@ -2916,9 +2649,7 @@
 .plate-controls .tool-field { min-width: 150px; margin-bottom: 0; }
 .plate-controls [aria-checked="true"] { color: #2563eb; border-color: #2563eb; }
 .plate-scroll { overflow-x: auto; padding: 4px; }
-.plate-labelled { overflow: visible; }
 .tools-workspace .plate-labelled .plate-axis { border: 0; border-radius: 6px; background: transparent; color: var(--tool-muted, #64748b); font-size: 13px; font-weight: 700; min-width: 0; min-height: 32px; aspect-ratio: auto; }
-.plate-labelled button[aria-pressed="true"] { box-shadow: 0 0 0 3px #2563eb; position: relative; z-index: 1; }
 .plate-well-id { display: block; font-size: 10px; opacity: .8; }
 .plate-well-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; font-weight: 600; }
 .plate-selection { max-height: 70px; overflow: auto; overflow-wrap: anywhere; font-size: .875rem; }
@@ -2940,7 +2671,7 @@
 .tools-workspace .plate-editor-fields .tool-color-field { margin: 0; padding: 0; min-width: 0; }
 .tools-workspace .plate-editor-fields .tool-color-field legend { font-size: 13px; margin-bottom: 5px; }
 .tools-workspace .plate-editor-fields .tool-color-options { gap: 6px; }
-.tools-workspace .plate-editor-fields .tool-color-swatch { width: 30px; height: 30px; min-width: 30px; min-height: 30px; border-radius: 8px; padding: 0; }
+.tools-workspace .plate-editor-fields .tool-color-swatch { width: 30px; min-width: 30px; }
 .tools-workspace .plate-editor-fields .tool-custom-color { min-height: 30px; padding: 4px 7px; font-size: 12px; }
 .tools-workspace .plate-editor .tool-actions { margin: 12px 0 0; gap: 8px; }
 .plate-editor-status:empty { display: none; }
@@ -2985,7 +2716,6 @@
   border: 1px solid var(--tool-border, #e2e8f0);
   border-radius: 999px;
   background: var(--tool-panel, #fff);
-  color: inherit;
   font-size: 14px;
   font-weight: 550;
   text-decoration: none;
@@ -3035,12 +2765,6 @@
     margin: -3px;
     scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
-  .tools-catalog-page .tool-catalog-body .tool-catalog {
-    flex: none;
-    overflow: visible;
-    padding: 0;
-    margin: 0;
-  }
   /* One row that scrolls sideways keeps the tool grid in view. */
   .tools-catalog-page .tool-quick-list {
     flex-wrap: nowrap;
@@ -3075,7 +2799,6 @@
   gap: 2px;
   flex: 1 1 220px;
   min-width: 0;
-  color: inherit;
   text-decoration: none;
 }
 .tool-saved-row > a > strong,
@@ -3525,11 +3248,9 @@ output.tool-primer-sequence {
   grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
 }
 .tool-mix-x-row .tool-mix-total {
-  grid-column: auto;
   min-width: 0;
 }
 .tool-mix-x-row .tool-mix-total output {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 .tool-mix-x-note {
@@ -3834,7 +3555,6 @@ output.tool-primer-sequence {
 }
 .tool-dilution-result > .tool-result-unit {
   flex: 0 0 160px;
-  margin-top: 0;
 }
 .tool-dilution-sentence,
 .tool-molarity-sentence {
@@ -3900,7 +3620,6 @@ output.tool-primer-sequence {
 }
 .tool-molarity-note {
   font-size: 12px;
-  line-height: 1.6;
 }
 @media (max-width: 800px) {
   .tools-workspace .tool-molarity input.tool-molarity-number {
@@ -5047,7 +4766,6 @@ output.tool-primer-sequence {
 }
 .tool-lib-x-sources {
   font-size: 12px;
-  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .tool-lib-x-source-list {

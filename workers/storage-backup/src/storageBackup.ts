@@ -200,25 +200,27 @@ export interface BackupLimits {
   maxGcDeletesPerRun: number
 }
 
+// maxStorageObjects counts every file in the bucket, including replaced or removed photos that are
+// not deleted yet. Six pages of 100 reach photo 501, so the photo limits bind before the page limits.
 export const STORAGE_BACKUP_LIMITS: Readonly<BackupLimits> = Object.freeze({
   dbPageSize: 100,
   storagePageSize: 100,
-  maxDbPages: 5,
-  maxStoragePages: 25,
+  maxDbPages: 6,
+  maxStoragePages: 6,
   maxStorageDepth: 8,
-  maxPointers: 250,
+  maxPointers: 500,
   maxPointersPerOwner: 50,
-  maxStorageObjects: 250,
+  maxStorageObjects: 500,
   maxJsonBytes: 1_048_576,
   maxObjectBytes: 20 * 1_048_576,
-  maxTotalBytes: 250 * 20 * 1_048_576,
+  maxTotalBytes: 500 * 20 * 1_048_576,
   requestTimeoutMs: 5_000,
   retryCount: 2,
   retryDelayMs: 150,
   lockTtlMs: 30 * 60_000,
   maxLockClockSkewMs: 60_000,
   maxRunDurationMs: 14 * 60_000,
-  maxSubrequests: 4_000,
+  maxSubrequests: 6_500,
   r2ListPageSize: 1_000,
   maxSnapshotListPages: 4,
   maxSnapshotDocuments: 512,
@@ -627,13 +629,6 @@ function parseSupabaseBackendCredential(
   return { kind: 'legacy_service_role', value }
 }
 
-function parsePlatformSubrequestLimit(value: string | undefined): number {
-  if (typeof value !== 'string' || !/^[1-9][0-9]{0,7}$/.test(value)) fail('config_invalid')
-  const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || String(parsed) !== value) fail('config_invalid')
-  return parsed
-}
-
 export function resolveSourceConfig(
   bindings: StorageBackupBindings,
   limits: BackupLimits = { ...STORAGE_BACKUP_LIMITS },
@@ -646,20 +641,6 @@ export function resolveSourceConfig(
     bindings.SUPABASE_PROJECT_REF !== expected.projectRef
     || bindings.SUPABASE_URL !== expected.origin
     || bindings.SOURCE_STORAGE_BUCKET !== SOURCE_BUCKET
-  ) {
-    fail('config_invalid')
-  }
-
-  const parsedOrigin = new URL(bindings.SUPABASE_URL)
-  if (
-    parsedOrigin.protocol !== 'https:'
-    || parsedOrigin.origin !== expected.origin
-    || parsedOrigin.username
-    || parsedOrigin.password
-    || parsedOrigin.port
-    || parsedOrigin.pathname !== '/'
-    || parsedOrigin.search
-    || parsedOrigin.hash
   ) {
     fail('config_invalid')
   }
@@ -687,19 +668,11 @@ export function resolveSourceConfig(
 
   const workersUsagePlan = bindings.WORKERS_USAGE_PLAN
   if (workersUsagePlan !== 'free_off_only' && workersUsagePlan !== 'paid') fail('config_invalid')
-  const platformSubrequestLimit = parsePlatformSubrequestLimit(bindings.WORKERS_SUBREQUEST_LIMIT)
-  if (
-    (workersUsagePlan === 'free_off_only' && platformSubrequestLimit !== FREE_PLATFORM_SUBREQUEST_LIMIT)
-    || (
-      workersUsagePlan === 'paid'
-      && (
-        platformSubrequestLimit !== limits.maxSubrequests
-        || calculateWorstCaseSubrequests(limits) > platformSubrequestLimit
-      )
-    )
-  ) {
-    fail('config_invalid')
-  }
+  // isValidLimits already guarantees that maxSubrequests covers the static worst case.
+  const requiredSubrequestLimit = workersUsagePlan === 'paid'
+    ? limits.maxSubrequests
+    : FREE_PLATFORM_SUBREQUEST_LIMIT
+  if (bindings.WORKERS_SUBREQUEST_LIMIT !== String(requiredSubrequestLimit)) fail('config_invalid')
 
   return {
     environment,
@@ -896,11 +869,8 @@ async function requestWithRetry<T>(
   dependencies: BackupDependencies,
   consume: (response: Response) => Promise<T>,
 ): Promise<T> {
-  const attempts = dependencies.limits.retryCount + 1
-  let lastCode: BackupCode = 'source_request_failed'
-  let lastDiagnosticCode: FetchDiagnosticCode | undefined
-
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
+    const canRetry = attempt < dependencies.limits.retryCount
     const controller = new AbortController()
     let timedOut = false
     const timer = setTimeout(() => {
@@ -931,13 +901,10 @@ async function requestWithRetry<T>(
         }
       }
       if (response.status === 429 || response.status >= 500) {
-        lastCode = 'source_retry_exhausted'
         await discardResponse(response)
-        if (attempt + 1 < attempts) {
-          await dependencies.sleep(dependencies.limits.retryDelayMs * (attempt + 1))
-          continue
-        }
-        fail(lastCode)
+        if (!canRetry) fail('source_retry_exhausted')
+        await dependencies.sleep(dependencies.limits.retryDelayMs * (attempt + 1))
+        continue
       }
       if (!response.ok) {
         await discardResponse(response)
@@ -946,35 +913,32 @@ async function requestWithRetry<T>(
       return await consume(response)
     } catch (error) {
       if (error instanceof BackupFailure) throw error
-      lastCode = timedOut ? 'source_timeout' : 'source_request_failed'
-      lastDiagnosticCode = timedOut ? 'abort_error' : classifyFetchException(error)
-      if (attempt + 1 < attempts) {
-        await dependencies.sleep(dependencies.limits.retryDelayMs * (attempt + 1))
-        continue
+      if (!canRetry) {
+        if (timedOut) fail('source_timeout', 'abort_error')
+        fail('source_request_failed', classifyFetchException(error))
       }
-      fail(lastCode, lastDiagnosticCode)
+      await dependencies.sleep(dependencies.limits.retryDelayMs * (attempt + 1))
     } finally {
       clearTimeout(timer)
     }
   }
+}
 
-  fail(lastCode, lastDiagnosticCode)
+function sourceHeaders(config: SourceConfig, accept: string): Headers {
+  const headers = new Headers({ Accept: accept, apikey: config.serviceRoleKey })
+  if (config.credentialKind === 'legacy_service_role') {
+    headers.set('Authorization', `Bearer ${config.serviceRoleKey}`)
+  }
+  return headers
 }
 
 async function requestJson(
   url: string,
-  init: RequestInit,
+  init: Omit<RequestInit, 'headers'>,
   config: SourceConfig,
   dependencies: BackupDependencies,
 ): Promise<unknown> {
-  const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  headers.set('apikey', config.serviceRoleKey)
-  if (config.credentialKind === 'legacy_service_role') {
-    headers.set('Authorization', `Bearer ${config.serviceRoleKey}`)
-  } else {
-    headers.delete('Authorization')
-  }
+  const headers = sourceHeaders(config, 'application/json')
   if (init.body !== undefined) headers.set('Content-Type', 'application/json')
 
   return requestWithRetry(url, { ...init, headers }, dependencies, async (response) => {
@@ -1066,6 +1030,13 @@ function validateStorageSegment(value: unknown): string {
   return value
 }
 
+function parseStoragePath(value: unknown, maximumDepth: number): string {
+  if (typeof value !== 'string') fail('source_contract_invalid')
+  const segments = value.split('/').map((segment) => validateStorageSegment(segment))
+  if (segments.length - 1 > maximumDepth) fail('source_limit_exceeded')
+  return value
+}
+
 function normalizeEtag(value: unknown): string {
   if (typeof value !== 'string' || value.length < 1 || value.length > 256) return ''
   const trimmed = value.trim().replace(/^W\//, '').replace(/^"|"$/g, '')
@@ -1096,66 +1067,55 @@ async function listStorageObjects(
   config: SourceConfig,
   dependencies: BackupDependencies,
 ): Promise<StorageObject[]> {
-  const endpoint = `${config.origin}/storage/v1/object/list/${SOURCE_BUCKET}`
-  const queue: Array<{ prefix: string; depth: number }> = [{ prefix: '', depth: 0 }]
-  const visitedPrefixes = new Set<string>()
-  const objectIds = new Set<string>()
-  const objectPaths = new Set<string>()
+  // Every cabinet has its own folder, so listing folder by folder costs a request per cabinet.
+  // The flat listing returns full paths, so the request count depends only on the photo count.
+  const endpoint = `${config.origin}/storage/v1/object/list-v2/${SOURCE_BUCKET}`
+  const ids = new Set<string>()
+  const paths = new Set<string>()
   const objects: StorageObject[] = []
-  let pageCount = 0
+  let cursor: string | undefined
 
-  while (queue.length > 0) {
-    const current = queue.shift()
-    if (!current || visitedPrefixes.has(current.prefix)) fail('source_contract_invalid')
-    visitedPrefixes.add(current.prefix)
-    const entryNames = new Set<string>()
-
-    for (let offset = 0; ; offset += dependencies.limits.storagePageSize) {
-      pageCount += 1
-      if (pageCount > dependencies.limits.maxStoragePages) fail('source_limit_exceeded')
-
-      const raw = await requestJson(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          prefix: current.prefix,
-          limit: dependencies.limits.storagePageSize,
-          offset,
-          sortBy: { column: 'name', order: 'asc' },
-        }),
-      }, config, dependencies)
-      if (!Array.isArray(raw) || raw.length > dependencies.limits.storagePageSize) {
-        fail('source_contract_invalid')
-      }
-
-      for (const item of raw) {
-        if (!isRecord(item)) fail('source_contract_invalid')
-        const name = validateStorageSegment(item.name)
-        if (entryNames.has(name)) fail('source_drift')
-        entryNames.add(name)
-        const fullPath = current.prefix ? `${current.prefix}/${name}` : name
-
-        if (item.id === null) {
-          if (current.depth >= dependencies.limits.maxStorageDepth) fail('source_limit_exceeded')
-          queue.push({ prefix: fullPath, depth: current.depth + 1 })
-          if (queue.length + visitedPrefixes.size > dependencies.limits.maxStorageObjects) {
-            fail('source_limit_exceeded')
-          }
-          continue
-        }
-
-        if (!isUuid(item.id)) fail('source_contract_invalid')
-        if (objectIds.has(item.id) || objectPaths.has(fullPath)) fail('source_drift')
-        objectIds.add(item.id)
-        objectPaths.add(fullPath)
-        objects.push(parseStorageObject(item, fullPath))
-        if (objects.length > dependencies.limits.maxStorageObjects) fail('source_limit_exceeded')
-      }
-
-      if (raw.length < dependencies.limits.storagePageSize) break
+  for (let page = 0; page < dependencies.limits.maxStoragePages; page += 1) {
+    const raw = await requestJson(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({
+        with_delimiter: false,
+        limit: dependencies.limits.storagePageSize,
+        sortBy: { column: 'name', order: 'asc' },
+        cursor,
+      }),
+    }, config, dependencies)
+    if (
+      !isRecord(raw)
+      || !Array.isArray(raw.objects)
+      || raw.objects.length > dependencies.limits.storagePageSize
+      || !Array.isArray(raw.folders)
+      || raw.folders.length > 0
+    ) {
+      fail('source_contract_invalid')
     }
+
+    for (const item of raw.objects) {
+      if (!isRecord(item)) fail('source_contract_invalid')
+      const object = parseStorageObject(item, parseStoragePath(item.name, dependencies.limits.maxStorageDepth))
+      if (ids.has(object.id) || paths.has(object.path)) fail('source_drift')
+      ids.add(object.id)
+      paths.add(object.path)
+      objects.push(object)
+      if (objects.length > dependencies.limits.maxStorageObjects) fail('source_limit_exceeded')
+    }
+
+    if (raw.hasNext === false && !raw.nextCursor) {
+      return objects.sort((left, right) => left.path.localeCompare(right.path, 'en'))
+    }
+    // An unclear end of the listing must fail. Guessing could leave photos out of the backup.
+    if (raw.hasNext !== true || typeof raw.nextCursor !== 'string' || !raw.nextCursor) {
+      fail('source_contract_invalid')
+    }
+    cursor = raw.nextCursor
   }
 
-  return objects.sort((left, right) => left.path.localeCompare(right.path, 'en'))
+  fail('source_limit_exceeded')
 }
 
 function pointerFingerprint(rows: CabinetPointer[]): string {
@@ -1222,13 +1182,7 @@ async function downloadObject(
   if (object.size <= 0) fail('object_download_invalid')
   if (object.size > dependencies.limits.maxObjectBytes) fail('object_too_large')
   const url = `${config.origin}/storage/v1/object/${SOURCE_BUCKET}/${encodeObjectPath(object.path)}`
-  const headers = new Headers({
-    Accept: 'application/octet-stream',
-    apikey: config.serviceRoleKey,
-  })
-  if (config.credentialKind === 'legacy_service_role') {
-    headers.set('Authorization', `Bearer ${config.serviceRoleKey}`)
-  }
+  const headers = sourceHeaders(config, 'application/octet-stream')
 
   return requestWithRetry(url, { method: 'GET', headers }, dependencies, async (response) => {
     const contentEncoding = response.headers.get('content-encoding')
@@ -1255,13 +1209,7 @@ async function verifyR2Object(
   expectedEtag?: string,
   allowAfterDeadline = false,
 ): Promise<R2HeadLike> {
-  let head: R2HeadLike | null
-  try {
-    consumeSubrequest(dependencies, allowAfterDeadline)
-    head = await r2.head(key)
-  } catch {
-    fail('r2_verify_failed')
-  }
+  const head = await readR2Head(r2, key, dependencies, 'r2_verify_failed', allowAfterDeadline)
   if (!head || head.key !== key || head.size !== body.byteLength) fail('r2_verify_failed')
   if (expectedEtag && head.etag !== expectedEtag) fail('r2_verify_failed')
   if (!equalBytes(head.checksums.sha256, digest)) fail('r2_checksum_failed')
@@ -1323,11 +1271,9 @@ interface ParsedExistingLock {
   expiresAt: number
 }
 
-function parseCanonicalTimestamp(value: unknown): { text: string; time: number } {
-  if (typeof value !== 'string') fail('lock_invalid')
-  const time = Date.parse(value)
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== value) fail('lock_invalid')
-  return { text: value, time }
+function parseLockTimestamp(value: unknown): number {
+  if (!isCanonicalTimestamp(value)) fail('lock_invalid')
+  return Date.parse(value)
 }
 
 function parseExistingLock(
@@ -1353,24 +1299,20 @@ function parseExistingLock(
     fail('lock_invalid')
   }
 
-  const acquired = parseCanonicalTimestamp(existing.customMetadata['acquired-at'])
-  const expires = parseCanonicalTimestamp(existing.customMetadata['expires-at'])
-  const lifetime = expires.time - acquired.time
+  const acquiredAt = parseLockTimestamp(existing.customMetadata['acquired-at'])
+  const expiresAt = parseLockTimestamp(existing.customMetadata['expires-at'])
+  const lifetime = expiresAt - acquiredAt
   if (
-    acquired.time > now + limits.maxLockClockSkewMs
+    acquiredAt > now + limits.maxLockClockSkewMs
     || lifetime < 0
     || lifetime > limits.lockTtlMs
     || (state === 'active' && lifetime === 0)
-    || (state === 'released' && expires.time > now + limits.maxLockClockSkewMs)
+    || (state === 'released' && expiresAt > now + limits.maxLockClockSkewMs)
   ) {
     fail('lock_invalid')
   }
 
-  return {
-    state,
-    acquiredAt: acquired.time,
-    expiresAt: expires.time,
-  }
+  return { state, acquiredAt, expiresAt }
 }
 
 async function acquireLock(
@@ -1378,13 +1320,7 @@ async function acquireLock(
   dependencies: BackupDependencies,
 ): Promise<LockAcquisition> {
   const now = dependencies.now()
-  let existing: R2HeadLike | null
-  try {
-    consumeSubrequest(dependencies)
-    existing = await config.r2.head(LOCK_KEY)
-  } catch {
-    fail('lock_acquire_failed')
-  }
+  const existing = await readR2Head(config.r2, LOCK_KEY, dependencies, 'lock_acquire_failed')
 
   const token = randomToken(dependencies)
   const acquiredAt = new Date(now).toISOString()
@@ -1447,13 +1383,7 @@ async function verifyLock(
   lease: LockLease,
   dependencies: BackupDependencies,
 ): Promise<void> {
-  let current: R2HeadLike | null
-  try {
-    consumeSubrequest(dependencies)
-    current = await config.r2.head(LOCK_KEY)
-  } catch {
-    fail('lock_lost')
-  }
+  const current = await readR2Head(config.r2, LOCK_KEY, dependencies, 'lock_lost')
   if (
     !current
     || current.etag !== lease.etag
@@ -1545,7 +1475,7 @@ function sha256Bytes(value: string): ArrayBuffer {
 
 function contentAddressKey(value: string): string {
   if (!isSha256Hex(value)) fail('r2_verify_failed')
-  return `objects/sha256/${value.slice(0, 2)}/${value}`
+  return `${CONTENT_PREFIX}${value.slice(0, 2)}/${value}`
 }
 
 function isStoredSourcePath(value: unknown): value is string {
@@ -1563,11 +1493,9 @@ function isStoredSourcePath(value: unknown): value is string {
     return false
   }
   return value.split('/').every((segment) => (
-    segment.length >= 1
-    && segment.length <= 255
+    segment.length <= 255
     && segment !== '.'
     && segment !== '..'
-    && !hasControlCharacters(segment)
   ))
 }
 
@@ -1665,7 +1593,6 @@ function parsePreviousManifestObject(value: unknown): BackedObject {
 }
 
 interface VerifiedSnapshot {
-  snapshotId: string
   completedAt: string
   manifestSha256: string
   orphanCount: number
@@ -1778,7 +1705,6 @@ async function readVerifiedSnapshot(
     fail('r2_verify_failed')
   }
   return {
-    snapshotId,
     completedAt: complete.completedAt as string,
     manifestSha256: complete.manifestSha256,
     orphanCount,
@@ -1826,15 +1752,17 @@ async function readPreviousManifest(
 }
 
 async function readR2Head(
-  config: SourceConfig,
+  r2: BackupR2Bucket,
   key: string,
   dependencies: BackupDependencies,
+  code: BackupCode = 'r2_verify_failed',
+  allowAfterDeadline = false,
 ): Promise<R2HeadLike | null> {
   try {
-    consumeSubrequest(dependencies)
-    return await config.r2.head(key)
+    consumeSubrequest(dependencies, allowAfterDeadline)
+    return await r2.head(key)
   } catch {
-    fail('r2_verify_failed')
+    fail(code)
   }
 }
 
@@ -1856,9 +1784,7 @@ function contentHeadMatches(
 function uploadedTime(value: unknown): number {
   if (!(value instanceof Date)) fail('r2_verify_failed')
   const time = value.getTime()
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== value.toISOString()) {
-    fail('r2_verify_failed')
-  }
+  if (!Number.isFinite(time)) fail('r2_verify_failed')
   return time
 }
 
@@ -1997,7 +1923,7 @@ function legacySnapshotPayloadId(object: R2HeadLike): string | null {
   // Both remain part of its verified manifest; neither is a v2 GC target.
   const match = /^snapshots\/([a-z0-9-]{8,128})\/(?:objects|quarantine\/unreferenced)\/(.+)$/.exec(object.key)
   if (!match) return null
-  if (!isSnapshotId(match[1]) || object.size <= 0) fail('r2_verify_failed')
+  if (object.size <= 0) fail('r2_verify_failed')
   return match[1]
 }
 
@@ -2018,7 +1944,7 @@ function snapshotDocumentGroups(objects: R2HeadLike[]): Map<string, SnapshotDocu
       }
       fail('r2_verify_failed')
     }
-    if (!isSnapshotId(match[1]) || object.size <= 0) fail('r2_verify_failed')
+    if (object.size <= 0) fail('r2_verify_failed')
     const snapshotId = match[1]
     const document = match[2]
     const group = groups.get(snapshotId) ?? {}
@@ -2037,13 +1963,9 @@ function snapshotDocumentGroups(objects: R2HeadLike[]): Map<string, SnapshotDocu
 async function verifyLegacySnapshotForContentGc(
   config: SourceConfig,
   snapshotId: string,
-  group: SnapshotDocuments,
+  legacyPayloads: R2HeadLike[],
   dependencies: BackupDependencies,
 ): Promise<string> {
-  if (!group.manifest || !group.manifestHash || !group.complete || !group.legacyPayloads?.length) {
-    fail('r2_verify_failed')
-  }
-
   const completeKey = `${SNAPSHOT_PREFIX}${snapshotId}/complete.json`
   const manifestKey = `${SNAPSHOT_PREFIX}${snapshotId}/manifest.json`
   const manifestHashKey = `${SNAPSHOT_PREFIX}${snapshotId}/manifest.sha256`
@@ -2110,12 +2032,11 @@ async function verifyLegacySnapshotForContentGc(
   }
 
   const payloads = new Map<string, R2HeadLike>()
-  for (const payload of group.legacyPayloads) {
+  for (const payload of legacyPayloads) {
     if (payloads.has(payload.key)) fail('r2_verify_failed')
     payloads.set(payload.key, payload)
   }
   const sourcePaths = new Set<string>()
-  const backupKeys = new Set<string>()
   let referencedObjectCount = 0
   let orphanCount = 0
   let totalBytes = 0
@@ -2148,7 +2069,6 @@ async function verifyLegacySnapshotForContentGc(
     if (
       value.backupKey !== expectedBackupKey
       || sourcePaths.has(value.sourcePath)
-      || backupKeys.has(value.backupKey)
     ) {
       fail('r2_verify_failed')
     }
@@ -2161,7 +2081,6 @@ async function verifyLegacySnapshotForContentGc(
       fail('r2_checksum_failed')
     }
     sourcePaths.add(value.sourcePath)
-    backupKeys.add(value.backupKey)
     totalBytes += value.bytes as number
     if (!Number.isSafeInteger(totalBytes) || totalBytes > dependencies.limits.maxTotalBytes) {
       fail('r2_verify_failed')
@@ -2232,7 +2151,7 @@ async function collectRecentSnapshotReferences(
       const completedAt = await verifyLegacySnapshotForContentGc(
         config,
         snapshotId,
-        group,
+        group.legacyPayloads,
         dependencies,
       )
       if (
@@ -2367,7 +2286,6 @@ function parseContentGcState(
     || (value.deletedBodyCount as number) > dependencies.limits.maxGcDeletesPerRun
     || !Array.isArray(value.candidates)
     || value.candidates.length !== value.candidateCount
-    || value.candidates.length > dependencies.limits.maxGcCandidates
     || uploadedTime(object.uploaded) > dependencies.now() + dependencies.limits.maxLockClockSkewMs
     || Math.abs(uploadedTime(object.uploaded) - Date.parse(value.updatedAt))
       > dependencies.limits.maxRunDurationMs + dependencies.limits.maxLockClockSkewMs
@@ -2428,7 +2346,7 @@ async function deleteConfirmedContentBody(
   listed: R2HeadLike,
   dependencies: BackupDependencies,
 ): Promise<void> {
-  const current = await readR2Head(config, listed.key, dependencies)
+  const current = await readR2Head(config.r2, listed.key, dependencies)
   if (!current || !contentIdentityMatches(listed, current)) fail('r2_verify_failed')
   await verifyLock(config, lease, dependencies)
   await requireStorageBackupEnabled(config, dependencies)
@@ -2491,7 +2409,7 @@ async function collectContentGarbage(
   }
 
   const carried = new Map<string, ContentGcCandidate>()
-  if (stateIsFresh && previousState) {
+  if (stateIsFresh) {
     for (const candidate of previousState.candidates) {
       const content = contentByKey.get(candidate.backupKey)
       if (
@@ -2577,7 +2495,7 @@ async function ensureContentBody(
 ): Promise<{ backupKey: string; uploaded: boolean }> {
   const backupKey = contentAddressKey(digest.hex)
   const existing = inspectedHead === undefined
-    ? await readR2Head(config, backupKey, dependencies)
+    ? await readR2Head(config.r2, backupKey, dependencies)
     : inspectedHead
   if (contentHeadMatches(existing, backupKey, body.byteLength, digest.hex)) {
     return { backupKey, uploaded: false }
@@ -2604,13 +2522,7 @@ async function updateLatest(
   body: Uint8Array,
   dependencies: BackupDependencies,
 ): Promise<void> {
-  let existing: R2HeadLike | null
-  try {
-    consumeSubrequest(dependencies)
-    existing = await config.r2.head(LATEST_KEY)
-  } catch {
-    fail('r2_verify_failed')
-  }
+  const existing = await readR2Head(config.r2, LATEST_KEY, dependencies)
   await putVerified(
     config.r2,
     LATEST_KEY,
@@ -2632,85 +2544,63 @@ async function executeBackup(
   if (storageFingerprint(firstStorageList) !== storageFingerprint(secondStorageList)) fail('source_drift')
   const plan = buildBackupPlan(pointers, firstStorageList, dependencies.limits)
 
-  const totalListedBytes = plan.reduce((sum, entry) => sum + entry.object.size, 0)
-  if (!Number.isSafeInteger(totalListedBytes) || totalListedBytes > dependencies.limits.maxTotalBytes) {
+  const totalBytes = plan.reduce((sum, entry) => sum + entry.object.size, 0)
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > dependencies.limits.maxTotalBytes) {
     fail('source_limit_exceeded')
   }
 
   const runId = createRunId(dependencies)
-  const prefix = `snapshots/${runId}`
+  const prefix = `${SNAPSHOT_PREFIX}${runId}`
   const previousObjects = await readPreviousManifest(config, dependencies)
   const backedObjects: BackedObject[] = []
   let uploadedBodyCount = 0
 
   for (const entry of plan) {
-    const previous = previousObjects.get(entry.object.path)
-    let backupKey = ''
-    let digestHex = ''
-    let contentType = ''
-    let uploaded = false
-
-    if (
-      previous
-      && previous.etag === entry.object.etag
-      && previous.bytes === entry.object.size
-    ) {
-      const previousHead = await readR2Head(config, previous.backupKey, dependencies)
-      if (contentHeadMatches(
-        previousHead,
-        previous.backupKey,
-        previous.bytes,
-        previous.sha256,
-      )) {
-        backupKey = previous.backupKey
-        digestHex = previous.sha256
-        contentType = previous.contentType
-      } else {
-        const downloaded = await downloadObject(entry.object, config, dependencies)
-        const digest = await sha256(downloaded.body)
-        const stored = await ensureContentBody(
-          config,
-          downloaded.body,
-          digest,
-          downloaded.contentType,
-          dependencies,
-          contentAddressKey(digest.hex) === previous.backupKey ? previousHead : undefined,
-        )
-        backupKey = stored.backupKey
-        digestHex = digest.hex
-        contentType = downloaded.contentType
-        uploaded = stored.uploaded
-      }
+    const candidate = previousObjects.get(entry.object.path)
+    const previous = candidate
+      && candidate.etag === entry.object.etag
+      && candidate.bytes === entry.object.size
+      ? candidate
+      : undefined
+    const previousHead = previous
+      ? await readR2Head(config.r2, previous.backupKey, dependencies)
+      : undefined
+    let stored: Pick<BackedObject, 'backupKey' | 'sha256' | 'contentType'>
+    if (previous && contentHeadMatches(
+      previousHead ?? null,
+      previous.backupKey,
+      previous.bytes,
+      previous.sha256,
+    )) {
+      stored = previous
     } else {
       const downloaded = await downloadObject(entry.object, config, dependencies)
       const digest = await sha256(downloaded.body)
-      const stored = await ensureContentBody(
+      const { backupKey, uploaded } = await ensureContentBody(
         config,
         downloaded.body,
         digest,
         downloaded.contentType,
         dependencies,
+        // null = already looked up and missing; only undefined triggers a new lookup.
+        previous && contentAddressKey(digest.hex) === previous.backupKey ? previousHead : undefined,
       )
-      backupKey = stored.backupKey
-      digestHex = digest.hex
-      contentType = downloaded.contentType
-      uploaded = stored.uploaded
+      if (uploaded) uploadedBodyCount += 1
+      stored = { backupKey, sha256: digest.hex, contentType: downloaded.contentType }
     }
-    if (uploaded) uploadedBodyCount += 1
 
     backedObjects.push({
       sourcePath: entry.object.path,
-      backupKey,
+      backupKey: stored.backupKey,
       etag: entry.object.etag,
       bytes: entry.object.size,
-      sha256: digestHex,
+      sha256: stored.sha256,
       classification: entry.classification,
       ownerScope: entry.ownerScope,
-      contentType,
+      contentType: stored.contentType,
     })
   }
 
-  const totalBytes = backedObjects.reduce((sum, object) => sum + object.bytes, 0)
   const orphanCount = backedObjects.filter((object) => object.classification === 'unreferenced').length
   const referencedObjectCount = backedObjects.length - orphanCount
   const reusedBodyCount = backedObjects.length - uploadedBodyCount
@@ -2758,18 +2648,11 @@ async function executeBackup(
   }
 
   for (const object of backedObjects) {
-    const bodyDigest = new Uint8Array(object.sha256.match(/.{2}/g)?.map((value) => Number.parseInt(value, 16)) ?? [])
-    let head: R2HeadLike | null
-    try {
-      consumeSubrequest(dependencies)
-      head = await config.r2.head(object.backupKey)
-    } catch {
-      fail('r2_verify_failed')
-    }
+    const head = await readR2Head(config.r2, object.backupKey, dependencies)
     if (
       !head
       || head.size !== object.bytes
-      || !equalBytes(head.checksums.sha256, bodyDigest.buffer)
+      || !equalBytes(head.checksums.sha256, sha256Bytes(object.sha256))
     ) {
       fail('r2_checksum_failed')
     }
@@ -2873,6 +2756,9 @@ export async function runScheduledBackup(
 ): Promise<BackupRunResult> {
   const dependencies = createDefaultDependencies(overrides)
   const startedAt = dependencies.now()
+  const finish = (status: BackupRunResult['status'], code: BackupCode): BackupRunResult => (
+    emitRunResult(dependencies, createRunResult(dependencies, status, code, startedAt))
+  )
   let config: SourceConfig
   let enabled: boolean
 
@@ -2881,43 +2767,18 @@ export async function runScheduledBackup(
     startRunGuard(dependencies, startedAt)
     enabled = await readStorageBackupEnabled(config, dependencies)
   } catch (error) {
-    return emitRunResult(
-      dependencies,
-      createRunResult(dependencies, 'failed', failureCode(error), startedAt),
-    )
+    return finish('failed', failureCode(error))
   }
 
-  if (!enabled) {
-    return emitRunResult(
-      dependencies,
-      createRunResult(dependencies, 'disabled', 'backup_disabled', startedAt),
-    )
-  }
-
-
-  if (config.workersUsagePlan !== 'paid') {
-    return emitRunResult(
-      dependencies,
-      createRunResult(dependencies, 'failed', 'workers_paid_plan_required', startedAt),
-    )
-  }
+  if (!enabled) return finish('disabled', 'backup_disabled')
+  if (config.workersUsagePlan !== 'paid') return finish('failed', 'workers_paid_plan_required')
 
   let lease: LockLease | null = null
   let result: BackupRunResult
   try {
     const acquisition = await acquireLock(config, dependencies)
     lease = acquisition.lease
-    if (!lease) {
-      return emitRunResult(
-        dependencies,
-        createRunResult(
-          dependencies,
-          'skipped',
-          acquisition.skipCode ?? 'backup_locked',
-          startedAt,
-        ),
-      )
-    }
+    if (!lease) return finish('skipped', acquisition.skipCode ?? 'backup_locked')
     const completed = await executeBackup(config, lease, dependencies)
     result = createRunResult(
       dependencies,

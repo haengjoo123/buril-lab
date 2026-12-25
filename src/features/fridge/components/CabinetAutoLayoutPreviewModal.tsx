@@ -5,8 +5,8 @@ import { useFridgeStore } from '../../../store/fridgeStore';
 import type {
     CompatibilityPlanIssue,
     CompatibilityPlanPreview,
-    StoragePlacementGroup,
 } from '../../../types/fridge';
+import { getStorageGroupLabels } from '../../../utils/storageCompatibilityChecker';
 
 interface PlannedMove {
     itemId: string;
@@ -22,25 +22,6 @@ interface CabinetAutoLayoutPreviewModalProps {
     onCancel: () => void;
     onFocusIssue: (itemId: string) => void;
 }
-
-const STORAGE_GROUP_LABEL_KEYS: Record<StoragePlacementGroup, string> = {
-    FLAMMABLE: 'storage_group_flammable',
-    OXIDIZER: 'storage_group_oxidizer',
-    INORGANIC_ACID: 'storage_group_inorganic_acid',
-    ORGANIC_ACID: 'storage_group_organic_acid',
-    BASE: 'storage_group_base',
-    TOXIC_CYANIDE: 'storage_group_cyanide',
-    TOXIC_SULFIDE: 'storage_group_sulfide',
-    TOXIC_AZIDE: 'storage_group_azide',
-    ACUTE_TOXIC: 'storage_group_acute_toxic',
-    WATER_REACTIVE: 'storage_group_water_reactive',
-    PYROPHORIC: 'storage_group_pyrophoric',
-    EXPLOSIVE: 'storage_group_explosive',
-    ORGANIC_PEROXIDE: 'storage_group_organic_peroxide',
-    COMPRESSED_GAS: 'storage_group_compressed_gas',
-    ORGANIC_SOLVENT: 'storage_group_organic_solvent',
-    GENERAL: 'storage_group_general',
-};
 
 function SummaryCard({
     label,
@@ -139,7 +120,8 @@ function IssueList({
                                     </div>
                                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                                         <span className="rounded-full bg-white px-2 py-0.5 font-medium text-slate-600">
-                                            {t(STORAGE_GROUP_LABEL_KEYS[issue.group])}
+                                            {/* The helper leaves GENERAL out. */}
+                                            {t(getStorageGroupLabels([issue.group])[0] ?? 'storage_group_general')}
                                         </span>
                                     </div>
                                 </div>

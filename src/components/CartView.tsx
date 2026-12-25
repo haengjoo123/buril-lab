@@ -22,14 +22,17 @@ import {
     X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { MAX_PARKED_WASTE_BATCHES, useWasteStore } from '../store/useWasteStore';
+import { hasBatchContent, MAX_PARKED_WASTE_BATCHES, useWasteStore } from '../store/useWasteStore';
 import { useLabStore } from '../store/useLabStore';
+import { extractHCodes } from '../utils/chemicalAnalyzer';
+import { wrapTabFocus } from '../utils/focusTrap';
 import {
     deriveWasteAmountFromComponentVolumes,
     getAllowedAmountUnits,
     getWasteAcidBasePresence,
     matrixContradictsComponentEvidence,
     needsAlkalineCyanideCheck,
+    solutionVolumeToMl,
 } from '../utils/wasteBatch';
 import {
     getWastePolicyEscalationDetails,
@@ -44,10 +47,10 @@ import { recordWasteHandlingV2, type WasteHandlingReceipt } from '../services/wa
 import { translateGHS } from '../data/ghsCodes';
 import {
     isChemicalEnrichmentEnabled,
-    isPhPredictionEnabled,
     isWasteContainersEnabled,
     isContainerContentCheckEnabled,
 } from '../config/featureFlags';
+import { isPhPredictionEnabled } from '../config/phPredictionFlag';
 import { useContainerSelection } from '../features/wasteContainers/useContainerSelection';
 import { ContainerDepositPicker } from '../features/wasteContainers/ContainerDepositPicker';
 import { ContainerContentCheckNotice } from '../features/wasteContainers/ContainerContentCheckNotice';
@@ -237,19 +240,10 @@ const createRequestId = (): string => {
     return `00000000-0000-4000-8000-${Date.now().toString().padStart(12, '0').slice(-12)}`;
 };
 
-const extractHCodes = (statements: string[] | undefined): string[] =>
-    Array.from(new Set((statements ?? []).flatMap((statement) => statement.match(/H\d{3}/g) ?? [])));
-
 const isInvalidConcentrationText = (rawValue: string | undefined): boolean => {
     if (rawValue === undefined || rawValue.trim() === '') return false;
     const value = Number(rawValue);
     return !Number.isFinite(value) || value <= 0;
-};
-
-const normalizeSolutionVolumeMl = (value: number, unit: WasteSolutionVolumeUnit): number => {
-    if (unit === 'L') return value * 1_000;
-    if (unit === 'uL') return value / 1_000;
-    return value;
 };
 
 const splitHazardLabel = (value: string): { code: string | null; description: string } => {
@@ -258,6 +252,9 @@ const splitHazardLabel = (value: string): { code: string | null; description: st
         ? { code: match[1].toUpperCase(), description: match[2] }
         : { code: null, description: value };
 };
+
+const distinctComponentNames = (components: WasteBatchDraft['components']): string[] =>
+    Array.from(new Set(components.map((component) => component.chemical.name.trim()).filter(Boolean)));
 
 const focusableSelector = [
     'button:not([disabled])',
@@ -313,7 +310,6 @@ export const CartView: React.FC<CartViewProps> = ({
     const clearCart = useWasteStore((state) => state.clearCart);
 
     const dialogRef = useRef<HTMLDivElement>(null);
-    const openerRef = useRef<HTMLElement | null>(null);
     const onCloseRef = useRef(onClose);
     const requestIdRef = useRef<string | null>(null);
     const requestFingerprintRef = useRef<string | null>(null);
@@ -416,15 +412,7 @@ export const CartView: React.FC<CartViewProps> = ({
         if (isBatchMenuOpen) batchMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }, [isBatchMenuOpen]);
 
-    const activeBatchHasContent = batch.components.length > 0
-        || batch.matrix !== 'unknown'
-        || batch.totalAmount.value !== null
-        || batch.totalAmount.isUnknown
-        || batch.measuredPhStatus !== 'not_required'
-        || batch.mixingState !== 'unknown'
-        || batch.additionalComponentsStatus !== undefined
-        || batch.fluorideContainerStatus !== undefined
-        || batch.incidentContext !== 'none';
+    const activeBatchHasContent = hasBatchContent(batch);
 
     const parkBatchAndStartNew = () => {
         if (parkedBatches.length >= MAX_PARKED_WASTE_BATCHES) {
@@ -624,11 +612,7 @@ export const CartView: React.FC<CartViewProps> = ({
     const streamName = matchedStream
         ? (isKorean ? matchedStream.displayNameKo : matchedStream.displayNameEn)
         : (isKorean ? STREAM_NAMES_KO[decision.streamCode] : STREAM_NAMES_EN[decision.streamCode]);
-    const labelComponentNames = Array.from(new Set(
-        batch.components
-            .map((component) => component.chemical.name.trim())
-            .filter(Boolean),
-    )).join(', ');
+    const labelComponentNames = distinctComponentNames(batch.components).join(', ');
     const wasteHazardLabels = Array.from(new Set(decision.hazardFlags))
         .map((flag) => t(`waste_hazard_${flag}` as never));
     const rawGhsHazardStatements = batch.components
@@ -643,46 +627,18 @@ export const CartView: React.FC<CartViewProps> = ({
     const hasUnconfirmedHazardData = batch.components.some((component) =>
         component.ghsDataStatus !== 'verified' && !component.hazardDataConfirmedByUser
     );
-    const labelAmount = batch.totalAmount.isUnknown
+    const formatRecordedAmount = (amount: WasteBatchDraft['totalAmount']): string | null => amount.isUnknown
         ? t('waste_amount_unknown')
-        : batch.totalAmount.value !== null && batch.totalAmount.unit
-            ? batch.totalAmount.isApproximate
-                ? t('waste_label_amount_approximate_value', {
-                    value: batch.totalAmount.value,
-                    unit: batch.totalAmount.unit,
-                })
-                : `${batch.totalAmount.value} ${batch.totalAmount.unit}`
-            : t('waste_label_value_not_entered');
+        : amount.value !== null && amount.unit
+            ? amount.isApproximate
+                ? t('waste_label_amount_approximate_value', { value: amount.value, unit: amount.unit })
+                : `${amount.value} ${amount.unit}`
+            : null;
+    const labelAmount = formatRecordedAmount(batch.totalAmount) ?? t('waste_label_value_not_entered');
     const additionalLabelRequirements = (matchedStream?.labelRequirements ?? [])
         .filter((requirement) => !isStandardLabelRequirement(requirement));
-    const receiptStreamName = receipt
-        ? receipt.streamSnapshot.containerLabel
-            || (isKorean ? receipt.streamSnapshot.displayNameKo : receipt.streamSnapshot.displayNameEn)
-            || (isKorean ? STREAM_NAMES_KO[receipt.streamCode] : STREAM_NAMES_EN[receipt.streamCode])
-        : streamName;
-    const receiptStreamClassification = receipt
-        ? (isKorean ? receipt.streamSnapshot.displayNameKo : receipt.streamSnapshot.displayNameEn)
-            || (isKorean ? STREAM_NAMES_KO[receipt.streamCode] : STREAM_NAMES_EN[receipt.streamCode])
-        : streamName;
     const receiptComponentNames = receiptSummary?.componentNames ?? '';
-    const receiptAmount = receiptSummary?.amount;
-    const receiptAmountText = !receiptAmount
-        ? null
-        : receiptAmount.isUnknown
-            ? t('waste_amount_unknown')
-            : receiptAmount.value !== null && receiptAmount.unit
-                ? receiptAmount.isApproximate
-                    ? t('waste_label_amount_approximate_value', {
-                        value: receiptAmount.value,
-                        unit: receiptAmount.unit,
-                    })
-                    : `${receiptAmount.value} ${receiptAmount.unit}`
-                : null;
-    const requestPayloadFingerprint = useMemo(() => JSON.stringify({
-        batch,
-        decision,
-        memo: memo.trim(),
-    }), [batch, decision, memo]);
+    const receiptAmountText = receiptSummary ? formatRecordedAmount(receiptSummary.amount) : null;
     const aiContextFingerprint = useMemo(() => JSON.stringify({
         language: i18n.language,
         batch,
@@ -805,12 +761,9 @@ export const CartView: React.FC<CartViewProps> = ({
     }, [requestClose]);
 
     useEffect(() => {
-        openerRef.current = document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-
+        const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         return () => {
-            openerRef.current?.focus();
+            opener?.focus();
         };
     }, []);
 
@@ -830,21 +783,7 @@ export const CartView: React.FC<CartViewProps> = ({
                 return;
             }
             if (event.key !== 'Tab') return;
-            const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
-            if (focusable.length === 0) {
-                event.preventDefault();
-                dialog.focus();
-                return;
-            }
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
+            wrapTabFocus(event, dialog, focusableSelector);
         };
 
         document.addEventListener('keydown', handleKeyDown);
@@ -1098,7 +1037,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     phCatalogId: component.phCatalogId,
                     ghs: {
                         signalWord: component.chemical.ghs?.signal,
-                        hCodes: extractHCodes(component.chemical.ghs?.hazardStatements),
+                        hCodes: extractHCodes(component.chemical.ghs?.hazardStatements ?? []),
                         hazardStatements: component.chemical.ghs?.hazardStatements,
                         pictograms: component.chemical.ghs?.pictograms,
                         dataStatus: component.ghsDataStatus,
@@ -1260,7 +1199,7 @@ export const CartView: React.FC<CartViewProps> = ({
             // The container is deliberately not part of the fingerprint: if a first attempt
             // committed but its response was lost, retrying with the same request id cannot
             // create a second deposit; the server rejects moving it into another container.
-            const attemptFingerprint = `${handlingAction}:${requestPayloadFingerprint}`;
+            const attemptFingerprint = `${handlingAction}:${JSON.stringify({ batch: batchSnapshot, decision, memo: memo.trim() })}`;
             if (requestFingerprintRef.current !== attemptFingerprint) {
                 requestIdRef.current = createRequestId();
                 requestFingerprintRef.current = attemptFingerprint;
@@ -1292,11 +1231,7 @@ export const CartView: React.FC<CartViewProps> = ({
                 },
             });
             setReceiptSummary({
-                componentNames: Array.from(new Set(
-                    batchSnapshot.components
-                        .map((component) => component.chemical.name.trim())
-                        .filter(Boolean),
-                )).join(' + '),
+                componentNames: distinctComponentNames(batchSnapshot.components).join(' + '),
                 amount: batchSnapshot.totalAmount,
             });
             setReceipt(result);
@@ -1384,6 +1319,8 @@ export const CartView: React.FC<CartViewProps> = ({
     ) : null;
 
     if (receipt) {
+        const receiptStreamClassification = (isKorean ? receipt.streamSnapshot.displayNameKo : receipt.streamSnapshot.displayNameEn)
+            || (isKorean ? STREAM_NAMES_KO[receipt.streamCode] : STREAM_NAMES_EN[receipt.streamCode]);
         return (
             <div className="adaptive-overlay fixed inset-0 z-50 flex items-end justify-center wide:items-center">
                 <button className="absolute inset-0 bg-black/50" onClick={onClose} aria-label={t('close')} />
@@ -1429,7 +1366,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                 <dt className="text-slate-500">{t('waste_destination')}</dt>
                                 <dd className="text-right font-semibold text-slate-900 dark:text-white">
                                     {receipt.streamSnapshot.containerLabel && (
-                                        <span className="block">{receiptStreamName}</span>
+                                        <span className="block">{receipt.streamSnapshot.containerLabel}</span>
                                     )}
                                     {receipt.streamSnapshot.location && (
                                         <span className={`block ${receipt.streamSnapshot.containerLabel
@@ -1484,6 +1421,19 @@ export const CartView: React.FC<CartViewProps> = ({
             </div>
         );
     }
+
+    const compatibilityCards = compatibilityWarnings.map((warning, index) => (
+        <div
+            key={`${warning.ruleId}-${index}`}
+            className={`rounded-xl border p-3 text-sm ${warning.severity === 'DANGER'
+                ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100'
+                : 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-100'
+            }`}
+        >
+            <p className="font-semibold">{warning.chemicalA} + {warning.chemicalB}</p>
+            <p className="mt-1">{t(warning.messageKey as never)}</p>
+        </div>
+    ));
 
     return (
         <div className="adaptive-overlay fixed inset-0 z-50 flex items-end justify-center wide:items-stretch wide:justify-end">
@@ -1725,9 +1675,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                                         ].filter(Boolean).join(' · ')}
                                                     </p>
                                                 )}
-                                                {(activeStep === 'components' || activeStep === 'amounts') && (
-                                                    <WasteComponentRegulationChips component={component} />
-                                                )}
+                                                <WasteComponentRegulationChips component={component} />
                                                 {activeStep === 'components'
                                                     && shouldOfferPhCatalogForm(isPhPredictionEnabled, batch.matrix, component)
                                                     && getPhCatalogFormLabel(component.phCatalogId, i18n.language) && (
@@ -1935,7 +1883,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                                                         ? {
                                                                             value,
                                                                             unit,
-                                                                            normalizedMl: normalizeSolutionVolumeMl(value, unit),
+                                                                            normalizedMl: solutionVolumeToMl(value, unit),
                                                                         }
                                                                         : undefined,
                                                                 });
@@ -1958,7 +1906,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                                                         solutionVolume: {
                                                                             ...component.solutionVolume,
                                                                             unit,
-                                                                            normalizedMl: normalizeSolutionVolumeMl(component.solutionVolume.value, unit),
+                                                                            normalizedMl: solutionVolumeToMl(component.solutionVolume.value, unit),
                                                                         },
                                                                     });
                                                                 }
@@ -2308,18 +2256,7 @@ export const CartView: React.FC<CartViewProps> = ({
                             <h3 id="component-compatibility-title" className="font-bold text-slate-900 dark:text-white">
                                 {t('compat_title')}
                             </h3>
-                            {compatibilityWarnings.map((warning, index) => (
-                                <div
-                                    key={`early-${warning.ruleId}-${index}`}
-                                    className={`rounded-xl border p-3 text-sm ${warning.severity === 'DANGER'
-                                        ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100'
-                                        : 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-100'
-                                    }`}
-                                >
-                                    <p className="font-semibold">{warning.chemicalA} + {warning.chemicalB}</p>
-                                    <p className="mt-1">{t(warning.messageKey as never)}</p>
-                                </div>
-                            ))}
+                            {compatibilityCards}
                         </section>
                     )}
                         </>
@@ -2478,7 +2415,6 @@ export const CartView: React.FC<CartViewProps> = ({
                                                     activeSolutionComponent.cartLineId,
                                                     solventClassConflict.requestedClass,
                                                 );
-                                                setSolventClassConflict(null);
                                             }}
                                             className="min-h-11 rounded-lg border border-orange-400 bg-white px-2 text-xs font-bold text-orange-900 dark:bg-slate-950 dark:text-orange-100"
                                         >
@@ -2790,7 +2726,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                             {t('waste_total_amount_override_help')}
                                         </p>
                                     )}
-                                    {!hasComponentVolumeTotal && batch.components.length > 0 &&
+                                    {!hasComponentVolumeTotal &&
                                         batch.matrix !== 'unknown' && batch.matrix !== 'solid_slurry' && (
                                         <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-300">
                                             {t('waste_total_amount_component_volume_missing_help')}
@@ -2798,7 +2734,7 @@ export const CartView: React.FC<CartViewProps> = ({
                                     )}
                             </section>
 
-                            {batch.components.length > 0 && batch.mixingState === 'separate' && (
+                            {batch.mixingState === 'separate' && (
                                 <section
                                     id={BATCH_SECTION_IDS.mixing_state}
                                     aria-labelledby="waste-legacy-separate-title"
@@ -3040,18 +2976,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     {compatibilityWarnings.length > 0 && (
                         <section aria-labelledby="compatibility-title" className="space-y-2">
                             <h3 id="compatibility-title" className="font-bold text-slate-900 dark:text-white">{t('compat_title')}</h3>
-                            {compatibilityWarnings.map((warning, index) => (
-                                <div
-                                    key={`${warning.ruleId}-${index}`}
-                                    className={`rounded-xl border p-3 text-sm ${warning.severity === 'DANGER'
-                                        ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100'
-                                        : 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-100'
-                                    }`}
-                                >
-                                    <p className="font-semibold">{warning.chemicalA} + {warning.chemicalB}</p>
-                                    <p className="mt-1">{t(warning.messageKey as never)}</p>
-                                </div>
-                            ))}
+                            {compatibilityCards}
                         </section>
                     )}
 

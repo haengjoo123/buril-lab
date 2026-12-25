@@ -1,6 +1,7 @@
 import { appendFile, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from './write-release-manifest.mjs'
 
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/
 const MAX_DEPLOYMENT_PAYLOAD_BYTES = 5 * 1024 * 1024
@@ -16,19 +17,6 @@ const DEPLOYMENT_TARGETS = Object.freeze({
     pagesApex: 'buril-lab.pages.dev',
   }),
 })
-
-function parseArgs(argv) {
-  const values = new Map()
-  for (let index = 0; index < argv.length; index += 1) {
-    const name = argv[index]
-    if (!name.startsWith('--')) throw new Error(`Unexpected argument: ${name}`)
-    const value = argv[index + 1]
-    if (!value || value.startsWith('--')) throw new Error(`Missing value for ${name}`)
-    values.set(name.slice(2), value)
-    index += 1
-  }
-  return values
-}
 
 function deploymentCommit(deployment) {
   return deployment?.deployment_trigger?.metadata?.commit_hash || null

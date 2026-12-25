@@ -6,6 +6,18 @@ import i18n from '../../../locales/i18n'
 import type { ImportContext, ImportDraftRow, ImportField, ImportIssue, ValidatedImportRow } from './types'
 
 export const token = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s_\-().:：/]+/g, '')
+/** Places by normalized name; several places can share one name. */
+const indexPlaces = <T extends { name: string }>(places: T[]) => {
+  const byToken = new Map<string, T[]>()
+  for (const place of places) {
+    const key = token(place.name)
+    const same = byToken.get(key)
+    if (same) same.push(place)
+    else byToken.set(key, [place])
+  }
+  return byToken
+}
+interface PlaceIndex { cabinets: Map<string, ImportContext['cabinets']>; locations: Map<string, ImportContext['locations']> }
 const aliases: Partial<Record<ImportField, string[]>> = {
   name: ['name', '이름', '시약명', '품명', '품목명', '제품명', '화학물질명', '물질명', 'reagent', 'chemical', 'chemical name', 'product name'],
   brand: ['brand', 'manufacturer', 'maker', '브랜드', '제조사', '제조회사', '제조업체'],
@@ -56,7 +68,7 @@ export function buildDuplicateIndex(existing: ImportContext['existing']): Map<st
   for (const item of existing) { const key = duplicateKey(item); const ids = result.get(key) || []; ids.push(item.id); result.set(key, ids) }
   return result
 }
-export function validateImportRow(row: ImportDraftRow, context: ImportContext, index = buildDuplicateIndex(context.existing)): ValidatedImportRow {
+function validateImportRow(row: ImportDraftRow, places: PlaceIndex, index: Map<string, string[]>): ValidatedImportRow {
   const fields = row.fields
   const issues: ImportIssue[] = []
   const add = (field: ImportField | undefined, code: string, message: string) => issues.push({ field, code, message })
@@ -65,13 +77,15 @@ export function validateImportRow(row: ImportDraftRow, context: ImportContext, i
   const quantity = parseImportQuantity(fields.quantity || '')
   if (quantity === null) add('quantity', 'quantity', i18n.t('inv_issue_quantity'))
   if (quantity === 0) add('quantity', 'zero', i18n.t('inv_issue_zero_qty'))
-  const capacity = parseCapacityMeasurement(fields.capacity).rawText || ''
-  if (capacity && parseCapacityMeasurement(capacity).numericValue === null) add('capacity', 'capacity', i18n.t('inv_issue_capacity'))
+  const parsedCapacity = parseCapacityMeasurement(fields.capacity)
+  const capacity = parsedCapacity.rawText || ''
+  if (capacity && parsedCapacity.numericValue === null) add('capacity', 'capacity', i18n.t('inv_issue_capacity'))
   const cas = fields.cas_number?.trim() || ''
   if (cas && !normalizeCasNumber(cas)) add('cas_number', 'cas', i18n.t('inv_issue_cas'))
   const location = fields.storage_location?.trim() || ''
-  const cabinets = context.cabinets.filter(item => token(item.name) === token(location))
-  const locations = context.locations.filter(item => token(item.name) === token(location))
+  const placeKey = token(location)
+  const cabinets = places.cabinets.get(placeKey) ?? []
+  const locations = places.locations.get(placeKey) ?? []
   const explicitCabinet = /^(cabinet|시약장|캐비넷)$/i.test(fields.storage_type?.trim() || '')
   const explicitOther = /^(other|기타|기타보관)$/i.test(fields.storage_type?.trim() || '')
   if (fields.storage_type?.trim() && !explicitCabinet && !explicitOther) add('storage_type', 'storage_type', i18n.t('inv_issue_storage_type'))
@@ -120,5 +134,6 @@ export function validateImportRows(rows: ImportDraftRow[], context: ImportContex
     const ids = seen.get(key) || []; ids.push(row.id); seen.set(key, ids)
   }
   for (const [key, ids] of seen) if (ids.length > 1) index.set(key, [...(index.get(key) || []), ...ids])
-  return rows.map(row => validateImportRow(row, context, index))
+  const places = { cabinets: indexPlaces(context.cabinets), locations: indexPlaces(context.locations) }
+  return rows.map(row => validateImportRow(row, places, index))
 }

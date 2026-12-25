@@ -21,7 +21,6 @@ export interface SearchOptions {
     limit?: number;
     brandFilter?: string;
     sortBy?: SortOption;
-    exactProductNumber?: boolean;
 }
 
 export interface SearchResult {
@@ -34,7 +33,7 @@ export interface SearchResult {
  * Enhanced search with filtering and sorting
  */
 export async function searchMediaProductsAdvanced(options: SearchOptions): Promise<SearchResult> {
-    const { query, limit = 20, brandFilter, sortBy = 'relevance', exactProductNumber = false } = options;
+    const { query, limit = 20, brandFilter, sortBy = 'relevance' } = options;
 
     if (!query.trim()) {
         return { products: [], brands: [], totalCount: 0 };
@@ -46,7 +45,7 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
         // A term that could be a product number is looked up as one. Most such
         // terms are ordinary names or CAS numbers that match no product number,
         // so this runs alongside the name search below instead of ahead of it.
-        const numberQuery = exactProductNumber || /^[A-Za-z0-9-]+$/.test(searchTerm)
+        const numberQuery = /^[A-Za-z0-9-]+$/.test(searchTerm)
             ? supabase
                 .from('products')
                 .select('*')
@@ -54,13 +53,16 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
                 .limit(limit)
             : null;
 
+        // Quoted, because names such as "1,4-dioxane" and "copper(II)" contain
+        // characters that would otherwise end the value inside or=(...).
+        const pattern = `"%${searchTerm.replace(/["\\]/g, '\\$&')}%"`;
+        const nameOrBrand = `product_name.ilike.${pattern},brand.ilike.${pattern}`;
+
         // Build product query
         let queryBuilder = supabase.from('products').select('*', { count: 'exact' });
 
         // Search condition
-        queryBuilder = queryBuilder.or(
-            `product_name.ilike.%${searchTerm}%,brand.ilike.%${searchTerm}%`
-        );
+        queryBuilder = queryBuilder.or(nameOrBrand);
 
         // Brand filter
         if (brandFilter && brandFilter !== 'all') {
@@ -91,9 +93,7 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
         // Build separate query to get ALL brands matching the search term
         // This ensures the filter dropdown shows all relevant brands, not just those in the current page
         let brandQuery = supabase.from('products').select('brand');
-        brandQuery = brandQuery.or(
-            `product_name.ilike.%${searchTerm}%,brand.ilike.%${searchTerm}%`
-        );
+        brandQuery = brandQuery.or(nameOrBrand);
         brandQuery = brandQuery.not('brand', 'is', null);
         // We do NOT apply the brandFilter or limit to this query
 

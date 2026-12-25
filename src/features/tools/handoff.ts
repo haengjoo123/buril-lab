@@ -5,14 +5,14 @@ import type { ToolId } from "./registry";
  * snapshot: the receiving tool copies it into its own inputs when the user
  * accepts, and nothing stays linked to the source afterwards.
  */
-export type HandoffKind =
-  | "molecular-weight"
-  | "concentration"
-  | "cell-density"
-  | "volume"
-  | "mass"
-  | "count"
-  | "table";
+const kinds = [
+  "molecular-weight",
+  "concentration",
+  "cell-density",
+  "count",
+  "table",
+] as const;
+export type HandoffKind = (typeof kinds)[number];
 export interface Handoff {
   kind: HandoffKind;
   /** The number itself; `table` handoffs carry their rows in `rows`. */
@@ -24,22 +24,13 @@ export interface Handoff {
   source: ToolId;
   rows?: string[][];
 }
-const kinds: readonly string[] = [
-  "molecular-weight",
-  "concentration",
-  "cell-density",
-  "volume",
-  "mass",
-  "count",
-  "table",
-];
 /** Reads a handoff out of untyped router state; anything else is ignored. */
 export function readHandoff(state: unknown): Handoff | null {
   const candidate = (state as { toolHandoff?: Partial<Handoff> } | null)
     ?.toolHandoff;
   return candidate &&
     typeof candidate.kind === "string" &&
-    kinds.includes(candidate.kind) &&
+    (kinds as readonly string[]).includes(candidate.kind) &&
     typeof candidate.value === "number" &&
     Number.isFinite(candidate.value) &&
     typeof candidate.unit === "string" &&

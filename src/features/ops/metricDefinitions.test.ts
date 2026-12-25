@@ -1,14 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { translations } from '../../locales/translations'
-import { METRIC_DEFINITIONS, getMetricDefinition, metricsInGroup } from './metricDefinitions'
+import { METRIC_DEFINITIONS, metricsInGroup } from './metricDefinitions'
 import { SMALL_SAMPLE_MIN } from './opsHomeTasks'
 
 describe('operator metric definitions', () => {
   it('gives every metric a unique id', () => {
     const ids = METRIC_DEFINITIONS.map((definition) => definition.id)
     expect(new Set(ids).size).toBe(ids.length)
-    for (const id of ids) expect(getMetricDefinition(id).id).toBe(id)
   })
 
   it('has a Korean and an English label and definition for every metric', () => {

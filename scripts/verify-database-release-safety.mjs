@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const defaultRepoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
 export const BASELINE_FILE = '20260824000000_production_baseline.sql'
-export const BASELINE_VERSION = '20260824000000'
 export const EXPECTED_BASELINE_SHA256 = '4dff32df8daae096e55136010872f58f5d5b9b2e345576e5a3a3b915beb28821'
 export const EXPECTED_LEGACY_ARCHIVE_SHA256 = 'e941ec312dc16580124e9112778aeb9304431659af785eda4dcbf66b5e0f558c'
 export const EXPECTED_LEGACY_SQL_COUNT = 50

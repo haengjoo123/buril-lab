@@ -13,6 +13,7 @@ import {
     normalizeInspectionResults,
     type InspectionResults,
 } from '../features/dailyInspection/inspectionSummary';
+import { errorMessageOf } from '../utils/rowValues';
 
 export interface DailyInspectionRecord {
     id: string;
@@ -41,9 +42,7 @@ export class DailyInspectionError extends Error {
 
 export function toDailyInspectionError(error: unknown): DailyInspectionError {
     if (error instanceof DailyInspectionError) return error;
-    const message = error && typeof error === 'object' && 'message' in error
-        ? String((error as { message?: unknown }).message ?? '')
-        : String(error ?? '');
+    const message = errorMessageOf(error);
     const code: DailyInspectionErrorCode = message.includes('DAILY_INSPECTION_ACCESS_DENIED')
         ? 'access_denied'
         : message.includes('DAILY_INSPECTION_INVALID_INPUT') ? 'invalid_input' : 'unknown';

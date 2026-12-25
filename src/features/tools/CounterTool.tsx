@@ -32,6 +32,7 @@ import {
   need,
   plainNumber,
   toolColors,
+  trapTab,
   useExportName,
   useText,
   useToolData,
@@ -215,6 +216,16 @@ export default function CounterTool() {
     return seen;
   };
   /**
+   * Replaces the list of counters. Ones stored before multi-item counters are
+   * converted, so the old list is cleared with it.
+   */
+  const writeGroups = (update: (groups: CountGroup[]) => CountGroup[]) =>
+    set((old) => ({
+      ...old,
+      counters: [],
+      groups: update(counterGroups(old, toolColors)),
+    }));
+  /**
    * A change to the counts. One that would change nothing (− at zero, undo
    * with nothing to undo) is not written, so it does not cost a save. A real
    * one is announced to screen readers and felt as a vibration.
@@ -301,22 +312,9 @@ export default function CounterTool() {
     enterFocusMode();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setFocus(false);
-      else if (event.key === "Tab") {
-        const buttons = Array.from(
-          focusRef.current?.querySelectorAll<HTMLElement>(
-            "button:not(:disabled),input"
-          ) ?? []
-        );
-        const first = buttons[0],
-          last = buttons.at(-1);
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      } else onWindowKey(event);
+      else if (event.key === "Tab")
+        trapTab(event, focusRef.current, "button:not(:disabled),input");
+      else onWindowKey(event);
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -355,20 +353,16 @@ export default function CounterTool() {
   const createSingle = () => {
     const id = crypto.randomUUID(),
       name = `${t("카운터", "Counter")} ${groups.length + 1}`;
-    set((old) => ({
-      ...old,
-      counters: [],
-      groups: [
-        ...counterGroups(old, toolColors),
-        {
-          id,
-          name,
-          items: [
-            { id: crypto.randomUUID(), name, value: 0, color: toolColors[0] },
-          ],
-        },
-      ],
-    }));
+    writeGroups((list) => [
+      ...list,
+      {
+        id,
+        name,
+        items: [
+          { id: crypto.randomUUID(), name, value: 0, color: toolColors[0] },
+        ],
+      },
+    ]);
     open(id);
   };
   const removeEntry = (entry: CountItem, index: number) => {
@@ -380,26 +374,18 @@ export default function CounterTool() {
     offerUndo(
       t(`‘${name}’ 항목을 삭제했습니다.`, `Item “${name}” removed.`),
       () =>
-        set((old) => ({
-          ...old,
-          counters: [],
-          groups: counterGroups(old, toolColors).map((group) =>
+        writeGroups((list) =>
+          list.map((group) =>
             group.id === groupId ? insertItem(group, entry, index) : group
-          ),
-        }))
+          )
+        )
     );
   };
   const removeCounter = () => {
     if (!active) return;
     const removed = active,
       index = groups.indexOf(active);
-    set((old) => ({
-      ...old,
-      counters: [],
-      groups: counterGroups(old, toolColors).filter(
-        (group) => group.id !== removed.id
-      ),
-    }));
+    writeGroups((list) => list.filter((group) => group.id !== removed.id));
     setActiveId("");
     setConfirmReset(false);
     setEditingId("");
@@ -408,12 +394,7 @@ export default function CounterTool() {
         `‘${removed.name}’ 카운터를 삭제했습니다.`,
         `Counter “${removed.name}” deleted.`
       ),
-      () =>
-        set((old) => ({
-          ...old,
-          counters: [],
-          groups: insertGroup(counterGroups(old, toolColors), removed, index),
-        }))
+      () => writeGroups((list) => insertGroup(list, removed, index))
     );
   };
   const keys: [combo: string, effect: string][] = multi
@@ -832,14 +813,10 @@ export default function CounterTool() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const id = crypto.randomUUID();
-                set((old) => ({
-                  ...old,
-                  counters: [],
-                  groups: [
-                    ...counterGroups(old, toolColors),
-                    { id, name: draftName.trim(), items: draftItems },
-                  ],
-                }));
+                writeGroups((list) => [
+                  ...list,
+                  { id, name: draftName.trim(), items: draftItems },
+                ]);
                 setCreating(false);
                 open(id);
               }}

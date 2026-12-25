@@ -1,9 +1,10 @@
-import { Suspense, useLayoutEffect, type ReactNode } from 'react'
+import { useLayoutEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
-import { ArrowLeft, BarChart3, Building2, Inbox, LayoutDashboard, Loader2, LogOut, UserCircle } from 'lucide-react'
+import { ArrowLeft, BarChart3, Building2, Inbox, LayoutDashboard, LogOut, UserCircle } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import logo from '../../assets/burillab_app_icon.png'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { FeedbackInboxView } from '../admin/FeedbackInboxView'
 import { OpsAnalyticsView } from './OpsAnalyticsView'
 import { OpsHomeView } from './OpsHomeView'
@@ -62,24 +63,18 @@ function getDescriptionKey(section: OpsSection): string {
   return 'ops_console_desc_overview'
 }
 
-function OpsFallback() {
-  return (
-    <div className="flex min-h-[18rem] items-center justify-center">
-      <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
-    </div>
-  )
-}
-
 function renderSection(
   section: OpsSection,
   navigate: (path: string) => void,
   consoleData: OpsConsoleData,
 ): ReactNode {
-  if (section === 'analytics') return <OpsAnalyticsView />
+  let screen: ReactNode
+  if (section === 'analytics') screen = <OpsAnalyticsView />
   // Both screens hand their list to the console, so the badges follow each approval or status change.
-  if (section === 'centers') return <SafetyCenterApprovalsView onItemsChange={consoleData.replaceCenters} />
-  if (section === 'feedback') return <FeedbackInboxView onItemsChange={consoleData.replaceFeedback} />
-  return <OpsHomeView data={consoleData} onNavigate={navigate} />
+  else if (section === 'centers') screen = <SafetyCenterApprovalsView onItemsChange={consoleData.replaceCenters} />
+  else if (section === 'feedback') screen = <FeedbackInboxView onItemsChange={consoleData.replaceFeedback} />
+  else screen = <OpsHomeView data={consoleData} onNavigate={navigate} />
+  return <ErrorBoundary placement="content" resetKey={section}>{screen}</ErrorBoundary>
 }
 
 /**
@@ -255,9 +250,7 @@ export function OpsConsoleView({ userEmail, onSignOut, onExitToApp }: OpsConsole
           </nav>
 
           <main className="min-h-0 flex-1 overflow-y-auto bg-slate-50">
-            <Suspense fallback={<OpsFallback />}>
-              {renderSection(activeSection, navigate, consoleData)}
-            </Suspense>
+            {renderSection(activeSection, navigate, consoleData)}
           </main>
         </div>
       </div>

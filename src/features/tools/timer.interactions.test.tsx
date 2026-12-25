@@ -488,6 +488,39 @@ describe("alarm", () => {
     });
     expect(shown(element)).toEqual(["Noon", "Soon"]);
   });
+  // Typing 2027 into the year reports the years 2, 20 and 202 on the way.
+  it("saves a typed date once its year is complete", async () => {
+    const snoozeUntil = new Date(START + 300000).toISOString();
+    const { element, getDoc } = await mount(<AlarmTool />, "alarm", {
+      alarms: [alarm({ at: iso(10), snoozeUntil })],
+    });
+    const first = () => (getDoc().data.alarms as Alarm[])[0];
+    const date = fields(element, "Date and time (device timezone)")[0];
+    for (const year of ["0002", "0020", "0202"]) {
+      await type(date, `${year}-11-09T10:00`);
+      // What is typed stays in the field; the alarm keeps its time and snooze.
+      expect(date.value).toBe(`${year}-11-09T10:00`);
+      expect(first()).toMatchObject({ at: iso(10), snoozeUntil });
+    }
+    await type(date, "2027-11-09T10:00");
+    expect(first().at).toBe(new Date(2027, 10, 9, 10).toISOString());
+    expect(first().snoozeUntil).toBeUndefined();
+    expect(date.value).toBe("2027-11-09T10:00");
+  });
+  it("shows the saved date again when the field is left half typed", async () => {
+    const { element, getDoc } = await mount(<AlarmTool />, "alarm", {
+      alarms: [alarm({})],
+    });
+    const date = fields(element, "Date and time (device timezone)")[0];
+    for (const value of ["0202-11-09T12:00", ""]) {
+      await act(() => date.focus());
+      await type(date, value);
+      expect(date.value).toBe(value);
+      await act(() => date.blur());
+      expect(date.value).toBe("2026-11-09T12:00");
+    }
+    expect((getDoc().data.alarms as Alarm[])[0].at).toBe(iso(12));
+  });
   it("snoozes an alarm that just rang, as a one-off that can be cancelled", async () => {
     const { element, getDoc } = await mount(<AlarmTool />, "alarm", {
       alarms: [

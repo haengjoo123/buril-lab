@@ -48,7 +48,7 @@ export function AdaptivePaneLayout({ layout: { attachContainer, twoPane, columns
     data-hinge={Boolean(columns)} className={`adaptive-panes ${className}`}
     style={{ ...style, '--pane-columns': columns } as CSSProperties}>
     {!twoPane && activePane === 'detail' && onBack && <button type="button" className="adaptive-back"
-      onClick={onBack}><ArrowLeft size={18} />{t('adaptive_back_to_list', { defaultValue: '목록으로' })}</button>}
+      onClick={onBack}><ArrowLeft size={18} />{t('adaptive_back_to_list')}</button>}
     {children}
   </div>;
 }

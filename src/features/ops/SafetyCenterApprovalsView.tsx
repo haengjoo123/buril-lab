@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { Building2, CheckCircle2, Clock, ExternalLink, FileText, Loader2, MailCheck, MailWarning, RefreshCw, Search, XCircle } from 'lucide-react'
@@ -13,8 +13,9 @@ import {
   type SafetyCenterRejectReview,
 } from '../../services/opsAdminService'
 import type { SafetyCenterStatus } from '../safety-center/types'
+import { formatMediumDateTime } from '../../utils/dateText'
 import { OpsAccessNotice } from './OpsAccessNotice'
-import { getOpsAccessProblem, type OpsAccessProblem } from './opsAccess'
+import { useOperatorList } from './useOperatorList'
 import {
   APPROVAL_WAIT_WARNING_DAYS,
   countApprovalsByStatus,
@@ -46,22 +47,6 @@ const DOCUMENT_ROLE = 'raw_exporter'
 
 const APPROVE_UNDO_MS = 10_000
 
-/**
- * Sign-in and MFA hold for every call, so they replace the screen. A missing role or an overdue
- * monthly review belongs to one role: only the list's own role (reader) hides the list.
- */
-function replacesScreen(problem: OpsAccessProblem, requiredRole: string): boolean {
-  return problem.issue === 'signed_out' || problem.issue === 'mfa_required'
-    || (problem.issue === 'review_required' && requiredRole === LIST_ROLE)
-}
-
-interface ActionNotice {
-  problem: OpsAccessProblem
-  requiredRole?: string
-  /** Re-runs the refused action. Without it, retry reloads the list. */
-  retry?: () => void
-}
-
 interface ConfirmTarget {
   item: SafetyCenterApprovalItem
   nextStatus: 'rejected' | 'pending'
@@ -85,24 +70,10 @@ function statusTone(status: SafetyCenterStatus): string {
   return 'bg-amber-50 text-amber-700 border-amber-100'
 }
 
-function formatDateTime(value: string | null, language: string): string {
-  if (!value) return '-'
-  return new Intl.DateTimeFormat(language.startsWith('ko') ? 'ko-KR' : 'en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value))
-}
-
 function formatFileSize(bytes: number | null): string {
   if (!bytes) return '-'
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
-}
-
-function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
-  const next = { ...record }
-  delete next[key]
-  return next
 }
 
 interface SafetyCenterApprovalsViewProps {
@@ -117,26 +88,18 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
   const { t, i18n } = useTranslation()
   const language = i18n.language || 'ko'
   const { showToast, toastElement } = useActionToast({ appearance: 'light' })
-  const [items, setItems] = useState<SafetyCenterApprovalItem[]>([])
-  /** The list after the latest change, ahead of the re-render, so changes that finish together build on each other. */
-  const itemsRef = useRef<SafetyCenterApprovalItem[]>([])
-  const [loadedAt, setLoadedAt] = useState(0)
-  const loadedAtRef = useRef(0)
-  /** Finished status changes so far, and the count at each center's latest one. */
-  const changeCountRef = useRef(0)
-  const changedAtRef = useRef(new Map<string, number>())
-  const onItemsChangeRef = useRef(onItemsChange)
-  const [isInitialLoading, setIsInitialLoading] = useState(true)
-  const [isRefreshing, setIsRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [screenProblem, setScreenProblem] = useState<OpsAccessProblem | null>(null)
-  const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null)
+  const {
+    items, loadedAt, isInitialLoading, isRefreshing, error, screenProblem, actionNotice, clearActionNotice,
+    updatingById, loadItems, changeStatus: sendStatusChange, reportActionError,
+  } = useOperatorList<SafetyCenterApprovalItem, SafetyCenterStatus>({
+    fetchItems: listSafetyCenterApprovals,
+    loadErrorMessage: t('ops_centers_load_failed'),
+    onItemsChange,
+  })
   const [searchParams, setSearchParams] = useSearchParams()
   const statusParam = searchParams.get('status')
   const statusFilter = parseStatusFilter(statusParam)
   const [keyword, setKeyword] = useState('')
-  /** Status each in-flight request is moving to, keyed by center id, so rows update independently. */
-  const [updatingById, setUpdatingById] = useState<Record<string, SafetyCenterStatus>>({})
   const [openingDocumentId, setOpeningDocumentId] = useState<string | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null)
   /** Rejection form in the confirm dialog; reset whenever the dialog opens or closes. */
@@ -144,71 +107,6 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
   const [rejectNote, setRejectNote] = useState('')
   const [rejectNoteTouched, setRejectNoteTouched] = useState(false)
   const rejectFormId = useId()
-  const hasLoadedRef = useRef(false)
-
-  useEffect(() => {
-    onItemsChangeRef.current = onItemsChange
-  }, [onItemsChange])
-
-  const commitItems = useCallback((next: SafetyCenterApprovalItem[], share: boolean) => {
-    itemsRef.current = next
-    setItems(next)
-    // Also after the screen is gone: an approval that finishes later must still reach the badges.
-    if (share) onItemsChangeRef.current?.(next, loadedAtRef.current)
-  }, [])
-
-  const loadItems = useCallback(async (mode: 'initial' | 'refresh' = 'refresh') => {
-    if (mode === 'initial') {
-      setIsInitialLoading(true)
-    } else {
-      setIsRefreshing(true)
-    }
-
-    setError(null)
-    const changesBefore = changeCountRef.current
-
-    try {
-      const listed = await listSafetyCenterApprovals()
-      // A status change that finished while the list was on its way is newer than the list's copy of that row.
-      const current = new Map(itemsRef.current.map((item) => [item.id, item]))
-      const nextItems = changeCountRef.current === changesBefore
-        ? listed
-        : listed.map((item) => ((changedAtRef.current.get(item.id) ?? 0) > changesBefore ? current.get(item.id) ?? item : item))
-      loadedAtRef.current = Date.now()
-      setLoadedAt(loadedAtRef.current)
-      commitItems(nextItems, true)
-      setScreenProblem(null)
-      setActionNotice(null)
-      hasLoadedRef.current = true
-    } catch (loadError) {
-      const problem = getOpsAccessProblem(loadError)
-      if (problem?.issue === 'rate_limited' && hasLoadedRef.current) {
-        // Keep the list the operator is working on; only this refresh was refused.
-        // A full-screen notice that is already showing switches to the wait message.
-        setScreenProblem((current) => (current ? problem : current))
-        setActionNotice({ problem })
-        return
-      }
-      if (problem) {
-        setScreenProblem(problem)
-        commitItems([], false)
-        return
-      }
-
-      setScreenProblem(null)
-      setError(t('ops_centers_load_failed'))
-    } finally {
-      if (mode === 'initial') {
-        setIsInitialLoading(false)
-      } else {
-        setIsRefreshing(false)
-      }
-    }
-  }, [commitItems, t])
-
-  useEffect(() => {
-    void loadItems('initial')
-  }, [loadItems])
 
   const setStatusFilter = useCallback((next: ApprovalStatusFilter) => {
     // Replace, not push: switching the filter should not fill the back button history.
@@ -270,47 +168,24 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
     }))
   }, [items, keyword, statusFilter])
 
-  function reportActionError(actionError: unknown, requiredRole: string, retry: () => void, fallbackMessage: string) {
-    const problem = getOpsAccessProblem(actionError)
-    if (!problem) {
-      showToast(fallbackMessage, { tone: 'error' })
-      return
-    }
-    if (replacesScreen(problem, requiredRole)) {
-      setScreenProblem(problem)
-      return
-    }
-    setActionNotice({
-      problem,
-      requiredRole: problem.issue === 'role_required' || problem.issue === 'review_required' ? requiredRole : undefined,
-      retry,
-    })
-  }
+  const formatDateTime = (value: string | null) => formatMediumDateTime(value, language.startsWith('ko') ? 'ko-KR' : 'en-US')
 
-  async function changeStatus(
+  function changeStatus(
     item: SafetyCenterApprovalItem,
     nextStatus: SafetyCenterStatus,
     retry: () => void,
     review?: SafetyCenterRejectReview,
-  ): Promise<SafetyCenterApprovalItem | null> {
-    setUpdatingById((prev) => ({ ...prev, [item.id]: nextStatus }))
-
-    try {
+  ) {
+    return sendStatusChange(
+      item.id,
+      nextStatus,
       // Only a rejection from the dialog carries a review. Undoing an approval back to rejected
       // sends none, so the database keeps (and the applicant sees again) the stored reason.
-      const updatedItem = await updateSafetyCenterApprovalStatus(item.id, nextStatus, review)
-      changeCountRef.current += 1
-      changedAtRef.current.set(item.id, changeCountRef.current)
-      // The status API returns the row without the list-only requester domain fields; keep them.
-      commitItems(itemsRef.current.map((current) => current.id === item.id ? { ...current, ...updatedItem } : current), true)
-      setActionNotice(null)
-      return updatedItem
-    } catch (updateError) {
-      reportActionError(updateError, STATUS_ROLE, retry, t('ops_centers_update_failed'))
-      return null
-    } finally {
-      setUpdatingById((prev) => withoutKey(prev, item.id))
-    }
+      () => updateSafetyCenterApprovalStatus(item.id, nextStatus, review),
+      (updateError) => reportActionError(updateError, STATUS_ROLE, retry, () => {
+        showToast(t('ops_centers_update_failed'), { tone: 'error' })
+      }),
+    )
   }
 
   async function undoApproval(item: SafetyCenterApprovalItem, previousStatus: SafetyCenterStatus) {
@@ -330,15 +205,9 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
     })
   }
 
-  function openConfirm(target: ConfirmTarget) {
-    setRejectReason(null)
-    setRejectNote('')
-    setRejectNoteTouched(false)
+  /** Opens the confirm dialog for a request, or closes it with null. Either way the rejection form starts empty. */
+  function changeConfirmTarget(target: ConfirmTarget | null) {
     setConfirmTarget(target)
-  }
-
-  function closeConfirm() {
-    setConfirmTarget(null)
     setRejectReason(null)
     setRejectNote('')
     setRejectNoteTouched(false)
@@ -350,7 +219,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
     review?: SafetyCenterRejectReview,
   ) {
     const updatedItem = await changeStatus(item, nextStatus, () => void applyConfirmedChange(item, nextStatus, review), review)
-    closeConfirm()
+    changeConfirmTarget(null)
     if (!updatedItem) return
 
     showToast(t(nextStatus === 'rejected' ? 'ops_centers_toast_rejected' : 'ops_centers_toast_pending', {
@@ -384,10 +253,10 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
     try {
       const { url } = await getSafetyCenterVerificationDocumentUrl(item.id)
       if (!documentWindow.closed) documentWindow.location.replace(url)
-      setActionNotice(null)
+      clearActionNotice()
     } catch (documentError) {
       documentWindow.close()
-      reportActionError(documentError, DOCUMENT_ROLE, () => void handleOpenDocument(item), t('ops_centers_document_link_failed'))
+      reportActionError(documentError, DOCUMENT_ROLE, () => void handleOpenDocument(item), () => showToast(t('ops_centers_document_link_failed'), { tone: 'error' }))
     } finally {
       setOpeningDocumentId(null)
     }
@@ -554,9 +423,9 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
                     {item.institution_name} · {item.institution_domain}
                   </p>
                   <div className="mt-3 grid gap-1 text-xs font-normal text-slate-500 md:grid-cols-2">
-                    <span>{t('ops_centers_requested_at', { value: formatDateTime(item.created_at, language) })}</span>
+                    <span>{t('ops_centers_requested_at', { value: formatDateTime(item.created_at) })}</span>
                     {item.approved_at && (
-                      <span>{t('ops_centers_approved_at', { value: formatDateTime(item.approved_at, language) })}</span>
+                      <span>{t('ops_centers_approved_at', { value: formatDateTime(item.approved_at) })}</span>
                     )}
                   </div>
                   {reviewReason && (
@@ -576,7 +445,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
                       <FileText className="h-4 w-4 shrink-0" />
                       <span className="truncate">
                         {hasVerificationDocument
-                          ? `${item.verification_document_name ?? t('ops_centers_document_default_name')} · ${formatFileSize(item.verification_document_size)} · ${formatDateTime(item.verification_document_uploaded_at, language)}`
+                          ? `${item.verification_document_name ?? t('ops_centers_document_default_name')} · ${formatFileSize(item.verification_document_size)} · ${formatDateTime(item.verification_document_uploaded_at)}`
                           : t('ops_centers_no_document')}
                       </span>
                     </div>
@@ -606,7 +475,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
                   {item.status !== 'rejected' && (
                     <button
                       type="button"
-                      onClick={() => openConfirm({ item, nextStatus: 'rejected' })}
+                      onClick={() => changeConfirmTarget({ item, nextStatus: 'rejected' })}
                       disabled={isUpdating}
                       className="inline-flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -617,7 +486,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
                   {item.status !== 'pending' && (
                     <button
                       type="button"
-                      onClick={() => openConfirm({ item, nextStatus: 'pending' })}
+                      onClick={() => changeConfirmTarget({ item, nextStatus: 'pending' })}
                       disabled={isUpdating}
                       className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -644,19 +513,19 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
 
       <CustomDialog
         isOpen={Boolean(confirmTarget)}
-        onClose={closeConfirm}
+        onClose={() => changeConfirmTarget(null)}
         type="confirm"
-        title={confirmTarget?.nextStatus === 'rejected'
+        title={isRejecting
           ? t('ops_centers_reject_confirm_title')
           : t('ops_centers_pending_confirm_title')}
         description={!confirmItem
           ? undefined
-          : confirmTarget?.nextStatus === 'rejected'
+          : isRejecting
             ? t('ops_centers_reject_confirm_body', { name: confirmItem.center_name })
             : confirmItem.status === 'approved'
               ? t('ops_centers_pending_confirm_body_approved', { name: confirmItem.center_name })
               : t('ops_centers_pending_confirm_body_rejected', { name: confirmItem.center_name })}
-        confirmText={confirmTarget?.nextStatus === 'rejected'
+        confirmText={isRejecting
           ? t('ops_centers_action_reject')
           : t('ops_centers_action_set_pending')}
         onConfirm={() => {

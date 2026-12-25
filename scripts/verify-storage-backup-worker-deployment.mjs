@@ -10,7 +10,7 @@ const COMPATIBILITY_FLAGS = Object.freeze(['nodejs_compat'])
 const COMMON_PLAIN_TEXT_BINDINGS = Object.freeze({
   SOURCE_POINTER_MODE: 'private_path',
   SOURCE_STORAGE_BUCKET: 'cabinets',
-  WORKERS_SUBREQUEST_LIMIT: '4000',
+  WORKERS_SUBREQUEST_LIMIT: '6500',
   WORKERS_USAGE_PLAN: 'paid',
 })
 const TARGETS = Object.freeze({
@@ -462,7 +462,7 @@ function verifyWorkerService(raw, target) {
     [],
     'Cloudflare Worker execution limits',
   )
-  if (script.limits.subrequests !== 4000) {
+  if (script.limits.subrequests !== 6500) {
     throw new Error('The backup Worker subrequest limit has drifted.')
   }
   if (

@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient'
+import { authorizedHeaders } from './internalApi'
 import { getInternalApiUrl } from './apiUrl'
 
 export interface TranscriptionResult {
@@ -12,7 +12,6 @@ export type SpeechAudioFormat = 'mp3' | 'wav' | 'aac' | 'opus'
 
 export interface SpeechResult {
   blob: Blob
-  contentType: string
 }
 
 interface TranscriptionOptions {
@@ -21,27 +20,11 @@ interface TranscriptionOptions {
 }
 
 interface SpeakOptions {
-  voice?: string
   format?: SpeechAudioFormat
 }
 
 interface ApiErrorPayload {
   error?: string
-}
-
-async function createAuthHeaders(contentType?: string): Promise<Record<string, string>> {
-  const { data: { session } } = await supabase.auth.getSession()
-  const headers: Record<string, string> = {}
-
-  if (contentType) {
-    headers['Content-Type'] = contentType
-  }
-
-  if (session?.access_token) {
-    headers.Authorization = `Bearer ${session.access_token}`
-  }
-
-  return headers
 }
 
 async function throwIfApiError(response: Response): Promise<void> {
@@ -72,7 +55,7 @@ export async function transcribeAudio(
     formData.set('prompt', options.prompt)
   }
 
-  const headers = await createAuthHeaders()
+  const headers = await authorizedHeaders(false)
   const response = await fetch(getInternalApiUrl('/api/voice/transcribe'), {
     method: 'POST',
     headers,
@@ -87,21 +70,17 @@ export async function speakText(
   text: string,
   options: SpeakOptions = {},
 ): Promise<SpeechResult> {
-  const headers = await createAuthHeaders('application/json')
+  const headers = await authorizedHeaders(true)
   const response = await fetch(getInternalApiUrl('/api/voice/speak'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
       text,
-      voice: options.voice,
       format: options.format,
     }),
   })
 
   await throwIfApiError(response)
 
-  return {
-    blob: await response.blob(),
-    contentType: response.headers.get('content-type') || 'application/octet-stream',
-  }
+  return { blob: await response.blob() }
 }

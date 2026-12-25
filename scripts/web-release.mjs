@@ -23,7 +23,7 @@ function requireThat(condition, message) {
   if (!condition) throw new Error(message)
 }
 
-export function validateRun(run, { path, events, now = Date.now(), completed = true }) {
+export function validateRun(run, { path, events, now = Date.now() }) {
   requireThat(run?.repository?.full_name === REPOSITORY && run?.head_repository?.full_name === REPOSITORY,
     'Release evidence must come from this repository, never a fork.')
   requireThat(run.path === path && events.includes(run.event) && run.head_branch === 'main' && SHA.test(run.head_sha),
@@ -34,7 +34,7 @@ export function validateRun(run, { path, events, now = Date.now(), completed = t
   const updated = Date.parse(run.updated_at)
   requireThat(Number.isFinite(created) && Number.isFinite(updated) && updated >= created && created <= now + 300_000
     && updated <= now + 300_000 && now - created <= MAX_AGE, 'Release evidence is expired or has invalid timestamps.')
-  if (completed) requireThat(run.status === 'completed' && run.conclusion === 'success', 'The selected run has not succeeded.')
+  requireThat(run.status === 'completed' && run.conclusion === 'success', 'The selected run has not succeeded.')
   return run
 }
 
@@ -206,12 +206,11 @@ async function guard() {
     for (const origin of [env.STAGING_URL, 'https://staging.burillab.com', 'https://buril-lab-staging.pages.dev']) {
       await verifyStagingAccessProtection(`${origin}/release.json`)
     }
-    const { loadAndVerifyReleaseManifest } = await import('./verify-release-manifest.mjs')
+    const { loadAndVerifyReleaseManifest, verifyReleaseManifest } = await import('./verify-release-manifest.mjs')
     await loadAndVerifyReleaseManifest({ url: `${env.STAGING_URL}/release.json`, commitSha: env.DEPLOY_COMMIT_SHA, environment: 'staging' })
     const response = await fetch(`https://burillab.com/release.json?web_release=${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) })
     requireThat(response.ok, 'Cannot establish the current production release for rollback protection.')
     const current = await response.json()
-    const { verifyReleaseManifest } = await import('./verify-release-manifest.mjs')
     verifyReleaseManifest(current, { commitSha: current.commit_sha, environment: 'production' })
     assertPromotion({ current: current.commit_sha, candidate: env.DEPLOY_COMMIT_SHA, isAncestor,
       changedFiles: git('diff', '--name-only', current.commit_sha, env.DEPLOY_COMMIT_SHA, '--', 'supabase/migrations/').split('\n').filter(Boolean),

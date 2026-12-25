@@ -20,10 +20,13 @@ import {
     normalizeWasteAmount,
     deriveWasteHazardFlags,
     reconcileUserMatrix,
+    solutionVolumeToMl,
 } from '../utils/wasteBatch';
 import { deriveWizardMatrixFromComponents } from '../utils/wasteBatchWizard';
 import { searchHistoryService } from '../services/searchHistoryService';
-import { resolvePhCatalogIdentity, PH_CATALOG_BY_ID, isPhCatalogRecordApproved } from '../features/phPrediction';
+import { resolvePhCatalogIdentity } from '../features/phPrediction/catalogResolver';
+import { PH_CATALOG_BY_ID } from '../features/phPrediction/catalog';
+import { isPhCatalogRecordApproved } from '../features/phPrediction/catalogApprovalRules';
 import { formulaCompositionKey } from '../utils/chemicalFormula';
 import { analyzeChemical, detectChemicalMaterial } from '../utils/chemicalAnalyzer';
 import { chemicalFromEnrichment, enrichChemicals } from '../services/chemicalEnrichmentService';
@@ -32,46 +35,11 @@ import { isChemicalEnrichmentEnabled } from '../config/featureFlags';
 const BATCH_STORAGE_PREFIX = 'buril-waste-batch-v2:';
 const LEGACY_STORAGE_KEY = 'buril-waste-store';
 const BATCH_STORAGE_SCHEMA_VERSION = 6;
-const PREVIOUS_BATCH_STORAGE_SCHEMA_VERSION = 5;
-const OLDER_BATCH_STORAGE_SCHEMA_VERSION = 4;
-const PARKED_BATCH_STORAGE_SCHEMA_VERSION = 3;
-const LEGACY_BATCH_STORAGE_SCHEMA_VERSION = 2;
 export const MAX_PARKED_WASTE_BATCHES = 10;
 const PREVIOUS_MATRIX_STORAGE_PREFIX = 'buril-waste-previous-matrix-v2:';
 
 interface WasteBatchStorageEnvelope {
     schemaVersion: typeof BATCH_STORAGE_SCHEMA_VERSION;
-    ownerUserId: string;
-    scopeKey: string;
-    draft: WasteBatchDraft;
-    parkedDrafts: WasteBatchDraft[];
-}
-
-interface LegacyWasteBatchStorageEnvelope {
-    schemaVersion: typeof LEGACY_BATCH_STORAGE_SCHEMA_VERSION;
-    ownerUserId: string;
-    scopeKey: string;
-    draft: WasteBatchDraft;
-}
-
-interface PreviousWasteBatchStorageEnvelope {
-    schemaVersion: typeof PREVIOUS_BATCH_STORAGE_SCHEMA_VERSION;
-    ownerUserId: string;
-    scopeKey: string;
-    draft: WasteBatchDraft;
-    parkedDrafts: WasteBatchDraft[];
-}
-
-interface OlderWasteBatchStorageEnvelope {
-    schemaVersion: typeof OLDER_BATCH_STORAGE_SCHEMA_VERSION;
-    ownerUserId: string;
-    scopeKey: string;
-    draft: WasteBatchDraft;
-    parkedDrafts: WasteBatchDraft[];
-}
-
-interface ParkedWasteBatchStorageEnvelope {
-    schemaVersion: typeof PARKED_BATCH_STORAGE_SCHEMA_VERSION;
     ownerUserId: string;
     scopeKey: string;
     draft: WasteBatchDraft;
@@ -110,6 +78,15 @@ const removeStorage = (key: string): boolean => {
         return true;
     } catch {
         return false;
+    }
+};
+
+const storedKeys = (): string[] => {
+    if (!canUseLocalStorage()) return [];
+    try {
+        return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
+    } catch {
+        return [];
     }
 };
 
@@ -156,9 +133,7 @@ const parseLegacySolutionVolume = (value: string | undefined): WasteSolutionVolu
     const unit: WasteSolutionVolume['unit'] = rawUnit === 'l'
         ? 'L'
         : rawUnit === 'ml' ? 'mL' : 'uL';
-    const normalizedMl = unit === 'L'
-        ? numericValue * 1_000
-        : unit === 'uL' ? numericValue / 1_000 : numericValue;
+    const normalizedMl = solutionVolumeToMl(numericValue, unit);
     return { value: numericValue, unit, normalizedMl };
 };
 
@@ -272,14 +247,7 @@ const normalizeStoredTotalAmount = (
     }
 
     if (stored.source === 'component_sum') {
-        return {
-            value: null,
-            unit: null,
-            normalizedValue: null,
-            normalizedUnit: null,
-            isApproximate: false,
-            isUnknown: false,
-        };
+        return { ...EMPTY_WASTE_AMOUNT };
     }
     if (!stored.source && (stored.isUnknown || !isEmptyWasteAmount(stored))) {
         return { ...stored, source: 'manual' };
@@ -358,63 +326,18 @@ const isBatchOwnedByScope = (
     batch.userId === userId &&
     (batch.labId ?? null) === labId;
 
-const isWasteBatchStorageEnvelope = (
-    value: unknown,
-): value is WasteBatchStorageEnvelope => {
-    if (!value || typeof value !== 'object') return false;
-    const envelope = value as Partial<WasteBatchStorageEnvelope>;
-    return envelope.schemaVersion === BATCH_STORAGE_SCHEMA_VERSION &&
-        typeof envelope.ownerUserId === 'string' &&
-        typeof envelope.scopeKey === 'string' &&
-        isWasteBatchDraft(envelope.draft) &&
-        Array.isArray(envelope.parkedDrafts);
-};
+/** Schemas 3 to 6 share one shape; schema 2 stored only the active draft. */
+interface StoredWasteScope extends Omit<WasteBatchStorageEnvelope, 'schemaVersion'> {
+    schemaVersion: 2 | 3 | 4 | 5 | 6;
+}
 
-const isLegacyWasteBatchStorageEnvelope = (
-    value: unknown,
-): value is LegacyWasteBatchStorageEnvelope => {
-    if (!value || typeof value !== 'object') return false;
-    const envelope = value as Partial<LegacyWasteBatchStorageEnvelope>;
-    return envelope.schemaVersion === LEGACY_BATCH_STORAGE_SCHEMA_VERSION &&
-        typeof envelope.ownerUserId === 'string' &&
-        typeof envelope.scopeKey === 'string' &&
-        isWasteBatchDraft(envelope.draft);
-};
-
-const isPreviousWasteBatchStorageEnvelope = (
-    value: unknown,
-): value is PreviousWasteBatchStorageEnvelope => {
-    if (!value || typeof value !== 'object') return false;
-    const envelope = value as Partial<PreviousWasteBatchStorageEnvelope>;
-    return envelope.schemaVersion === PREVIOUS_BATCH_STORAGE_SCHEMA_VERSION &&
-        typeof envelope.ownerUserId === 'string' &&
-        typeof envelope.scopeKey === 'string' &&
-        isWasteBatchDraft(envelope.draft) &&
-        Array.isArray(envelope.parkedDrafts);
-};
-
-const isOlderWasteBatchStorageEnvelope = (
-    value: unknown,
-): value is OlderWasteBatchStorageEnvelope => {
-    if (!value || typeof value !== 'object') return false;
-    const envelope = value as Partial<OlderWasteBatchStorageEnvelope>;
-    return envelope.schemaVersion === OLDER_BATCH_STORAGE_SCHEMA_VERSION &&
-        typeof envelope.ownerUserId === 'string' &&
-        typeof envelope.scopeKey === 'string' &&
-        isWasteBatchDraft(envelope.draft) &&
-        Array.isArray(envelope.parkedDrafts);
-};
-
-const isParkedWasteBatchStorageEnvelope = (
-    value: unknown,
-): value is ParkedWasteBatchStorageEnvelope => {
-    if (!value || typeof value !== 'object') return false;
-    const envelope = value as Partial<ParkedWasteBatchStorageEnvelope>;
-    return envelope.schemaVersion === PARKED_BATCH_STORAGE_SCHEMA_VERSION &&
-        typeof envelope.ownerUserId === 'string' &&
-        typeof envelope.scopeKey === 'string' &&
-        isWasteBatchDraft(envelope.draft) &&
-        Array.isArray(envelope.parkedDrafts);
+const readStoredWasteScope = (value: unknown): StoredWasteScope | null => {
+    if (!value || typeof value !== 'object') return null;
+    const { schemaVersion, ownerUserId, scopeKey, draft, parkedDrafts } = value as Partial<StoredWasteScope>;
+    if (typeof ownerUserId !== 'string' || typeof scopeKey !== 'string' || !isWasteBatchDraft(draft)) return null;
+    if (schemaVersion === 2) return { schemaVersion, ownerUserId, scopeKey, draft, parkedDrafts: [] };
+    if (schemaVersion !== 3 && schemaVersion !== 4 && schemaVersion !== 5 && schemaVersion !== 6) return null;
+    return Array.isArray(parkedDrafts) ? { schemaVersion, ownerUserId, scopeKey, draft, parkedDrafts } : null;
 };
 
 const saveWasteScope = (
@@ -456,87 +379,17 @@ const loadWasteScope = (
         if (raw) {
             try {
                 const parsed: unknown = JSON.parse(raw);
-                if (
-                    isWasteBatchStorageEnvelope(parsed) &&
-                    parsed.ownerUserId === userId &&
-                    parsed.scopeKey === scopeKey &&
-                    isBatchOwnedByScope(parsed.draft, scopeKey, userId, labId)
-                ) {
-                    const batch = normalizeWasteBatchDraft(parsed.draft);
-                    const parkedBatches = parsed.parkedDrafts
-                        .filter(isWasteBatchDraft)
-                        .map(normalizeWasteBatchDraft)
-                        .filter((draft) =>
-                            draft.id !== batch.id &&
-                            isBatchOwnedByScope(draft, scopeKey, userId, labId)
-                        );
-                    return { batch, parkedBatches };
-                }
-
-                // Schema 3 introduced parked drafts. Upgrade both active and
-                // parked components to the structured volume/concentration model.
-                if (
-                    isPreviousWasteBatchStorageEnvelope(parsed) &&
-                    parsed.ownerUserId === userId &&
-                    parsed.scopeKey === scopeKey &&
-                    isBatchOwnedByScope(parsed.draft, scopeKey, userId, labId)
-                ) {
-                    const batch = normalizeWasteBatchDraft(parsed.draft);
-                    const parkedBatches = parsed.parkedDrafts
-                        .filter(isWasteBatchDraft)
-                        .map(normalizeWasteBatchDraft)
-                        .filter((draft) =>
-                            draft.id !== batch.id &&
-                            isBatchOwnedByScope(draft, scopeKey, userId, labId)
-                        );
-                    saveWasteScope(batch, parkedBatches);
-                    return { batch, parkedBatches };
-                }
-
-                if (
-                    isOlderWasteBatchStorageEnvelope(parsed) &&
-                    parsed.ownerUserId === userId &&
-                    parsed.scopeKey === scopeKey &&
-                    isBatchOwnedByScope(parsed.draft, scopeKey, userId, labId)
-                ) {
-                    const batch = normalizeWasteBatchDraft(parsed.draft);
-                    const parkedBatches = parsed.parkedDrafts
-                        .filter(isWasteBatchDraft)
-                        .map(normalizeWasteBatchDraft)
-                        .filter((draft) =>
-                            draft.id !== batch.id &&
-                            isBatchOwnedByScope(draft, scopeKey, userId, labId)
-                        );
-                    saveWasteScope(batch, parkedBatches);
-                    return { batch, parkedBatches };
-                }
-
-                if (
-                    isParkedWasteBatchStorageEnvelope(parsed) &&
-                    parsed.ownerUserId === userId &&
-                    parsed.scopeKey === scopeKey &&
-                    isBatchOwnedByScope(parsed.draft, scopeKey, userId, labId)
-                ) {
-                    const batch = normalizeWasteBatchDraft(parsed.draft);
-                    const parkedBatches = parsed.parkedDrafts
+                const stored = readStoredWasteScope(parsed);
+                if (stored && stored.ownerUserId === userId && stored.scopeKey === scopeKey
+                    && isBatchOwnedByScope(stored.draft, scopeKey, userId, labId)) {
+                    const batch = normalizeWasteBatchDraft(stored.draft);
+                    const parkedBatches = stored.parkedDrafts
                         .filter(isWasteBatchDraft)
                         .map(normalizeWasteBatchDraft)
                         .filter((draft) => draft.id !== batch.id && isBatchOwnedByScope(draft, scopeKey, userId, labId));
-                    saveWasteScope(batch, parkedBatches);
+                    // Older schemas are upgraded in place.
+                    if (stored.schemaVersion !== BATCH_STORAGE_SCHEMA_VERSION) saveWasteScope(batch, parkedBatches);
                     return { batch, parkedBatches };
-                }
-
-                // Schema 2 stored only the active draft. Upgrade that exact
-                // owner/scope match without changing its contents.
-                if (
-                    isLegacyWasteBatchStorageEnvelope(parsed) &&
-                    parsed.ownerUserId === userId &&
-                    parsed.scopeKey === scopeKey &&
-                    isBatchOwnedByScope(parsed.draft, scopeKey, userId, labId)
-                ) {
-                    const batch = normalizeWasteBatchDraft(parsed.draft);
-                    saveWasteScope(batch, []);
-                    return { batch, parkedBatches: [] };
                 }
 
                 // Early V2 builds stored the draft directly without an envelope.
@@ -653,20 +506,11 @@ const shouldEnrichComponent = (component: WasteComponent, retryImmediately = fal
         component.ghsDataStatus !== 'lookup_failed'
     ) return true;
     const referencePhStatus = component.chemical.referencePhLookup?.status;
-    if (referencePhStatus === 'pending') {
-        if (retryImmediately) return true;
-        const attemptedAt = Date.parse(component.enrichmentLastAttemptAt || '');
-        return !Number.isFinite(attemptedAt) || Date.now() - attemptedAt >= 10_000;
-    }
-    if (referencePhStatus === 'transient_error') {
-        if (retryImmediately) return true;
-        const attemptedAt = Date.parse(component.enrichmentLastAttemptAt || '');
-        return !Number.isFinite(attemptedAt) || Date.now() - attemptedAt >= 5 * 60 * 1000;
-    }
-    if (hazardStatus !== 'transient_error') return false;
+    const isPending = referencePhStatus === 'pending';
+    if (!isPending && referencePhStatus !== 'transient_error' && hazardStatus !== 'transient_error') return false;
     if (retryImmediately) return true;
     const attemptedAt = Date.parse(component.enrichmentLastAttemptAt || '');
-    return !Number.isFinite(attemptedAt) || Date.now() - attemptedAt >= 5 * 60 * 1000;
+    return !Number.isFinite(attemptedAt) || Date.now() - attemptedAt >= (isPending ? 10_000 : 5 * 60 * 1000);
 };
 
 /** A deliberate exact-form selection supplies identity evidence, never GHS classifications. */
@@ -807,7 +651,7 @@ const applyEnrichmentToComponent = (
     };
 };
 
-const hasBatchContent = (batch: WasteBatchDraft): boolean =>
+export const hasBatchContent = (batch: WasteBatchDraft): boolean =>
     batch.components.length > 0 ||
     batch.matrix !== 'unknown' ||
     batch.totalAmount.value !== null ||
@@ -886,12 +730,6 @@ const amountAfterAutomaticMatrixChange = (
     return currentDimension !== null && nextDimension !== null && currentDimension !== nextDimension
         ? { ...EMPTY_WASTE_AMOUNT }
         : batch.totalAmount;
-};
-
-const emptyAIState = {
-    aiGuide: null as string | null,
-    aiLoading: false,
-    aiError: false,
 };
 
 export type AddWasteComponentOptions = Partial<Pick<
@@ -973,23 +811,20 @@ export interface WasteState {
     rememberCurrentMatrix: () => void;
     applyPreviousMatrix: () => void;
     clearCart: () => void;
+    /** Empty this account's cart in every lab, with the batches set aside there. */
+    clearAllCarts: () => void;
     /** Move the current draft into scoped storage; false means nothing changed. */
     parkCurrentBatch: () => boolean;
     /** Restore only when the current draft contains no user or component data. */
     restoreParkedBatch: (id: string) => boolean;
     deleteParkedBatch: (id: string) => boolean;
-    aiGuide: string | null;
-    setAiGuide: (guide: string | null) => void;
-    aiLoading: boolean;
-    setAiLoading: (loading: boolean) => void;
-    aiError: boolean;
-    setAiError: (error: boolean) => void;
 
     recentSearches: string[];
     loadSearchHistory: () => Promise<void>;
     addSearchHistory: (query: string) => void;
     removeSearchHistory: (query: string) => void;
-    clearSearchHistory: () => void;
+    /** Settles once the server has answered. */
+    clearSearchHistory: () => Promise<void>;
 }
 
 const initialScopeKey = buildScopeKey(null, null);
@@ -1016,7 +851,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             // delete remote history when switching accounts or signing out.
             recentSearches: get().batch.userId === batch.userId ? get().recentSearches : [],
             previousMatrix: userId ? readPreviousMatrix(scopeKey) : null,
-            ...emptyAIState,
         });
     },
 
@@ -1150,7 +984,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 const batch = updateDraft(current.batch);
                 const parkedBatches = current.parkedBatches.map(updateDraft);
                 saveWasteScope(batch, parkedBatches);
-                return { batch, parkedBatches, cart: batch.components, ...emptyAIState };
+                return { batch, parkedBatches, cart: batch.components };
             });
 
             return Array.from(resultsByKey.values()).some((result) =>
@@ -1205,7 +1039,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             ),
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     removeFromCart: (cartLineIdOrLegacyChemicalId) => set((state) => {
@@ -1246,7 +1080,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 ),
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: components, ...emptyAIState };
+        return { batch, cart: components };
     }),
 
     updateComponent: (cartLineId, patch) => set((state) => {
@@ -1304,7 +1138,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 : 'not_required',
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: components, ...emptyAIState };
+        return { batch, cart: components };
     }),
 
     setMatrix: (matrix) => set((state) => {
@@ -1338,7 +1172,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 : state.batch.mixingState === 'separate' ? 'separate' : 'already_mixed',
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     setTotalAmount: ({ value, unit, isApproximate = false, isUnknown = false, source = 'manual' }) =>
@@ -1375,7 +1209,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                     : requestedAmount,
             });
             saveWasteScope(batch, state.parkedBatches);
-            return { batch, cart: batch.components, ...emptyAIState };
+            return { batch, cart: batch.components };
         }),
 
     setMeasuredPh: (value, isUnknown = false) => set((state) => {
@@ -1387,7 +1221,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 measuredPhStatus: 'not_required',
             });
             saveWasteScope(batch, state.parkedBatches);
-            return { batch, cart: batch.components, ...emptyAIState };
+            return { batch, cart: batch.components };
         }
         const validValue = value !== null && Number.isFinite(value) && value >= 0 && value <= 14
             ? value
@@ -1399,7 +1233,7 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             measuredPhStatus: isUnknown || validValue === undefined ? 'unknown' : 'measured',
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     confirmSingleContainer: () => set((state) => {
@@ -1417,25 +1251,25 @@ export const useWasteStore = create<WasteState>((set, get) => ({
                 : 'not_required',
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     setAdditionalComponentsStatus: (additionalComponentsStatus) => set((state) => {
         const batch = touchBatch({ ...state.batch, additionalComponentsStatus });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     setFluorideContainerStatus: (fluorideContainerStatus) => set((state) => {
         const batch = touchBatch({ ...state.batch, fluorideContainerStatus });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     setIncidentContext: (incidentContext) => set((state) => {
         const batch = touchBatch({ ...state.batch, incidentContext });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
     }),
 
     rememberCurrentMatrix: () => set((state) => {
@@ -1456,7 +1290,23 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             labId: state.batch.labId,
         });
         saveWasteScope(batch, state.parkedBatches);
-        return { batch, cart: batch.components, ...emptyAIState };
+        return { batch, cart: batch.components };
+    }),
+
+    clearAllCarts: () => set((state) => {
+        // How every scope key of this account starts, whichever lab follows.
+        const account = buildScopeKey(state.batch.userId ?? null, '');
+        storedKeys()
+            .filter((key) => key === LEGACY_STORAGE_KEY
+                || key.startsWith(storageKeyForScope(account))
+                || key.startsWith(previousMatrixKeyForScope(account)))
+            .forEach((key) => removeStorage(key));
+        const batch = createEmptyWasteBatch({
+            scopeKey: state.scopeKey,
+            userId: state.batch.userId,
+            labId: state.batch.labId,
+        });
+        return { batch, cart: batch.components, parkedBatches: [], previousMatrix: null };
     }),
 
     parkCurrentBatch: () => {
@@ -1488,7 +1338,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             batch,
             parkedBatches,
             cart: batch.components,
-            ...emptyAIState,
         });
         return true;
     },
@@ -1509,7 +1358,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
             batch,
             parkedBatches,
             cart: batch.components,
-            ...emptyAIState,
         });
         return true;
     },
@@ -1522,13 +1370,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
         set({ parkedBatches });
         return true;
     },
-
-    aiGuide: null,
-    setAiGuide: (aiGuide) => set({ aiGuide }),
-    aiLoading: false,
-    setAiLoading: (aiLoading) => set({ aiLoading }),
-    aiError: false,
-    setAiError: (aiError) => set({ aiError }),
 
     recentSearches: [],
     loadSearchHistory: async () => {
@@ -1568,8 +1409,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
     },
     clearSearchHistory: () => {
         set({ recentSearches: [] });
-        searchHistoryService.clearHistory().catch(console.error);
+        return searchHistoryService.clearHistory().catch(console.error);
     },
 }));
-
-export type { WasteConcentration };

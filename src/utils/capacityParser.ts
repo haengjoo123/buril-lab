@@ -121,18 +121,3 @@ export function parseCapacityMeasurement(input?: string | null): CapacityParseRe
         ...derived,
     };
 }
-
-export function estimateTotalVolumeMl(capacity?: string | null, quantity?: number | null): number | null {
-    const parsed = parseCapacityMeasurement(capacity);
-    if (parsed.volumeMl == null) return null;
-
-    const safeQuantity = quantity == null
-        ? 1
-        : Number.isFinite(quantity) && quantity > 0
-            ? quantity
-            : null;
-    if (safeQuantity === null) return null;
-
-    const total = parsed.volumeMl * safeQuantity;
-    return Number.isFinite(total) && total > 0 ? Number(total.toFixed(3)) : null;
-}

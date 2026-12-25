@@ -24,7 +24,6 @@ interface AuthState {
 interface UseAuthReturn extends AuthState {
     signIn: (email: string, password: string) => Promise<AuthActionResult>;
     signUp: (email: string, password: string) => Promise<SignUpResult>;
-    resendSignupEmail: (email: string) => Promise<AuthActionResult>;
     requestPasswordReset: (email: string) => Promise<AuthActionResult>;
     updatePassword: (password: string) => Promise<AuthActionResult>;
     signOut: () => Promise<void>;
@@ -88,8 +87,6 @@ export function useAuth(): UseAuthReturn {
     const signUp = useCallback(async (email: string, password: string) => {
         return toSignUpResult(await supabase.auth.signUp({ email, password }));
     }, []);
-
-    const resendSignupEmail = useCallback((email: string) => resendSignupConfirmation(email), []);
 
     const requestPasswordReset = useCallback(async (email: string) => {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -162,7 +159,6 @@ export function useAuth(): UseAuthReturn {
         ...state,
         signIn,
         signUp,
-        resendSignupEmail,
         requestPasswordReset,
         updatePassword,
         signOut,

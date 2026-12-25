@@ -4,8 +4,6 @@ import type { MsdsSection } from '../types'
 import { getJson } from './internalApi'
 import i18n from '../locales/i18n';
 
-export { parseKoshaPhDetail } from '../utils/koshaPh'
-
 const KOSHA_MSDS_SECTION_COUNT = 16
 
 interface KoshaMsdsSectionResponse {
@@ -81,6 +79,7 @@ async function fetchKoshaMsdsDocument(chemId: number): Promise<KoshaMsdsResult> 
   const responseSections = response.sections || []
   const missingSections = new Set(response.missingSections || [])
   const sections: MsdsSection[] = []
+  const sectionNames = msdsSectionNames()
 
   responseSections.forEach((responseSection) => {
     const sectionNumber = responseSection.sectionNumber
@@ -101,7 +100,7 @@ async function fetchKoshaMsdsDocument(chemId: number): Promise<KoshaMsdsResult> 
         value: item.itemDetail || i18n.t('msc_kosha_no_data'),
       }))
       if (content.length > 0) {
-        sections.push({ title: msdsSectionNames()[sectionNumber - 1] || `Section ${sectionNumber}`, content })
+        sections.push({ title: sectionNames[sectionNumber - 1] || `Section ${sectionNumber}`, content })
       } else {
         missingSections.add(sectionNumber)
       }

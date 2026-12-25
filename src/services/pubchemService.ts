@@ -7,6 +7,7 @@
 
 import { supabase } from './supabaseClient';
 import { normalizeCasNumber } from '../utils/casNumber';
+import { asStringArray } from '../utils/rowValues';
 import { isChemicalEnrichmentEnabled } from '../config/featureFlags';
 import { enrichChemical } from './chemicalEnrichmentService';
 
@@ -37,9 +38,6 @@ export interface LookupGHSOptions {
 export interface ChemicalGHSIdentityInput {
     name?: string;
     casNumber?: string;
-    molecularFormula?: string;
-    pubchemCid?: number;
-    standardInchiKey?: string;
 }
 
 export interface IdentifiedPubChemGHSResult extends PubChemGHSResult {
@@ -96,12 +94,6 @@ function getPersistentCache(): Storage | null {
     } catch {
         return null;
     }
-}
-
-function asStringArray(value: unknown): string[] {
-    return Array.isArray(value)
-        ? value.filter((item): item is string => typeof item === 'string')
-        : [];
 }
 
 function isPubChemGHSStatus(value: unknown): value is PubChemGHSStatus {
@@ -386,12 +378,9 @@ function extractHCode(statement: string): string | null {
     return match ? match[1] : null;
 }
 
-function detectAcidic(hCodes: string[], name: string): boolean {
-    const acidHCodes = ['H290', 'H314'];
+function detectAcidic(name: string): boolean {
     const acidKeywords = /acid|sulfuric|hydrochloric|nitric|phosphoric|산/i;
-    return (
-        hCodes.some((code) => acidHCodes.includes(code)) && acidKeywords.test(name)
-    ) || acidKeywords.test(name);
+    return acidKeywords.test(name);
 }
 
 function detectBasic(name: string): boolean {
@@ -611,10 +600,18 @@ function createResult(
     };
 }
 
-function storeCacheEntry(cas: string, result: PubChemGHSResult): GhsCacheEntry | null {
+async function cacheResult(
+    cas: string,
+    result: PubChemGHSResult,
+    scope: ServerGhsCacheScope | null,
+): Promise<PubChemGHSResult> {
     const entry = createCacheEntry(result);
-    if (entry) cache.set(cas, entry);
-    return entry;
+    if (entry) {
+        cache.set(cas, entry);
+        writePersistedEntry(cas, entry);
+        await writeServerCachedEntry(cas, entry, scope);
+    }
+    return result;
 }
 
 export async function lookupGHSByCASLegacy(casNumber: string, options?: LookupGHSOptions): Promise<PubChemGHSResult> {
@@ -648,13 +645,7 @@ export async function lookupGHSByCASLegacy(casNumber: string, options?: LookupGH
 
     const cidOutcome = await casToCid(cas);
     if (cidOutcome.kind === 'not_found') {
-        const result = createResult('not_found', {}, `CAS "${cas}" not found in PubChem`);
-        const entry = storeCacheEntry(cas, result);
-        if (entry) {
-            writePersistedEntry(cas, entry);
-            await writeServerCachedEntry(cas, entry, serverScope);
-        }
-        return result;
+        return cacheResult(cas, createResult('not_found', {}, `CAS "${cas}" not found in PubChem`), serverScope);
     }
     if (cidOutcome.kind === 'transient_error') {
         return createResult('transient_error', {}, `PubChem lookup temporarily unavailable: ${cidOutcome.error}`);
@@ -669,13 +660,7 @@ export async function lookupGHSByCASLegacy(casNumber: string, options?: LookupGH
         );
     }
     if (ghsOutcome.kind === 'no_ghs') {
-        const result = createResult('no_ghs', { cid: cidOutcome.data, name: ghsOutcome.name });
-        const entry = storeCacheEntry(cas, result);
-        if (entry) {
-            writePersistedEntry(cas, entry);
-            await writeServerCachedEntry(cas, entry, serverScope);
-        }
-        return result;
+        return cacheResult(cas, createResult('no_ghs', { cid: cidOutcome.data, name: ghsOutcome.name }), serverScope);
     }
 
     const result = createResult('success', {
@@ -684,14 +669,10 @@ export async function lookupGHSByCASLegacy(casNumber: string, options?: LookupGH
         hCodes: ghsOutcome.data.hCodes,
         pictograms: ghsOutcome.data.pictograms,
         signalWord: ghsOutcome.data.signalWord,
-        isAcidic: detectAcidic(ghsOutcome.data.hCodes, ghsOutcome.data.name),
+        isAcidic: detectAcidic(ghsOutcome.data.name),
         isBasic: detectBasic(ghsOutcome.data.name),
     });
-    const entry = storeCacheEntry(cas, result);
-    if (entry) {
-        writePersistedEntry(cas, entry);
-        await writeServerCachedEntry(cas, entry, serverScope);
-    }
+    await cacheResult(cas, result, serverScope);
 
     console.log(`[PubChem] ${cas} -> CID:${cidOutcome.data} | H-codes: [${result.hCodes.join(', ')}] | ${result.name}`);
     return result;
@@ -710,12 +691,9 @@ export async function lookupGHSByIdentity(
     try {
         const result = await enrichChemical(
             {
-                requestId: `ghs:${cas || input.standardInchiKey || input.pubchemCid || input.name || 'unknown'}`,
+                requestId: `ghs:${cas || input.name || 'unknown'}`,
                 ...(input.name ? { name: input.name } : {}),
                 ...(cas ? { casNumber: cas } : {}),
-                ...(input.molecularFormula ? { molecularFormula: input.molecularFormula } : {}),
-                ...(input.pubchemCid ? { pubchemCid: input.pubchemCid } : {}),
-                ...(input.standardInchiKey ? { standardInchiKey: input.standardInchiKey } : {}),
             },
             { labId: options?.labId },
         );
@@ -748,7 +726,7 @@ export async function lookupGHSByIdentity(
                 hCodes: result.hazard.hCodes,
                 pictograms: result.hazard.pictograms,
                 signalWord: result.hazard.signalWord || null,
-                isAcidic: detectAcidic(result.hazard.hCodes, result.identity.canonicalName || ''),
+                isAcidic: detectAcidic(result.identity.canonicalName || ''),
                 isBasic: detectBasic(result.identity.canonicalName || ''),
             }),
             casNumber: result.identity.casNumber,

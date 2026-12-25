@@ -161,12 +161,12 @@ export function totalCells(perMl: number, volume: number, unit: string) {
 const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 /**
  * A cell number the way a notebook writes it: "1.96 × 10⁶". Below 10,000 the
- * number itself, to the same significant digits.
+ * number itself, to the same three significant digits.
  */
-export function scientific(value: number, digits = 3) {
+export function scientific(value: number) {
   if (!Number.isFinite(value)) return "—";
-  if (Math.abs(value) < 1e4) return plainNumber(value, digits);
-  const [mantissa, exponent] = value.toExponential(digits - 1).split("e");
+  if (Math.abs(value) < 1e4) return plainNumber(value, 3);
+  const [mantissa, exponent] = value.toExponential(2).split("e");
   return `${mantissa} × 10${[...String(Number(exponent))]
     .map((digit) => SUPERSCRIPT[Number(digit)])
     .join("")}`;
@@ -339,9 +339,9 @@ export function growthCurve(
   start: number,
   target: number,
   doublingHours: number,
-  cap: number,
-  samples = 40
+  cap: number
 ): GrowthCurve {
+  const samples = 40;
   const hours = growthHours(start, target, doublingHours),
     toCap = doublingHours * Math.log2(cap / start),
     end = Math.max(hours, Math.min(hours * 1.25, toCap));

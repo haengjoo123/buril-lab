@@ -131,17 +131,16 @@ export const addPreset = (presets: readonly number[], ms: number) =>
     ? [...presets, ms].sort((a, b) => a - b)
     : [...presets];
 /** The stored durations last started, newest first. */
-export const recentDurations = (stored: unknown, max = MAX_RECENT_DURATIONS) =>
-  durations(stored).slice(0, max);
+export const recentDurations = (stored: unknown) =>
+  durations(stored).slice(0, MAX_RECENT_DURATIONS);
 /** The recent durations after one is started: it moves to the front, once. */
-export const rememberDuration = (
-  recent: unknown,
-  ms: number,
-  max = MAX_RECENT_DURATIONS
-) =>
+export const rememberDuration = (recent: unknown, ms: number) =>
   ms > 0 && Number.isFinite(ms)
-    ? [ms, ...durations(recent).filter((value) => value !== ms)].slice(0, max)
-    : recentDurations(recent, max);
+    ? [ms, ...durations(recent).filter((value) => value !== ms)].slice(
+        0,
+        MAX_RECENT_DURATIONS
+      )
+    : recentDurations(recent);
 
 // ---- Stopwatch ----
 
@@ -250,14 +249,10 @@ export function lastAlarm(alarm: Alarm, now: number) {
  * The time the alarm rang, if that was recent enough to offer a snooze and
  * none is waiting already.
  */
-export function snoozeOffer(
-  alarm: Alarm,
-  now: number,
-  windowMs = SNOOZE_WINDOW_MS
-) {
+export function snoozeOffer(alarm: Alarm, now: number) {
   if (snoozeTime(alarm, now) != null) return null;
   const last = lastAlarm(alarm, now);
-  return last != null && now - last < windowMs ? last : null;
+  return last != null && now - last < SNOOZE_WINDOW_MS ? last : null;
 }
 /** A one-off alarm with nothing left to ring: its time and any snooze are past. */
 export const isPastOneOff = (alarm: Alarm, now: number) =>
@@ -274,5 +269,14 @@ export function sortAlarms<T extends Alarm>(alarms: readonly T[], now: number) {
     .sort((a, b) => (a.next === b.next ? 0 : a.next - b.next))
     .map((entry) => entry.alarm);
 }
+const digits = (value: number, length = 2) =>
+  String(value).padStart(length, "0");
+/**
+ * A date as the value of a date and time field, on this device. Taken from its
+ * parts: the offset from UTC is given in whole minutes, which loses a minute
+ * in years when it had seconds as well (in Seoul, before 1908).
+ */
 export const localDateInput = (date: Date) =>
-  new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  `${digits(date.getFullYear(), 4)}-${digits(date.getMonth() + 1)}-${digits(
+    date.getDate()
+  )}T${digits(date.getHours())}:${digits(date.getMinutes())}`;

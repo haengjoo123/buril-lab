@@ -3,7 +3,6 @@ import { useLabStore } from '../store/useLabStore';
 import type {
     ReagentGhsStatus,
     ReagentPlacement,
-    StorageClassification,
 } from '../types/fridge';
 import { classifyStoragePlacement } from './storageCompatibilityChecker';
 
@@ -18,7 +17,6 @@ type AutoPlaceItem = Omit<ReagentPlacement, 'shelfId' | 'position' | 'depthPosit
 export interface AutoPlacementResolution {
     allowed: boolean;
     item: AutoPlaceItem;
-    classification: StorageClassification;
     reason?: AutoPlacementBlockReason;
 }
 
@@ -86,7 +84,6 @@ export async function resolveAutoPlacementStorageData(
     return {
         allowed: !reason,
         item: resolvedItem,
-        classification,
         reason,
     };
 }

@@ -75,10 +75,8 @@ async function main() {
     .toFile(path.join(resourcesDir, 'splash.png'))
 
   // Android Launcher
-  await writeAndroidLauncherAssets(sourceIconIconPath)
+  await writeAndroidLauncherAssets(sourceIconPath)
 }
-
-const sourceIconIconPath = sourceIconPath; // simple alias for the script logic
 
 main().catch((error) => {
   console.error('Failed to generate app assets.', error)

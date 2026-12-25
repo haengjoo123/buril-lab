@@ -22,12 +22,11 @@ import {
     createEmptyWasteBatch,
     createWasteComponentFromAnalysis,
     inferWasteMatrixFromComponents,
-    normalizeWasteAmount,
 } from '../src/utils/wasteBatch';
 import { analyzeChemical } from '../src/utils/chemicalAnalyzer';
 import { chemicalFromEnrichment } from '../src/services/chemicalEnrichmentService';
 import type { WasteGoldenSetV2Row } from '../src/features/wasteGoldenSet/schema';
-import { batchForGoldenRow } from './wasteGoldenSetV2';
+import { amountFor, batchForGoldenRow } from './wasteGoldenSetV2';
 
 export interface AiWasteDraft {
     id: string;
@@ -82,13 +81,6 @@ export function usableEnrichmentResult(cas: string, result: ChemicalEnrichmentRe
     if (result.identity.casNumber && result.identity.casNumber !== cas) return null;
     return result;
 }
-
-const amountFor = (matrix: WasteMatrix) => {
-    const unit = matrix === 'solid_slurry' ? 'g' : 'mL';
-    const normalized = normalizeWasteAmount(100, unit);
-    if (!normalized) throw new Error('Comparison amount must normalize.');
-    return { value: 100, unit, ...normalized, isApproximate: false, isUnknown: false } as const;
-};
 
 /**
  * Matrices a user can pick for a single reagent. mixed_biphasic needs a second phase, which a

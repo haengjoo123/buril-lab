@@ -62,7 +62,7 @@ const stamp = (s: string) =>
     .toISOString()
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}/, "");
-// Building a formatter is slow and a recurring event asks for thousands of
+// Building a formatter is slow and every date shown asks for several
 // readings, so there is one per timezone.
 const formats = new Map<string, Intl.DateTimeFormat>();
 const wallParts = (date: Date, timezone: string) => {
@@ -84,7 +84,7 @@ const wallParts = (date: Date, timezone: string) => {
     format.formatToParts(date).map((p) => [p.type, p.value])
   );
 };
-const isTimeZone = (timezone: string) => {
+export const isTimeZone = (timezone: string) => {
   try {
     wallParts(new Date(0), timezone);
     return timezone.trim() !== "";
@@ -101,10 +101,18 @@ const wallTime = (instant: number, timezone: string) => {
   const p = wallParts(new Date(instant), timezone);
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
 };
-/** The instant at which clocks in a timezone show `wall` (given as if UTC). */
-const zonedInstant = (wall: number, timezone: string) => {
+/**
+ * The instant at which clocks in a timezone show `wall` (given as if UTC). A
+ * time skipped by a clock change has no such instant; the result then depends
+ * on `rounds`, so each caller keeps its own number.
+ */
+const zonedInstant = (wall: number, timezone: string, rounds = 4) => {
   let utc = wall;
-  for (let i = 0; i < 4; i++) utc += wall - wallTime(utc, timezone);
+  for (let i = 0; i < rounds; i++) {
+    const off = wall - wallTime(utc, timezone);
+    if (off === 0) break; // settled: further rounds would add zero
+    utc += off;
+  }
   return utc;
 };
 
@@ -542,25 +550,6 @@ export function readICS(
   }
   return { events, skipped };
 }
-const strictMessages: Record<IcsSkipReason, string> = {
-  start: "Unsupported timezone or all-day ICS format",
-  end: "Unsupported timezone or all-day ICS format",
-  timezone: "Unsupported timezone or all-day ICS format",
-  recurrence: "Unsupported recurrence rule",
-  override: "Unsupported recurrence rule",
-  dates: "Invalid event dates",
-  duplicate: "Invalid event dates",
-};
-/**
- * The events of an ICS file, all or nothing: throws when any event cannot be
- * imported. The calendar screen uses `readICS`, which imports what it can.
- */
-export function importICS(text: string): CalendarEvent[] {
-  const { events, skipped } = readICS(text);
-  const failed = skipped.find((entry) => entry.reason !== "duplicate");
-  if (failed) throw Error(strictMessages[failed.reason]);
-  return events;
-}
 /**
  * Adds imported events to a calendar. An event that is already there (same id)
  * is replaced in place and keeps its reminder lead time, which ICS does not
@@ -579,48 +568,58 @@ export function mergeImported(
   });
   return [...merged, ...incoming.values()];
 }
+/**
+ * The first step of a series worth looking at for a window opening at `from`.
+ * Two periods of margin cover every timezone offset and clock change.
+ */
+const firstStep = (
+  repeat: CalendarEvent["repeat"],
+  wall: number,
+  from: Date
+) => {
+  const first = new Date(wall);
+  const passed =
+    repeat === "daily"
+      ? Math.floor((+from - wall) / DAY)
+      : repeat === "weekly"
+      ? Math.floor((+from - wall) / (7 * DAY))
+      : repeat === "monthly"
+      ? (from.getUTCFullYear() - first.getUTCFullYear()) * 12 +
+        from.getUTCMonth() -
+        first.getUTCMonth()
+      : 0;
+  return Math.max(0, passed - 2);
+};
+/**
+ * The occurrences that begin from `from` to `to`. With `every`, the repeats are
+ * taken in groups of that many and one stands for each group: the first that is
+ * not excluded. Groups count from the start of the series, whatever the window,
+ * so an occurrence given for a month is also the one given for a week in it.
+ */
 export function occurrences(
   event: CalendarEvent,
   from: Date,
-  to: Date
+  to: Date,
+  every = 1
 ): CalendarEvent[] {
   const result: CalendarEvent[] = [],
     start = new Date(event.start),
     duration = +new Date(event.end) - +start;
   // Recurrence preserves local wall-clock time via Intl parts; DST changes must not shift meetings.
-  const parts = (date: Date) => wallParts(date, event.timezone);
-  const base = parts(start);
-  const wall = Date.UTC(
-    +base.year,
-    +base.month - 1,
-    +base.day,
-    +base.hour,
-    +base.minute,
-    +base.second
-  );
-  for (let i = 0; i < 10000; i++) {
+  const wall = wallTime(+start, event.timezone),
+    day = new Date(wall).getUTCDate(),
+    until = event.until ? new Date(event.until) : null;
+  let i = firstStep(event.repeat, wall, from);
+  for (i -= i % every; i < 10000 * every; i++) {
     const local = new Date(wall);
     if (event.repeat === "daily") local.setUTCDate(local.getUTCDate() + i);
     if (event.repeat === "weekly") local.setUTCDate(local.getUTCDate() + 7 * i);
     if (event.repeat === "monthly") {
       local.setUTCMonth(local.getUTCMonth() + i);
-      if (local.getUTCDate() !== +base.day) continue;
+      if (local.getUTCDate() !== day) continue;
     }
-    let candidate = +local;
-    for (let j = 0; j < 3; j++) {
-      const p = parts(new Date(candidate)),
-        actual = Date.UTC(
-          +p.year,
-          +p.month - 1,
-          +p.day,
-          +p.hour,
-          +p.minute,
-          +p.second
-        );
-      candidate += +local - actual;
-    }
-    const d = new Date(candidate);
-    if (d > to || (event.until && d > new Date(event.until))) break;
+    const d = new Date(zonedInstant(+local, event.timezone, 3));
+    if (d > to || (until && d > until)) break;
     if (d >= from && !event.exceptions.includes(d.toISOString()))
       result.push({
         ...event,
@@ -628,22 +627,40 @@ export function occurrences(
         end: new Date(+d + duration).toISOString(),
       });
     if (event.repeat === "none") break;
+    // The group has its occurrence: on to the next one.
+    if (every > 1 && !event.exceptions.includes(d.toISOString()))
+      i += every - 1 - (i % every);
   }
   return result;
 }
+/** The most repeats of one event that may be going on at the same time. */
+const MAX_OVERLAP = 31;
+const PERIOD: Record<CalendarEvent["repeat"], number> = {
+  none: Infinity,
+  daily: DAY,
+  weekly: 7 * DAY,
+  monthly: 31 * DAY,
+};
 /**
  * The occurrences that are still going on at `from` or begin before `to`.
  * `occurrences` goes by the start alone, which leaves out an event that
  * began before the window and runs into it (the last days of a week-long
  * trip, seen from the next month).
+ *
+ * An event can last far longer than the time between its repeats, if the last
+ * day of the repeats was entered as its end, or a wrong year: a daily one from
+ * the year 2 to 2026 is on every day thousands of times over. Its repeats are
+ * given one after another instead: the next one begins as the last one ends.
  */
 export function occurrencesTouching(
   event: CalendarEvent,
   from: Date,
   to: Date
 ): CalendarEvent[] {
-  const length = Math.max(0, +new Date(event.end) - +new Date(event.start));
-  return occurrences(event, new Date(+from - length), to).filter(
+  const length = Math.max(0, +new Date(event.end) - +new Date(event.start)),
+    overlap = length / PERIOD[event.repeat],
+    every = overlap > MAX_OVERLAP ? Math.floor(overlap) : 1;
+  return occurrences(event, new Date(+from - length), to, every).filter(
     (occurrence) =>
       +new Date(occurrence.end) > +from || +new Date(occurrence.start) >= +from
   );

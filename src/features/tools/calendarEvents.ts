@@ -2,35 +2,24 @@ import { toolWorkspaceId, type ToolRepository } from "./repository";
 import type { CalendarEvent } from "./calendar";
 
 /**
- * Adds an event to the calendar tool from anywhere else (a culture's next
- * passage, a planned harvest). It appears in the calendar like one made
+ * Adds a one-hour event to the calendar tool from anywhere else (a culture's
+ * next passage, a planned harvest). It appears in the calendar like one made
  * there. The event is a copy: later changes in the source tool do not move
- * it. Returns the event's id.
+ * it.
  */
 export async function addCalendarEvent(
   repo: ToolRepository,
-  {
-    title,
-    start,
-    end,
-    reminderMinutes = 0,
-  }: {
-    title: string;
-    start: Date;
-    /** One hour after the start when left out. */
-    end?: Date;
-    reminderMinutes?: number;
-  }
+  { title, start }: { title: string; start: Date }
 ) {
   const event: CalendarEvent = {
     id: crypto.randomUUID(),
     title,
     start: start.toISOString(),
-    end: (end ?? new Date(+start + 3600000)).toISOString(),
+    end: new Date(+start + 3600000).toISOString(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     repeat: "none",
     exceptions: [],
-    reminderMinutes,
+    reminderMinutes: 0,
   };
   const workspace = repo.items.find(
     (row) =>
@@ -59,5 +48,4 @@ export async function addCalendarEvent(
       { _workspace: true, events: [event] },
       { id: toolWorkspaceId(repo.owner, "calendar") }
     );
-  return event.id;
 }

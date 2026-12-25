@@ -4,6 +4,7 @@ import {
   requireFeedbackAdmin,
   type SafetyCenterAdminEnv,
 } from './_shared'
+import { readJsonObject } from '../../_shared/json'
 import { isUuid } from '../../_shared/validation'
 
 interface SafetyCenterDocumentUrlBody {
@@ -39,16 +40,9 @@ export const onRequestPost = async (context: {
     return auth.response
   }
 
-  let body: SafetyCenterDocumentUrlBody
-  try {
-    body = await context.request.json() as SafetyCenterDocumentUrlBody
-  } catch {
-    return json({ error: 'A valid JSON body is required.' }, { status: 400 })
-  }
-
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return json({ error: 'A JSON object is required.' }, { status: 400 })
-  }
+  const parsed = await readJsonObject<SafetyCenterDocumentUrlBody>(context.request)
+  if (!parsed.ok) return parsed.response
+  const { body } = parsed
   const centerId = typeof body.centerId === 'string' ? body.centerId.trim() : null
   if (!isUuid(centerId)) {
     return json({ error: 'centerId must be a UUID.' }, { status: 400 })

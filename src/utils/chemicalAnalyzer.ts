@@ -494,8 +494,7 @@ export const isInorganicCarbonFormula = (formula: string, name = ''): boolean =>
     if (isCarbonateLike) return true;
 
     const hasMetalCounterion = hasAnyElement(elements, CARBIDE_COUNTERIONS);
-    const isCarbideLike = Boolean(elements.C) &&
-        hasMetalCounterion &&
+    const isCarbideLike = hasMetalCounterion &&
         !elements.H &&
         !elements.O &&
         !elements.N;
@@ -840,12 +839,11 @@ const buildResult = (
     chemical: Chemical,
     category: DisposalCategory,
     reason: string,
-    reasonParams?: Record<string, string | number>,
     hazardProfile = detectChemicalHazards(chemical),
+    materialProfile = detectChemicalMaterial(chemical),
 ): AnalysisResult => {
     const { binColor, label: categoryLabel } = getCategoryDetails(category);
     const hazardWarnings = buildHazardWarnings(extractHCodes(chemical.ghs?.hazardStatements), chemical);
-    const materialProfile = detectChemicalMaterial(chemical);
     const label = category === 'NEUTRAL' && materialProfile.kind === 'ionic_organic_salt'
         ? 'label_ionic_organic_salt'
         : category === 'UNKNOWN' && materialProfile.kind === 'possible_ionic_organic_material'
@@ -857,7 +855,8 @@ const buildResult = (
         binColor,
         label,
         reason,
-        reasonParams,
+        // Spread over stored components: the key must reset an older value.
+        reasonParams: undefined,
         isSafe: category !== 'UNKNOWN' && category !== 'SPECIAL_HAZARD',
         hazardWarnings: hazardWarnings.length > 0 ? hazardWarnings : undefined,
         hazardProfile,
@@ -992,5 +991,5 @@ export const analyzeChemical = (chemical: Chemical, options: AnalyzeChemicalOpti
         reason = 'reason_solid_waste';
     }
 
-    return buildResult(chemical, category, reason || 'reason_unknown', undefined, hazardProfile);
+    return buildResult(chemical, category, reason || 'reason_unknown', hazardProfile, materialProfile);
 };
