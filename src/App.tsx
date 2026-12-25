@@ -1,4 +1,4 @@
-import { useEffect, useCallback, lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { useEffect, useCallback, lazy, Suspense, useRef, useState } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -302,16 +302,12 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
       setIsCartOpen(true);
     },
   });
-  // The sheet copies this into its store whenever it changes, so it must only
-  // change when one of its values does, not on every render of the app.
-  const voiceLanguage = i18n.language.startsWith('ko') ? 'ko' : 'en';
-  const voiceScreen = activeTab === 'cabinet' ? 'cabinet' : 'search';
-  const voiceContext = useMemo<VoiceQueryContext>(() => ({
-    screen: voiceScreen,
+  const voiceContext: VoiceQueryContext = {
+    screen: activeTab === 'cabinet' ? 'cabinet' : 'search',
     cabinetId: activeCabinetId || undefined,
     labId: currentLabId || undefined,
-    language: voiceLanguage,
-  }), [voiceScreen, activeCabinetId, currentLabId, voiceLanguage]);
+    language: i18n.language.startsWith('ko') ? 'ko' : 'en',
+  };
   // Red "확인할 일" count on the admin tab: cached per lab, never reloaded on a mere tab switch,
   // and only loaded inside the lab app (not on the gateway, legal or center pages).
   const adminAttentionCount = useLabAdminAttentionCount({

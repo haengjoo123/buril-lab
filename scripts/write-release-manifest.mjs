@@ -20,7 +20,7 @@ export const RELEASE_ENVIRONMENTS = Object.freeze({
 
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const values = new Map()
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index]

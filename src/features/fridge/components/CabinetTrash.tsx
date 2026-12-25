@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cabinetService, type CabinetTrashEntry } from '../../../services/cabinetService';
 import { useFridgeStore } from '../../../store/fridgeStore';
+import { useDismissOnOutsidePress } from '../../../hooks/useDismissOnOutsidePress';
 
 export function CabinetTrash() {
     const { t, i18n } = useTranslation();
@@ -14,19 +15,7 @@ export function CabinetTrash() {
     const rootRef = useRef<HTMLDivElement>(null);
     // Removing an empty shelf still leaves a server-side trash row; it holds nothing to restore.
     const visibleEntries = entries.filter(entry => entry.payload.items.length > 0);
-    useEffect(() => {
-        if (!open) return;
-        const onPointerDown = (event: PointerEvent) => {
-            if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-        };
-        const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-        document.addEventListener('pointerdown', onPointerDown);
-        document.addEventListener('keydown', onKeyDown);
-        return () => {
-            document.removeEventListener('pointerdown', onPointerDown);
-            document.removeEventListener('keydown', onKeyDown);
-        };
-    }, [open]);
+    useDismissOnOutsidePress(rootRef, open, setOpen);
     useEffect(() => {
         if (!open || !cabinetId) return;
         let active = true;

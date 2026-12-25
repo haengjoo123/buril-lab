@@ -10,10 +10,7 @@ import {
 import type { ReagentGhsStatus } from '../types/fridge';
 import { normalizeCasNumber } from '../utils/casNumber';
 import { hasObligation } from '../utils/regulationObligations';
-
-const asStringArray = (value: unknown): string[] => (
-    Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
-);
+import { asStringArray } from '../utils/rowValues';
 
 /**
  * Which cabinets of a lab hold reagents that belong behind a lock, split into

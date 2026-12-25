@@ -1,5 +1,7 @@
 import { supabase } from './supabaseClient';
 import type { WasteHazardFlag, WasteStreamCode } from '../types';
+import { asStringArray } from '../utils/rowValues';
+import { WASTE_HAZARD_FLAGS } from '../utils/wasteLabels';
 
 export interface ResolvedWasteStream {
     streamCode: WasteStreamCode;
@@ -136,15 +138,6 @@ export interface SafetyCenterWastePolicyActivationReceipt {
     activatedBy: string;
 }
 
-const asStringArray = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-
-const WASTE_HAZARD_FLAGS = new Set<WasteHazardFlag>([
-    'FLAMMABLE', 'OXIDIZER', 'EXPLOSIVE', 'SELF_REACTIVE', 'WATER_REACTIVE',
-    'PYROPHORIC', 'CORROSIVE', 'ACUTE_TOXIC', 'CMR', 'ENVIRONMENTAL_HAZARD',
-    'CYANIDE', 'SULFIDE', 'HEAVY_METAL', 'HYDROFLUORIC_ACID', 'FLUORIDE',
-    'REACTIVE', 'UNKNOWN_COMPONENT',
-]);
 const WASTE_STREAM_CODES = new Set<WasteStreamCode>([
     'ACID_AQUEOUS',
     'ALKALI_AQUEOUS',

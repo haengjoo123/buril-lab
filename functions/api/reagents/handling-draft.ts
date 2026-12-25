@@ -1,4 +1,5 @@
 import { json } from '../_shared/json'
+import { normalizeLookupText } from '../_shared/text'
 import { createChemicalCacheAdminClient, type ChemicalCacheEnv } from '../chemicals/_cache'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import {
@@ -25,10 +26,6 @@ const MAX_NAME_LENGTH = 200
 
 const respond = (body: ReagentHandlingDraftLookup | { error: string }, status = 200) =>
   json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
-
-function normalizeName(value: string): string {
-  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US').replace(/\s+/g, ' ')
-}
 
 /**
  * AI-drafted handling and storage notes for the reagent detail screen. Signed-in users only
@@ -61,7 +58,7 @@ export const onRequestGet = async (context: FunctionContext): Promise<Response> 
     if (error) return respond({ status: 'unavailable' })
     rows = (data || []) as DraftRow[]
   } else {
-    const normalized = normalizeName(rawName)
+    const normalized = normalizeLookupText(rawName)
     const { data: aliasRows, error: aliasError } = await client
       .from('reagent_alias_drafts')
       .select('draft_id')

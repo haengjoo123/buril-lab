@@ -3,6 +3,7 @@ import { auditService, type AuditLog } from '../../services/auditService';
 import { useLabStore } from '../../store/useLabStore';
 import { labService } from '../../services/labService';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { RefreshCw, ShieldAlert, Loader2 } from 'lucide-react';
 import { EmptyState } from '../../components/EmptyState';
 import { AppSelect } from '../../components/AppSelect';
@@ -17,6 +18,9 @@ import {
     getAuditActionCategory,
     getAuditChangeRows,
     getAuditDetailSections,
+    type AuditChangeRow,
+    type AuditDetailSection,
+    type AuditEventDescriptionContext,
 } from '../../utils/auditLogFormatting';
 
 type ActionFilter = 'all' | 'create' | 'update' | 'delete';
@@ -64,6 +68,38 @@ const getAuditActionTone = (log: AuditLog): AuditActionTone => {
 /** Current members as user_id -> nickname (or email), for member records. Only admins read those rows. */
 type MemberNames = { labId: string; names: Readonly<Record<string, string>> };
 
+/** The texts of one log, built on first use and kept until the logs, the language or the member names change. */
+interface AuditLogView {
+    readonly description: string;
+    readonly changeRows: AuditChangeRow[];
+    readonly detailSections: AuditDetailSection[];
+    /** Lower-cased text the keyword filter searches. */
+    readonly searchText: string;
+}
+
+function createAuditLogView(log: AuditLog, t: TFunction, language: string, context: AuditEventDescriptionContext): AuditLogView {
+    let description: string | undefined;
+    let changeRows: AuditChangeRow[] | undefined;
+    let detailSections: AuditDetailSection[] | undefined;
+    let searchText: string | undefined;
+    const getDescription = () => (description ??= buildAuditEventDescription(log, t, language, context));
+    return {
+        get description() { return getDescription(); },
+        get changeRows() { return (changeRows ??= getAuditChangeRows(log, t, language)); },
+        get detailSections() { return (detailSections ??= getAuditDetailSections(log, t, language)); },
+        get searchText() {
+            return (searchText ??= [
+                log.actor_name || '',
+                log.entity_type,
+                log.entity_id,
+                formatAuditActionName(log.action, t, log),
+                getDescription(),
+                log.location_context || '',
+            ].join(' ').toLowerCase());
+        },
+    };
+}
+
 /** The lab's activity log ("활동 기록" tab of the lab admin area). */
 export const GlobalAuditLogsView: React.FC = () => {
     const { t, i18n } = useTranslation();
@@ -91,6 +127,10 @@ export const GlobalAuditLogsView: React.FC = () => {
     const descriptionContext = useMemo(
         () => ({ memberNames: memberNames && memberNames.labId === currentLabId ? memberNames.names : undefined }),
         [currentLabId, memberNames]
+    );
+    const logViews = useMemo(
+        () => new Map<string, AuditLogView>(logs.map((log) => [log.id, createAuditLogView(log, t, i18n.language, descriptionContext)])),
+        [descriptionContext, i18n.language, logs, t]
     );
 
     useEffect(() => {
@@ -173,47 +213,27 @@ export const GlobalAuditLogsView: React.FC = () => {
     const filteredLogs = useMemo(() => {
         // Filters are hidden for short lists, so they must not silently apply either.
         if (!showFilters) return logs;
+        const trimmedKeyword = keyword.trim().toLowerCase();
+        const now = new Date();
+        const boundaryMs = periodFilter === 'all'
+            ? null
+            : periodFilter === 'today'
+                ? new Date(now).setHours(0, 0, 0, 0)
+                : now.getTime() - SEVEN_DAYS_MS;
         return logs.filter((log) => {
             if (actionFilter !== 'all' && getAuditActionCategory(log) !== actionFilter) return false;
             if (entityFilter !== 'all' && log.entity_type !== entityFilter) return false;
-
-            if (periodFilter !== 'all') {
-                const createdAtMs = new Date(log.created_at).getTime();
-                const nowDate = new Date();
-                const todayStart = new Date(nowDate);
-                todayStart.setHours(0, 0, 0, 0);
-                const boundaryMs = periodFilter === 'today'
-                    ? todayStart.getTime()
-                    : nowDate.getTime() - SEVEN_DAYS_MS;
-                if (createdAtMs < boundaryMs) return false;
-            }
-
-            const trimmedKeyword = keyword.trim().toLowerCase();
-            if (!trimmedKeyword) return true;
-
-            const searchable = [
-                log.actor_name || '',
-                log.entity_type,
-                log.entity_id,
-                formatAuditActionName(log.action, t, log),
-                buildAuditEventDescription(log, t, i18n.language, descriptionContext),
-                log.location_context || '',
-            ].join(' ').toLowerCase();
-
-            return searchable.includes(trimmedKeyword);
+            if (boundaryMs !== null && new Date(log.created_at).getTime() < boundaryMs) return false;
+            return !trimmedKeyword || logViews.get(log.id)!.searchText.includes(trimmedKeyword);
         });
-    }, [actionFilter, descriptionContext, entityFilter, i18n.language, keyword, logs, periodFilter, showFilters, t]);
+    }, [actionFilter, entityFilter, keyword, logViews, logs, periodFilter, showFilters]);
 
-    const summary = useMemo(() => {
-        const actors = new Set(filteredLogs.map(log => log.actor_name).filter(Boolean));
-        return {
-            total: filteredLogs.length,
-            create: filteredLogs.filter(log => getAuditActionCategory(log) === 'create').length,
-            update: filteredLogs.filter(log => getAuditActionCategory(log) === 'update').length,
-            delete: filteredLogs.filter(log => getAuditActionCategory(log) === 'delete').length,
-            actors: actors.size,
-        };
-    }, [filteredLogs]);
+    const summary = useMemo(() => ({
+        total: filteredLogs.length,
+        create: filteredLogs.filter(log => getAuditActionCategory(log) === 'create').length,
+        update: filteredLogs.filter(log => getAuditActionCategory(log) === 'update').length,
+        delete: filteredLogs.filter(log => getAuditActionCategory(log) === 'delete').length,
+    }), [filteredLogs]);
 
     const selectedAuditLog = useMemo(
         () => filteredLogs.find((log) => log.id === selectedAuditLogId) || filteredLogs[0] || null,
@@ -293,6 +313,7 @@ export const GlobalAuditLogsView: React.FC = () => {
             );
         }
 
+        const selectedView = selectedAuditLog ? logViews.get(selectedAuditLog.id) : undefined;
         return (
             <>
                 {showFilters && (
@@ -378,7 +399,7 @@ export const GlobalAuditLogsView: React.FC = () => {
                                                         {formatAuditEntityName(log.entity_type, t)}
                                                     </div>
                                                     <div className="mt-0.5 max-w-[18rem] truncate text-xs text-slate-500">
-                                                        {buildAuditEventDescription(log, t, i18n.language, descriptionContext)}
+                                                        {logViews.get(log.id)!.description}
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-3 text-xs text-slate-600 dark:text-slate-300">
@@ -405,11 +426,11 @@ export const GlobalAuditLogsView: React.FC = () => {
 
                     <aside className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                         <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{t('audit_detail_title')}</h3>
-                        {selectedAuditLog ? (
+                        {selectedAuditLog && selectedView ? (
                             <div className="mt-4 space-y-4">
                                 <div>
                                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                                        {buildAuditEventDescription(selectedAuditLog, t, i18n.language, descriptionContext)}
+                                        {selectedView.description}
                                     </div>
                                     <div className="mt-2 flex flex-wrap items-center gap-2">
                                         {renderActionChip(selectedAuditLog)}
@@ -433,11 +454,11 @@ export const GlobalAuditLogsView: React.FC = () => {
                                     ))}
                                 </div>
 
-                                {getAuditChangeRows(selectedAuditLog, t, i18n.language).length > 0 && (
+                                {selectedView.changeRows.length > 0 && (
                                     <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 p-3 dark:border-indigo-900/40 dark:bg-indigo-950/20">
                                         <h4 className="text-sm font-bold text-indigo-700 dark:text-indigo-300">{t('audit_change_summary')}</h4>
                                         <div className="mt-2 space-y-2">
-                                            {getAuditChangeRows(selectedAuditLog, t, i18n.language).slice(0, 6).map((row) => (
+                                            {selectedView.changeRows.slice(0, 6).map((row) => (
                                                 <div key={row.key} className="text-xs text-slate-700 dark:text-slate-200">
                                                     <div className="font-semibold text-slate-500 dark:text-slate-400">{row.label}</div>
                                                     <div className="mt-1 flex items-center justify-between gap-2">
@@ -450,7 +471,7 @@ export const GlobalAuditLogsView: React.FC = () => {
                                     </div>
                                 )}
 
-                                {getAuditDetailSections(selectedAuditLog, t, i18n.language).slice(0, 2).map((section) => (
+                                {selectedView.detailSections.slice(0, 2).map((section) => (
                                     <div key={section.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
                                         <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">{section.title}</h4>
                                         <div className="mt-2 space-y-2 text-xs">
@@ -474,8 +495,9 @@ export const GlobalAuditLogsView: React.FC = () => {
 
                 <div className="space-y-3 lg:hidden">
                     {filteredLogs.map(log => {
-                        const changeRows = getAuditChangeRows(log, t, i18n.language).slice(0, 4);
-                        const detailSections = getAuditDetailSections(log, t, i18n.language);
+                        const view = logViews.get(log.id)!;
+                        const changeRows = view.changeRows.slice(0, 4);
+                        const { detailSections } = view;
                         const detailToggleLabel = expandedLogIds[log.id]
                             ? (i18n.language.startsWith('ko') ? '상세 닫기' : 'Hide details')
                             : (i18n.language.startsWith('ko') ? '상세 보기' : 'Show details');
@@ -487,7 +509,7 @@ export const GlobalAuditLogsView: React.FC = () => {
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <p className="min-w-0 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                                        {buildAuditEventDescription(log, t, i18n.language, descriptionContext)}
+                                        {view.description}
                                     </p>
                                     <time
                                         dateTime={log.created_at}

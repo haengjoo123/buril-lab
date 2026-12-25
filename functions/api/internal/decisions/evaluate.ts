@@ -4,8 +4,8 @@ import { json } from '../../_shared/json'
 import { createSafetyIdentifier, parseOpenAIResponse } from '../../ai/_openai'
 import { evaluateDecision, type DecisionsEnv } from '../../ai/_decisions'
 import { buildClassificationDecisionTask, buildRoutedClassificationTask, prepareClassificationDecisionTask, buildClassificationPrompt, classificationSchema, CLASSIFICATION_MAX_OUTPUT_TOKENS } from '../../ai/classify'
-import { buildVoiceDecisionTask, buildVerifiedVoiceTask, buildVoiceLegacyPrompt, candidateResolutionSchema, VOICE_CANDIDATE_MAX_OUTPUT_TOKENS } from '../../voice/_reagentAliases'
-import { evaluateSelectionPolicy } from '../../ai/_choiceResponses'
+import { buildLegacyVoiceCandidates, buildVoiceDecisionTask, buildVerifiedVoiceTask, buildVoiceLegacyPrompt, candidateResolutionSchema, VOICE_CANDIDATE_MAX_OUTPUT_TOKENS } from '../../voice/_reagentAliases'
+import { evaluateSelectionPolicy, VOICE_CANDIDATE_MIN_CONFIDENCE } from '../../ai/_choiceResponses'
 import { lookupClassificationIdentity } from '../../ai/_classificationEvidence'
 import { fixedIdentityEvidence, matchedResponses, pairedInputDigest } from './_pairedControl'
 import type { VoiceMatch } from '../../../../src/utils/voiceAgent'
@@ -132,8 +132,6 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         decision: result.decision ?? null, ...evidence,
         elapsedMs: Date.now() - started, usage: result.usage ?? null, error: false, cacheHit: false })
     }
-    const candidates = fixture.input.matches?.slice(0, 120).map(match => ({ candidateId: `${match.source}:${match.id}`, name: match.name,
-      brand: match.brand || '', productNumber: match.productNumber || '', casNumber: match.casNumber || '', storageType: match.storageType || '' }))
     // Same production prompts/schemas, no DB/cache, retries, alias learning or cross-provider fallback.
     const common = { safetyIdentifier: safety, timeoutMs: 5_000, maxRetries: 0 }
     let choice: string | null, model: string, usage: unknown
@@ -142,9 +140,10 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         schema: classificationSchema, schemaName: 'chemical_classification', maxOutputTokens: CLASSIFICATION_MAX_OUTPUT_TOKENS })
       choice = result.data.category === 'UNKNOWN' ? null : result.data.category; model = result.model; usage = result.usage
     } else {
+      const candidates = buildLegacyVoiceCandidates(fixture.input.matches)
       const result = await parseOpenAIResponse(context.env, { ...common, input: buildVoiceLegacyPrompt(fixture.input.text, fixture.input.language, candidates),
         schema: candidateResolutionSchema, schemaName: 'voice_candidate_resolution', maxOutputTokens: VOICE_CANDIDATE_MAX_OUTPUT_TOKENS })
-      choice = result.data.confidence >= 0.72 && candidates.some(item => item.candidateId === result.data.candidateId) ? result.data.candidateId : null
+      choice = result.data.confidence >= VOICE_CANDIDATE_MIN_CONFIDENCE && candidates.some(item => item.candidateId === result.data.candidateId) ? result.data.candidateId : null
       model = result.model; usage = result.usage
     }
     return respond({ id: fixture.id, feature: fixture.feature, backend: body.backend, expected: fixture.expected,

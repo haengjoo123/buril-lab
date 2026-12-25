@@ -30,8 +30,10 @@ import {
   need,
   format,
   plainNumber,
+  trapTab,
   useUndo,
 } from "./ui";
+import { plain } from "./format";
 import { cellCount } from "./labMath";
 import {
   CHAMBER_SOURCE,
@@ -71,8 +73,6 @@ const CUSTOM = "custom";
 const empty = (): Row => ({ live: 0, dead: 0 });
 const rowsOf = (data: CountData): Row[] =>
   Array.isArray(data.rows) && data.rows.length ? data.rows : [empty()];
-/** A number inside a copied sentence: as shown, without grouping. */
-const plain = (value: number) => plainNumber(value, 7);
 
 export default function CellCounterTool() {
   const t = useText(),
@@ -236,28 +236,10 @@ export default function CellCounterTool() {
     }
   };
   const onWindowKey = useEffectEvent(shortcut);
-  const panelButtons = () =>
-    Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>(
-        "button:not(:disabled)"
-      ) ?? []
-    );
   const enterFocusMode = useEffectEvent(() =>
     // On the button a press of Space or Enter will count with, not on "exit".
     panelRef.current?.querySelector<HTMLElement>(".tool-cells-hit")?.focus()
   );
-  const trapTab = useEffectEvent((event: KeyboardEvent) => {
-    const buttons = panelButtons(),
-      first = buttons[0],
-      last = buttons.at(-1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  });
   // The button that opened the mode is drawn again by the time it ends.
   const leaveFocusMode = useEffectEvent(() => focusButtonRef.current?.focus());
   useEffect(() => {
@@ -265,7 +247,8 @@ export default function CellCounterTool() {
     enterFocusMode();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setFocus(false);
-      else if (event.key === "Tab") trapTab(event);
+      else if (event.key === "Tab")
+        trapTab(event, panelRef.current, "button:not(:disabled)");
       else onWindowKey(event);
     };
     window.addEventListener("keydown", onKey);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   useText,
@@ -25,6 +25,7 @@ import {
   eventSpan,
   occurrencesTouching,
   exportICS,
+  isTimeZone,
   readICS,
   mergeImported,
   retimeAllDay,
@@ -56,14 +57,20 @@ const allDayReminders = [
   [900, "전날 오전 9시", "At 09:00 the day before"],
   [2340, "이틀 전 오전 9시", "At 09:00 two days before"],
 ] as const;
-const validTimezone = (timezone: string) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: timezone });
-    return timezone.trim() !== "";
-  } catch {
-    return false;
-  }
-};
+/** The names the timezone field suggests: a few hundred that never change. */
+const TimezoneOptions = memo(function TimezoneOptions() {
+  const zones =
+    typeof Intl.supportedValuesOf === "function"
+      ? Intl.supportedValuesOf("timeZone")
+      : [];
+  return (
+    <datalist id="tool-calendar-timezones">
+      {zones.map((zone) => (
+        <option key={zone} value={zone} />
+      ))}
+    </datalist>
+  );
+});
 /**
  * "Asia/Seoul" is only valid once it is complete, so the text being typed is
  * kept here and the event is updated when it names a real timezone. Leaving the
@@ -81,10 +88,6 @@ function TimezoneField({
   onCommit: (timezone: string) => void;
 }) {
   const [text, setText] = useState(timezone);
-  const zones =
-    typeof Intl.supportedValuesOf === "function"
-      ? Intl.supportedValuesOf("timeZone")
-      : [];
   return (
     <label className="tool-field">
       <span>{label}</span>
@@ -94,21 +97,17 @@ function TimezoneField({
         autoCapitalize="none"
         spellCheck={false}
         value={text}
-        aria-invalid={!validTimezone(text)}
+        aria-invalid={!isTimeZone(text)}
         onChange={(e) => {
           setText(e.target.value);
-          if (validTimezone(e.target.value)) onCommit(e.target.value);
+          if (isTimeZone(e.target.value)) onCommit(e.target.value);
         }}
         onBlur={() => {
-          if (!validTimezone(text)) setText(timezone);
+          if (!isTimeZone(text)) setText(timezone);
         }}
       />
-      <datalist id="tool-calendar-timezones">
-        {zones.map((zone) => (
-          <option key={zone} value={zone} />
-        ))}
-      </datalist>
-      {!validTimezone(text) && (
+      <TimezoneOptions />
+      {!isTimeZone(text) && (
         <small className="tool-error" role="alert">
           {invalid}
         </small>
@@ -192,6 +191,25 @@ export default function CalendarTool() {
     }
   }, [selected, editing]);
   const locale = t("ko-KR", "en-US");
+  // One formatter per form: toLocaleDateString with options builds one per call.
+  const formatter = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, options).format;
+  const cellText = formatter({
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      weekday: "long",
+    }),
+    firstText = formatter({ month: "short", day: "numeric" }),
+    numberText = formatter({ day: "numeric" }),
+    weekdayText = formatter({ weekday: "short" }),
+    dateText = formatter({
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      weekday: "short",
+    }),
+    hourText = formatter({ hour: "2-digit", minute: "2-digit" });
   const start = new Date(anchor);
   start.setHours(0, 0, 0, 0);
   if (view === "month") start.setDate(1);
@@ -221,18 +239,8 @@ export default function CalendarTool() {
         a.event.start.localeCompare(b.event.start) ||
         a.event.title.localeCompare(b.event.title)
     );
-  const dayText = (key: string) =>
-      localTime(key).toLocaleDateString(locale, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        weekday: "short",
-      }),
-    timeText = (iso: string) =>
-      new Date(iso).toLocaleTimeString(locale, {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+  const dayText = (key: string) => dateText(localTime(key)),
+    timeText = (iso: string) => hourText(new Date(iso));
   const whenText = ({ event: e, span }: (typeof list)[number]) =>
     e.allDay
       ? `${dayText(span.first)}${
@@ -390,27 +398,16 @@ export default function CalendarTool() {
                     <button
                       className="tool-calendar-x-date"
                       aria-current={isToday ? "date" : undefined}
-                      aria-label={`${date.toLocaleDateString(locale, {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
-                        weekday: "long",
-                      })}${isToday ? `, ${t("오늘", "today")}` : ""} · ${t(
-                        "일정 추가",
-                        "add event"
-                      )}`}
+                      aria-label={`${cellText(date)}${
+                        isToday ? `, ${t("오늘", "today")}` : ""
+                      } · ${t("일정 추가", "add event")}`}
                       onClick={() => addEvent(localTime(key, 9))}
                     >
                       <span>
-                        {date.toLocaleDateString(
-                          locale,
-                          date.getDate() === 1
-                            ? { month: "short", day: "numeric" }
-                            : { day: "numeric" }
-                        )}
+                        {(date.getDate() === 1 ? firstText : numberText)(date)}
                       </span>
                       <span className="tool-calendar-x-weekday">
-                        {date.toLocaleDateString(locale, { weekday: "short" })}
+                        {weekdayText(date)}
                       </span>
                       {isToday && <small>{t("오늘", "Today")}</small>}
                     </button>

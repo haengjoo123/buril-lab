@@ -24,7 +24,6 @@ export function validateGate0BrowserContract(contract) {
 export async function detectGate0BrowserQuality({
   path = GATE0_BROWSER_CONTRACT,
   outputPath = process.env.GITHUB_OUTPUT,
-  verifyFiles = true,
 } = {}) {
   let raw
   try {
@@ -42,9 +41,7 @@ export async function detectGate0BrowserQuality({
     throw new Error('Gate 0 browser quality contract is not valid JSON.')
   }
   validateGate0BrowserContract(parsed)
-  if (verifyFiles) {
-    await Promise.all([access(parsed.config), access(parsed.spec)])
-  }
+  await Promise.all([access(parsed.config), access(parsed.spec)])
   if (outputPath) await appendFile(outputPath, 'enabled=true\n', 'utf8')
   return { enabled: true, path }
 }

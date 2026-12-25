@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { mixAmounts } from "./labMath";
 import {
   microlitres,
   mixFactor,
@@ -24,9 +23,7 @@ describe("master mix", () => {
     // 2.5 µL per reaction × 8.8 = 22 µL.
     expect(scaled(2.5, 8, 10)).toBeCloseTo(22, 12);
     // The same arithmetic the tool has always used for a row.
-    expect(
-      mixAmounts([{ name: "Buffer", amount: 2.5, unit: "µL" }], 4, 0)[0].total
-    ).toBe(10);
+    expect(scaled(2.5, 4)).toBe(10);
   });
   it("rejects a reaction count that is not a whole number of at least one, and a negative overage", () => {
     expect(() => mixFactor(2.5, 10)).toThrow(

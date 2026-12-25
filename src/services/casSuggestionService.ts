@@ -55,16 +55,25 @@ interface CasResolveResponse {
     items: CasResolveItemResult[];
 }
 
-const RESOLVE_BATCH_SIZE = 25;
+const OVERDUE_MS = 3000;
 
-async function resolveCasSuggestionBatch(items: CasResolveItemInput[]): Promise<CasResolveItemResult[]> {
-    if (items.length === 0) return [];
-
+/**
+ * Looks up one reagent name. A request is sent once more when it fails, when the chemical databases
+ * were unavailable, or when it stays unanswered for three seconds; the first real answer counts.
+ */
+export async function resolveSingleCasSuggestion(item: CasResolveItemInput): Promise<CasResolveItemResult | null> {
+    const ask = async () => {
+        const { items } = await postJson<CasResolveResponse>('/api/reagents/cas-resolve', { items: [item] });
+        const result = items?.[0] || null;
+        if (result?.status === 'unavailable') throw new Error('The chemical databases are unavailable.');
+        return result;
+    };
     try {
-        const response = await postJson<CasResolveResponse>('/api/reagents/cas-resolve', { items });
-        return response.items || [];
+        const first = ask();
+        const overdue = new Promise<never>((_, reject) => { setTimeout(reject, OVERDUE_MS); });
+        return await Promise.race([first, overdue]).catch(() => Promise.any([first, ask()]));
     } catch {
-        return items.map((item) => ({
+        return {
             id: item.id,
             status: 'unavailable',
             matchedInput: item.inputName,
@@ -72,25 +81,6 @@ async function resolveCasSuggestionBatch(items: CasResolveItemInput[]): Promise<
             sources: [],
             confidence: 'low',
             reason: 'upstream_unavailable',
-        }));
+        };
     }
-}
-
-export async function resolveCasSuggestions(items: CasResolveItemInput[]): Promise<CasResolveItemResult[]> {
-    if (items.length === 0) return [];
-
-    const allResults: CasResolveItemResult[] = [];
-
-    for (let index = 0; index < items.length; index += RESOLVE_BATCH_SIZE) {
-        const batch = items.slice(index, index + RESOLVE_BATCH_SIZE);
-        const results = await resolveCasSuggestionBatch(batch);
-        allResults.push(...results);
-    }
-
-    return allResults;
-}
-
-export async function resolveSingleCasSuggestion(item: CasResolveItemInput): Promise<CasResolveItemResult | null> {
-    const [result] = await resolveCasSuggestions([item]);
-    return result || null;
 }

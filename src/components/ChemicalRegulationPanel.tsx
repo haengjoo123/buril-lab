@@ -1,18 +1,16 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Landmark } from 'lucide-react';
 import { isRegulationActionsEnabled } from '../config/featureFlags';
-import { fetchChemicalRegulations } from '../services/chemicalRegulationService';
+import { useChemicalRegulationLookup } from '../hooks/useChemicalRegulationLookup';
 import {
     evaluateRegulationApplicability,
     hazardousRegulationEntries,
     type ChemicalRegulationCategory,
     type ChemicalRegulationEntry,
-    type ChemicalRegulationLookup,
     type RegulationApplicability,
     type RegulationThreshold,
 } from '../utils/chemicalRegulations';
-import { normalizeCasNumber } from '../utils/casNumber';
 import { obligationsForEntries, type RegulationObligation } from '../utils/regulationObligations';
 
 type PanelVariant = 'actions' | 'classes';
@@ -65,20 +63,9 @@ export const ChemicalRegulationPanel: React.FC<ChemicalRegulationPanelProps> = (
     className = '',
     variant = isRegulationActionsEnabled ? 'actions' : 'classes',
 }) => {
-    const cas = normalizeCasNumber(casNumber);
-    const [lookup, setLookup] = useState<{ cas: string; result: ChemicalRegulationLookup } | null>(null);
+    const result = useChemicalRegulationLookup(casNumber);
     const [concentrationInput, setConcentrationInput] = useState('');
 
-    useEffect(() => {
-        if (!cas) return;
-        let cancelled = false;
-        void fetchChemicalRegulations(cas).then((result) => {
-            if (!cancelled) setLookup({ cas, result });
-        });
-        return () => { cancelled = true; };
-    }, [cas]);
-
-    const result = cas && lookup?.cas === cas ? lookup.result : null;
     const hazardous = result?.status === 'found' ? hazardousRegulationEntries(result.record) : [];
     if (hazardous.length === 0) return null;
 
@@ -216,7 +203,7 @@ const RegulationActions: React.FC<BodyProps> = ({ entries, className, concentrat
 
     const concentration = parseConcentration(concentrationInput);
     const applicabilities = entries.map((entry) => ({ entry, applicability: evaluateRegulationApplicability(entry, concentration) }));
-    const hasThresholds = applicabilities.some(({ entry }) => evaluateRegulationApplicability(entry).status !== 'always');
+    const hasThresholds = applicabilities.some(({ applicability }) => applicability.status !== 'always');
     const obligations = obligationsForEntries(entries, concentration);
     const allBelow = applicabilities.every(({ applicability }) => applicability.status === 'below');
     const conditionalPercents = Array.from(new Set(obligations.flatMap((obligation) => (

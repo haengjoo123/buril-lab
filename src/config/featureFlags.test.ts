@@ -3,10 +3,9 @@ import { DEFAULT_PH_CATALOG_APPROVAL } from '../features/phPrediction'
 import {
   isExplicitlyDisabled,
   isExplicitlyEnabled,
-  isPhPredictionDeploymentEnabled,
-  isPhPredictionEnabled,
   isSearchAnalyticsDeploymentEnabled,
 } from './featureFlags'
+import { isPhPredictionDeploymentEnabled, isPhPredictionEnabled } from './phPredictionFlag'
 
 describe('isExplicitlyEnabled', () => {
   it('fails closed when the flag is missing or not the literal true value', () => {

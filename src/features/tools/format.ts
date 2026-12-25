@@ -5,6 +5,13 @@
  */
 export const plainNumber = (n: number, digits = 12) =>
   Number.isFinite(n) ? String(Number(n.toPrecision(digits))) : String(n);
+/** A number inside a sentence or copied text: as the screen shows it, without grouping. */
+export const plain = (value: number) => plainNumber(value, 7);
+/** "a, b and c", for an English sentence. */
+export const nameList = (names: readonly string[]) =>
+  names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+    : names.join("");
 
 /**
  * A file name for an export: `buril-<tool>[-<title>]-YYYYMMDD-HHmm.<ext>`.
@@ -62,6 +69,12 @@ export function need(raw: string | number | null | undefined): number {
   if (value == null || !Number.isFinite(value)) throw Error("Invalid number");
   return value;
 }
+/** Text a spreadsheet would run as a formula, kept as text; a signed number is not one. */
+export const inertCell = (text: string) =>
+  /^[=+\-@]/.test(text.trimStart()) &&
+  !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim())
+    ? `'${text}`
+    : text;
 /** Rows as tab-separated text, the form spreadsheets take on paste. */
 export const tsv = (rows: (string | number)[][]) =>
   rows

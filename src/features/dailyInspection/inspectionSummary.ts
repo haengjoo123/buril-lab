@@ -1,16 +1,12 @@
 import { INSPECTION_ITEM_IDS, INSPECTION_SECTIONS, type InspectionSectionId } from './checklist';
+import { DAY_MS, kstDateString } from '../../utils/kstDate';
 
 /** ok = 양호, bad = 불량, na = 해당 없음. */
 export type InspectionResult = 'ok' | 'bad' | 'na';
 export type InspectionResults = Record<string, InspectionResult>;
 
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** The inspection day is the calendar day in Korea, whatever the device's time zone. */
-export function kstDateString(now: number = Date.now()): string {
-    return new Date(now + KST_OFFSET_MS).toISOString().slice(0, 10);
-}
+export { kstDateString };
 
 /** `days` calendar days ending today (KST), newest first. */
 export function recentKstDates(days: number, now: number = Date.now()): string[] {

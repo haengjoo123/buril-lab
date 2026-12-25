@@ -1,7 +1,6 @@
 import type { PhAcidBaseFamily, PhCatalog, PhCatalogRecord } from './catalogTypes';
 import { PH_CATALOG_SOURCE_MANIFEST } from './sourceManifest';
 import { PH_STRUCTURE_IDENTITIES } from './identityData';
-import { formulaCompositionKey } from '../../utils/chemicalFormula';
 
 const USGS = 'USGS-PHREEQC-3.8.8';
 const NIST = 'NIST-JPCRD-BUFFERS-2002';
@@ -240,11 +239,4 @@ export const findPhCatalogRecordByCas = (casNumber: string | undefined): PhCatal
     if (!casNumber) return undefined;
     const matches = byCas.get(casNumber.trim());
     return matches?.length === 1 ? matches[0] : undefined;
-};
-
-/** Formula matches are suggestions only and must never approve an identity for calculation. */
-export const suggestPhCatalogRecordsByFormula = (formula: string | undefined): PhCatalogRecord[] => {
-    const normalized = formulaCompositionKey(formula);
-    if (!normalized) return [];
-    return PH_CATALOG_RECORDS.filter((entry) => formulaCompositionKey(entry.formula) === normalized);
 };

@@ -38,23 +38,6 @@ export function dilution(
     totalDiluent: series.reduce((sum, row) => sum + row.diluentVolume, 0),
   };
 }
-export function mixAmounts(
-  rows: { name: string; amount: number; unit: string }[],
-  count: number,
-  excess: number
-) {
-  positive(count);
-  if (
-    excess < 0 ||
-    !Number.isFinite(excess) ||
-    rows.some((r) => r.amount < 0 || !Number.isFinite(r.amount))
-  )
-    throw Error("Invalid amount");
-  return rows.map((r) => ({
-    ...r,
-    total: r.amount * count * (1 + excess / 100),
-  }));
-}
 export interface CultureProfile {
   kind: "adherent" | "suspension";
   doublingHours: number;

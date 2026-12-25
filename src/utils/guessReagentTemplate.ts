@@ -21,7 +21,6 @@ export function guessTemplateFromCapacity(capacity: string): ReagentTemplateType
 
     if (lower.includes('kg') || num >= 2500) return 'D';
     if (lower.includes('l') && !lower.includes('ml')) return 'A';
-    if (num >= 500) return 'A';
     if (num >= 100) return 'A';
     return 'B';
 }

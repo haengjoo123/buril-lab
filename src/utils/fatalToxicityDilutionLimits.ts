@@ -2,7 +2,7 @@
  * Concentration limits that let a dilute solution of a fatal acute-toxicity
  * substance (H300/H310/H330) leave the special-review hold.
  *
- * Source: KECO 화학물질정보 (`chemSbstnList`, via /api/chemicals/regulations),
+ * Source: KECO 화학물질정보 (data.go.kr 15149420 `chemSbstnList`, via /api/chemicals/regulations),
  * read 2026-10-20. `percent` is the LOWEST threshold of every hazardous class
  * the substance has under the Chemicals Control Act, so a solution below it is
  * no 유해화학물질 mixture at all (formaldehyde: 인체만성유해성 0.1%, not the
@@ -30,12 +30,6 @@ export interface FatalToxicityDilutionLimit {
   /** KECO classes and the published concentration rules the limit is the minimum of. */
   sources: ReadonlyArray<{ typeName: string; uniqueNumber: string; contentThreshold: string }>
 }
-
-export const FATAL_TOXICITY_DILUTION_SOURCE = Object.freeze({
-  authority: 'KECO',
-  service: 'data.go.kr 15149420 chemSbstnList',
-  accessedAt: '2026-10-20',
-})
 
 export const FATAL_TOXICITY_DILUTION_LIMITS: readonly FatalToxicityDilutionLimit[] = Object.freeze([
   {

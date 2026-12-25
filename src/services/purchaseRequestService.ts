@@ -5,6 +5,7 @@
  */
 import { supabase } from './supabaseClient';
 import type { UsageCount } from '../features/purchaseRequests/stockForecast';
+import { errorMessageOf } from '../utils/rowValues';
 
 export type PurchaseRequestStatus = 'requested' | 'approved' | 'rejected' | 'ordered' | 'received' | 'cancelled';
 export type PurchaseRequestAction = Exclude<PurchaseRequestStatus, 'requested'>;
@@ -57,9 +58,7 @@ export class PurchaseRequestError extends Error {
 
 export function toPurchaseError(error: unknown): PurchaseRequestError {
     if (error instanceof PurchaseRequestError) return error;
-    const message = error && typeof error === 'object' && 'message' in error
-        ? String((error as { message?: unknown }).message ?? '')
-        : String(error ?? '');
+    const message = errorMessageOf(error);
     const code: PurchaseErrorCode = message.includes('PURCHASE_REQUEST_ADMIN_REQUIRED') ? 'admin_required'
         : message.includes('PURCHASE_REQUEST_ACCESS_DENIED') ? 'access_denied'
             : message.includes('PURCHASE_REQUEST_INVALID_TRANSITION') ? 'invalid_transition'
@@ -154,7 +153,7 @@ export async function fetchUsageCounts(labId: string | null, days = 180): Promis
     for (const row of (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>) {
         const id = text(row.inventory_item_id);
         if (!id) continue;
-        counts.set(id, { usedCount: Number(row.used_count) || 0, lastUsedAt: text(row.last_used_at) });
+        counts.set(id, { usedCount: Number(row.used_count) || 0 });
     }
     return counts;
 }

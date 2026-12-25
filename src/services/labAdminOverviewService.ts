@@ -307,8 +307,6 @@ export function createLabAdminOverviewLoader(options: LabAdminOverviewLoaderOpti
   };
 }
 
-export type LabAdminOverviewLoader = ReturnType<typeof createLabAdminOverviewLoader>;
-
 /** One-shot load of every source, settled independently (Promise.allSettled). */
 export function loadLabAdminOverview(
   labId: string,

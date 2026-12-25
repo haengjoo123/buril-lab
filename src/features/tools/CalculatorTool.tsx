@@ -1,16 +1,14 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Delete } from "lucide-react";
-import {
-  CalculationError,
-  evaluateExpression,
-  insertIntoExpression,
-} from "./expression";
+import { CalculationError, evaluateExpression } from "./expression";
+import { useExpressionCaret } from "./useExpressionCaret";
 import {
   useText,
   useToolData,
   useUndo,
   ErrorMessage,
   CopyButton,
+  ToggleGroup,
   calculate,
   format,
   plainNumber,
@@ -70,10 +68,10 @@ export default function CalculatorTool() {
     }),
     [historyOpen, setHistoryOpen] = useState(false),
     [undoBar, offerUndo] = useUndo();
-  // The caret starts after an expression kept from last time, so the first
-  // key press continues it instead of landing in front of it.
-  const input = useRef<HTMLInputElement>(null),
-    cursor = useRef({ start: d.expression.length, end: d.expression.length });
+  const { inputRef, cursorRef, insert, backspace, onSelect } =
+    useExpressionCaret(d.expression, (expression) =>
+      set((old) => ({ ...old, expression }))
+    );
   const history = lines(d.history);
   // History saved before the answer was stored still has it after " = ".
   const ans = d.ans || history[0]?.split(" = ")[1] || "";
@@ -92,26 +90,9 @@ export default function CalculatorTool() {
       }
     }),
     shown = result.value ? format(result.value.result) : "0";
-  const write = (expression: string, caret: number) => {
-    set((old) => ({ ...old, expression }));
-    cursor.current = { start: caret, end: caret };
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(caret, caret);
-    });
-  };
-  const insert = (text: string) => {
-    const next = insertIntoExpression(
-      d.expression,
-      cursor.current.start,
-      cursor.current.end,
-      text
-    );
-    write(next.expression, next.caret);
-  };
   const clear = () => {
     set((old) => ({ ...old, expression: "" }));
-    cursor.current = { start: 0, end: 0 };
+    cursorRef.current = { start: 0, end: 0 };
   };
   const equals = () => {
     if (!result.value) return;
@@ -130,10 +111,10 @@ export default function CalculatorTool() {
           ? old.history
           : [entry, ...lines(old.history)].slice(0, 30),
     }));
-    cursor.current = { start: answer.length, end: answer.length };
+    cursorRef.current = { start: answer.length, end: answer.length };
   };
   const insertAnswer = () => {
-    const { start, end } = cursor.current;
+    const { start, end } = cursorRef.current;
     // Next to a digit or a name the answer goes in brackets and multiplies,
     // as on a pocket calculator: "5" then ANS is 5(0.3), not 50.3. A negative
     // answer is bracketed too, so "2^" then ANS reads 2^(-5).
@@ -158,28 +139,20 @@ export default function CalculatorTool() {
         >
           {t("과학 함수", "Scientific")}
         </button>
-        <div
-          role="group"
-          aria-label={t("삼각함수 각도", "Trigonometric angle")}
-        >
-          <button
-            aria-pressed={d.angle === "RAD"}
-            onClick={() => set((old) => ({ ...old, angle: "RAD" }))}
-          >
-            RAD
-          </button>
-          <button
-            aria-pressed={d.angle === "DEG"}
-            onClick={() => set((old) => ({ ...old, angle: "DEG" }))}
-          >
-            DEG
-          </button>
-        </div>
+        <ToggleGroup
+          label={t("삼각함수 각도", "Trigonometric angle")}
+          value={d.angle}
+          options={[
+            ["RAD", "RAD"],
+            ["DEG", "DEG"],
+          ]}
+          onChange={(angle) => set((old) => ({ ...old, angle }))}
+        />
       </div>
       <label className="tool-field">
         <span>{t("계산식", "Expression")}</span>
         <input
-          ref={input}
+          ref={inputRef}
           // Every keypad press refocuses this field to place the caret; without
           // this a phone would raise its own keyboard over the keypad each
           // time. It only hides the on-screen keyboard: a hardware keyboard
@@ -190,12 +163,7 @@ export default function CalculatorTool() {
           className="tool-calculator-input"
           value={d.expression}
           placeholder="0"
-          onSelect={(event) => {
-            cursor.current = {
-              start: event.currentTarget.selectionStart ?? 0,
-              end: event.currentTarget.selectionEnd ?? 0,
-            };
-          }}
+          onSelect={onSelect}
           onChange={(event) => {
             const expression = event.target.value;
             set((old) => ({ ...old, expression }));
@@ -263,11 +231,8 @@ export default function CalculatorTool() {
             className={["÷", "×", "−", "+"].includes(key) ? "operator" : ""}
             onClick={() => {
               if (key === "AC") clear();
-              else if (key === "⌫") {
-                const { start, end } = cursor.current,
-                  pos = start === end ? Math.max(0, start - 1) : start;
-                write(d.expression.slice(0, pos) + d.expression.slice(end), pos);
-              } else
+              else if (key === "⌫") backspace();
+              else
                 insert(
                   ({ "÷": "/", "×": "*", "−": "-" } as Record<string, string>)[
                     key
@@ -313,7 +278,7 @@ export default function CalculatorTool() {
                 onClick={() => {
                   const expression = line.split(" = ")[0];
                   set((old) => ({ ...old, expression }));
-                  cursor.current = {
+                  cursorRef.current = {
                     start: expression.length,
                     end: expression.length,
                   };

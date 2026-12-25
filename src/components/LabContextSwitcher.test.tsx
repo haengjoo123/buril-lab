@@ -104,7 +104,7 @@ describe('useLabStore lastLabId', () => {
     useLabStore.getState().setCurrentLabId('lab-b')
     expect(useLabStore.getState()).toMatchObject({ currentLabId: 'lab-b', lastLabId: 'lab-b' })
 
-    useLabStore.getState().clearLabState()
+    useLabStore.getState().bindSessionUser(null)
     expect(useLabStore.getState()).toMatchObject({ currentLabId: null, lastLabId: null })
     warn.mockRestore()
   })
@@ -129,7 +129,7 @@ describe('useLabStore lastLabId', () => {
     expect(persisted).toMatchObject({ currentLabId: 'lab-a', myLabs: [admin] })
     expect(persisted).not.toHaveProperty('labsLoaded')
 
-    useLabStore.getState().clearLabState()
+    useLabStore.getState().bindSessionUser(null)
     expect(useLabStore.getState()).toMatchObject({ myLabs: [], labsLoaded: false })
     expect(JSON.parse(items.get('lab-storage') ?? '{}').state.myLabs).toEqual([])
     vi.unstubAllGlobals()

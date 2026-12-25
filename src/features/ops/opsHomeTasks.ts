@@ -172,7 +172,8 @@ export interface OpsInbox {
 const SEVERITY_RANK: Record<InboxSeverity, number> = { red: 0, amber: 1, slate: 2 }
 const TASK_ORDER: Record<OpsInboxTaskId, number> = { centers: 0, feedback: 1, reviews: 2 }
 
-function kpiCount(value: unknown): number {
+/** A count from the server, or 0 when it is missing or not a sane count (an older or broken payload). */
+export function kpiCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0
 }
 

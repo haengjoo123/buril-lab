@@ -37,7 +37,6 @@ export function spareDrafts(
 ): ToolRecord[] {
   return items.filter(
     (row) =>
-      row !== keep &&
       row.doc.id !== keep?.doc.id &&
       row.draft &&
       !row.doc.deleted_at &&

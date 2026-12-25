@@ -51,7 +51,8 @@ import {
   type SearchEventWindow,
 } from './opsAnalyticsLabels'
 import { OpsAccessNotice } from './OpsAccessNotice'
-import { getOpsAccessProblem, isConsoleWideAccessIssue, type OpsAccessProblem } from './opsAccess'
+import { getOpsAccessProblem, isConsoleWideAccessIssue, isSessionAccessIssue, type OpsAccessProblem } from './opsAccess'
+import { formatNumber, localeOf } from './kpiDisplay'
 
 type AnalyticsTab = 'overview' | 'searches' | 'mixtures' | 'reviews' | 'governance'
 type AnalyticsResource = 'summary' | 'searches' | 'mixtures' | 'reviews'
@@ -98,10 +99,6 @@ type ReviewDraft = {
 
 function parseTab(value: string | null): AnalyticsTab {
   return TABS.find((item) => item.id === value)?.id ?? DEFAULT_TAB
-}
-
-function asNumber(value: number | undefined): string {
-  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—'
 }
 
 function asPercent(value: number | undefined): string {
@@ -283,11 +280,11 @@ function DistributionText({
   const { t } = useTranslation()
   if (value.median === undefined) return <span className="text-slate-400">{t('ops_an_no_input')}</span>
   const unit = suffix ? ` ${suffix}` : ''
-  if (compact) return <span>{t('ops_an_median', { value: `${asNumber(value.median)}${unit}` })}</span>
+  if (compact) return <span>{t('ops_an_median', { value: `${formatNumber(value.median)}${unit}` })}</span>
   return (
     <span>
-      {t('ops_an_median', { value: `${asNumber(value.median)}${unit}` })} · {t('ops_an_iqr', { range: `${asNumber(value.q1)}–${asNumber(value.q3)}${unit}` })}
-      {value.p10 !== undefined && <> · {t('ops_an_p10_p90', { range: `${asNumber(value.p10)}–${asNumber(value.p90)}${unit}` })}</>}
+      {t('ops_an_median', { value: `${formatNumber(value.median)}${unit}` })} · {t('ops_an_iqr', { range: `${formatNumber(value.q1)}–${formatNumber(value.q3)}${unit}` })}
+      {value.p10 !== undefined && <> · {t('ops_an_p10_p90', { range: `${formatNumber(value.p10)}–${formatNumber(value.p90)}${unit}` })}</>}
     </span>
   )
 }
@@ -702,7 +699,7 @@ function DecidedReviewRow({ item }: { item: AnalyticsReviewCandidate }) {
         </div>
         {item.reviewed_at && (
           <time dateTime={item.reviewed_at} className="text-xs text-slate-500">
-            {t('ops_an_reviewed_on', { value: new Date(item.reviewed_at).toLocaleDateString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US') })}
+            {t('ops_an_reviewed_on', { value: new Date(item.reviewed_at).toLocaleDateString(localeOf(i18n.language)) })}
           </time>
         )}
       </div>
@@ -760,7 +757,7 @@ function ReviewPanel({
                 <p className="mt-2 text-sm leading-6 text-slate-600">{koreanReviewDisplayText(item.summary)}</p>
                 {item.proposed_alias && <p className="mt-2 text-xs text-slate-600">{t('ops_an_alias')} <strong>{item.proposed_alias}</strong> → {item.canonical_name ? koreanChemicalDisplayName(item.canonical_name) : t('ops_an_standard_name_tbd')} {item.canonical_cas ? `(CAS ${item.canonical_cas})` : ''}</p>}
               </div>
-              <time className="text-xs text-slate-500">{t('ops_an_candidate_created', { value: new Date(item.created_at).toLocaleDateString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US') })}</time>
+              <time className="text-xs text-slate-500">{t('ops_an_candidate_created', { value: new Date(item.created_at).toLocaleDateString(localeOf(i18n.language)) })}</time>
             </div>
             {item.candidate_type === 'search_alias' && (
               <div className="mt-4 grid gap-3 md:grid-cols-3">
@@ -958,7 +955,7 @@ function GovernancePanel({ governance }: { governance: AnalyticsGovernance }) {
         <MetricCard label={t('ops_an_m_20')} value={t('ops_an_unit_cases', { value: governance.collection.authenticatedEvents.toLocaleString('ko-KR') })} />
         <MetricCard label={t('ops_an_m_21')} value={t('ops_an_unit_cases', { value: governance.collection.guestEvents.toLocaleString('ko-KR') })} detail={expiringGuestDetail} />
         <MetricCard label={t('ops_an_m_22')} value={t('ops_an_unit_cases', { value: governance.deletions.requestCount.toLocaleString('ko-KR') })} detail={t('ops_an_deleted_detail', { events: governance.deletions.deletedEvents, actions: governance.deletions.deletedActions })} />
-        <MetricCard label={t('ops_an_m_23')} value={t('ops_an_unit_times', { value: governance.exports.count.toLocaleString('ko-KR') })} detail={governance.exports.lastExportAt ? t('ops_an_last_export', { value: new Date(governance.exports.lastExportAt).toLocaleString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US') }) : t('ops_an_no_export_yet')} />
+        <MetricCard label={t('ops_an_m_23')} value={t('ops_an_unit_times', { value: governance.exports.count.toLocaleString('ko-KR') })} detail={governance.exports.lastExportAt ? t('ops_an_last_export', { value: new Date(governance.exports.lastExportAt).toLocaleString(localeOf(i18n.language)) }) : t('ops_an_no_export_yet')} />
       </div>
       <ExternalProvisionStatus commercialization={governance.commercialization} />
       <div className="grid gap-3 md:grid-cols-3">
@@ -1079,7 +1076,7 @@ export function OpsAnalyticsView() {
     } catch (error) {
       const problem = getOpsAccessProblem(error)
       // An overdue review of the approver role stays with the review list, like its first page.
-      if (problem && problem.issue !== 'review_required' && isConsoleWideAccessIssue(problem.issue)) setConsoleProblem(problem)
+      if (problem && isSessionAccessIssue(problem.issue)) setConsoleProblem(problem)
       else showToast(problem ? accessProblemMessage(problem, t, RESOURCE_ROLE.reviews) : t('ops_an_load_failed'), { tone: 'error' })
     } finally {
       setLoadingMoreFilter(null)
@@ -1129,7 +1126,7 @@ export function OpsAnalyticsView() {
       }
       const problem = getOpsAccessProblem(decisionError)
       // An overdue review of the approver role refuses only decisions; the other tabs still work.
-      if (problem && problem.issue !== 'review_required' && isConsoleWideAccessIssue(problem.issue)) {
+      if (problem && isSessionAccessIssue(problem.issue)) {
         setConsoleProblem(problem)
         return
       }
@@ -1170,7 +1167,7 @@ export function OpsAnalyticsView() {
           )}
           {activeLoadedAt !== undefined && (
             <span className="text-xs tabular-nums text-slate-500">
-              {t('ops_an_updated_at', { time: new Date(activeLoadedAt).toLocaleTimeString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) })}
+              {t('ops_an_updated_at', { time: new Date(activeLoadedAt).toLocaleTimeString(localeOf(i18n.language), { hour: '2-digit', minute: '2-digit' }) })}
             </span>
           )}
           <button type="button" disabled={activeLoading} onClick={refreshActiveTab} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">{activeLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {t('ops_an_refresh')}</button>

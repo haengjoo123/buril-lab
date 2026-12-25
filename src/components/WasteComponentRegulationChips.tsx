@@ -1,10 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Landmark } from 'lucide-react';
 import type { WasteComponent } from '../types';
-import { fetchChemicalRegulations } from '../services/chemicalRegulationService';
-import { normalizeCasNumber } from '../utils/casNumber';
-import type { ChemicalRegulationLookup } from '../utils/chemicalRegulations';
+import { useChemicalRegulationLookup } from '../hooks/useChemicalRegulationLookup';
 import { evaluateComponentRegulations, regulationConcentrationForComponent } from '../utils/wasteComponentRegulation';
 
 /**
@@ -14,19 +12,7 @@ import { evaluateComponentRegulations, regulationConcentrationForComponent } fro
  */
 export const WasteComponentRegulationChips: React.FC<{ component: WasteComponent }> = ({ component }) => {
     const { t } = useTranslation();
-    const cas = normalizeCasNumber(component.chemical.casNumber);
-    const [lookup, setLookup] = useState<{ cas: string; result: ChemicalRegulationLookup } | null>(null);
-
-    useEffect(() => {
-        if (!cas) return;
-        let cancelled = false;
-        void fetchChemicalRegulations(cas).then((result) => {
-            if (!cancelled) setLookup({ cas, result });
-        });
-        return () => { cancelled = true; };
-    }, [cas]);
-
-    const result = cas && lookup?.cas === cas ? lookup.result : null;
+    const result = useChemicalRegulationLookup(component.chemical.casNumber);
     if (result?.status !== 'found') return null;
     const evaluations = evaluateComponentRegulations(component, result.record);
     if (evaluations.length === 0) return null;

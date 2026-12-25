@@ -34,7 +34,7 @@ function retryDelay(payload: ApiErrorPayload | undefined, response: Response): n
  * 서버가 돌려준 명시적 에러 메시지가 있으면 그대로 사용합니다.
  * Supabase 세션이 있으면 Authorization 헤더를 포함합니다.
  */
-async function authorizedHeaders(includeJsonContentType: boolean): Promise<Record<string, string>> {
+export async function authorizedHeaders(includeJsonContentType: boolean): Promise<Record<string, string>> {
   const { data: { session } } = await supabase.auth.getSession()
   const headers: Record<string, string> = includeJsonContentType ? { 'Content-Type': 'application/json' } : {}
 
@@ -44,7 +44,7 @@ async function authorizedHeaders(includeJsonContentType: boolean): Promise<Recor
   return headers
 }
 
-async function parseJsonResponse<TResponse>(response: Response): Promise<TResponse> {
+export async function parseJsonResponse<TResponse>(response: Response): Promise<TResponse> {
   const contentType = response.headers.get('content-type') || ''
   let payload: (TResponse & ApiErrorPayload) | undefined
   if (contentType.includes('application/json')) {

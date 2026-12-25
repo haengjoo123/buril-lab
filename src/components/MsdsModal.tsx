@@ -63,11 +63,9 @@ export const MsdsModal: React.FC<MsdsModalProps> = ({ chemical, isOpen, onClose 
             if (isEnglish) {
                 // English: PubChem (English) first, KOSHA fallback
                 if (chemical.id) {
-                    console.log('Fetching from PubChem (EN priority)...');
                     data = await fetchPubChemMsds(chemical.id);
                 }
                 if (data.length === 0 && chemical.koshaId) {
-                    console.log('Fallback to KOSHA...');
                     const koshaData = await fetchKoshaMsds(chemical.koshaId);
                     setKoshaReferenceUrl(koshaData.officialUrl || KOSHA_REFERENCE_URL);
                     data = koshaData.sections;
@@ -76,14 +74,12 @@ export const MsdsModal: React.FC<MsdsModalProps> = ({ chemical, isOpen, onClose 
             } else {
                 // Korean: KOSHA (Korean) first, PubChem fallback
                 if (chemical.koshaId) {
-                    console.log('Fetching from KOSHA (KO priority)...');
                     const koshaData = await fetchKoshaMsds(chemical.koshaId);
                     setKoshaReferenceUrl(koshaData.officialUrl || KOSHA_REFERENCE_URL);
                     data = koshaData.sections;
                     missing = koshaData.missingSections;
                 }
                 if (data.length === 0 && chemical.id) {
-                    console.log('Fallback to PubChem...');
                     data = await fetchPubChemMsds(chemical.id);
                     if (data.length > 0) {
                         missing = [];

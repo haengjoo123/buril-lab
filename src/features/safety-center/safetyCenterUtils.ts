@@ -13,8 +13,6 @@ import type {
   SafetyCenterWasteLog,
 } from './types';
 
-export const SAFETY_CENTER_SCORE_VERSION = 2 as const;
-
 export type SafetyCenterHazardFlag = `hazard_${InventoryHazardFilterCategory}`;
 
 export type SafetyCenterRiskFlag =
@@ -35,11 +33,7 @@ export interface RiskItemAssessment {
   operationalScore: number;
   dataQualityScore: number;
   riskBand: SafetyCenterRiskBand;
-  scoreVersion: typeof SAFETY_CENTER_SCORE_VERSION;
   hazardCategories: InventoryHazardFilterCategory[];
-  hazardLabels: string[];
-  daysLeft: number | null;
-  ghsDataNeedsReview: boolean;
 }
 
 export interface LabRiskSummary {
@@ -50,26 +44,17 @@ export interface LabRiskSummary {
   riskScore: number;
   /** Raw sum retained for workload/management burden reporting. */
   riskBurden: number;
-  peakRiskScore: number;
   topFiveAverage: number;
   averageRiskScore: number;
-  hazardRate: number;
   hazardCount: number;
   highRiskCount: number;
-  flammableCount: number;
-  corrosiveCount: number;
-  toxicCount: number;
-  otherManagedCount: number;
   expiredCount: number;
   expiringCount: number;
   missingCasCount: number;
-  lowRemainingCount: number;
-  dataQualityCount: number;
   totalItems: number;
 }
 
 export interface SafetyCenterDashboardSummary {
-  scoreVersion: typeof SAFETY_CENTER_SCORE_VERSION;
   approvedLabCount: number;
   hazardCount: number;
   highRiskCount: number;
@@ -78,7 +63,6 @@ export interface SafetyCenterDashboardSummary {
   toxicCount: number;
   otherManagedCount: number;
   expiredOrExpiringCount: number;
-  missingCasCount: number;
   openRequestCount: number;
   recentWasteCount: number;
   labSummaries: LabRiskSummary[];
@@ -115,15 +99,9 @@ interface LabRiskAccumulator {
   riskBurden: number;
   hazardCount: number;
   highRiskCount: number;
-  flammableCount: number;
-  corrosiveCount: number;
-  toxicCount: number;
-  otherManagedCount: number;
   expiredCount: number;
   expiringCount: number;
   missingCasCount: number;
-  lowRemainingCount: number;
-  dataQualityCount: number;
 }
 
 function clampScore(value: number): number {
@@ -138,15 +116,9 @@ function createLabAccumulator(labId: string, labName: string): LabRiskAccumulato
     riskBurden: 0,
     hazardCount: 0,
     highRiskCount: 0,
-    flammableCount: 0,
-    corrosiveCount: 0,
-    toxicCount: 0,
-    otherManagedCount: 0,
     expiredCount: 0,
     expiringCount: 0,
     missingCasCount: 0,
-    lowRemainingCount: 0,
-    dataQualityCount: 0,
   };
 }
 
@@ -161,9 +133,6 @@ function finalizeLabRiskSummary(accumulator: LabRiskAccumulator): LabRiskSummary
   const topFiveAverage = average(scores.slice(0, 5));
   const averageRiskScore = average(scores);
   const totalItems = scores.length;
-  const hazardRate = totalItems === 0
-    ? 0
-    : Math.round((accumulator.hazardCount / totalItems) * 100);
 
   // Peak risk catches a critical item; the top-five and mean terms describe
   // concentration without allowing inventory row count to dominate the index.
@@ -180,21 +149,13 @@ function finalizeLabRiskSummary(accumulator: LabRiskAccumulator): LabRiskSummary
     evaluationStatus: totalItems > 0 ? 'evaluated' : 'no_items',
     riskScore: clampScore(Math.max(weightedIndex, criticalFloor)),
     riskBurden: Math.round(accumulator.riskBurden),
-    peakRiskScore: clampScore(peakRiskScore),
     topFiveAverage: Math.round(topFiveAverage),
     averageRiskScore: Math.round(averageRiskScore),
-    hazardRate,
     hazardCount: accumulator.hazardCount,
     highRiskCount: accumulator.highRiskCount,
-    flammableCount: accumulator.flammableCount,
-    corrosiveCount: accumulator.corrosiveCount,
-    toxicCount: accumulator.toxicCount,
-    otherManagedCount: accumulator.otherManagedCount,
     expiredCount: accumulator.expiredCount,
     expiringCount: accumulator.expiringCount,
     missingCasCount: accumulator.missingCasCount,
-    lowRemainingCount: accumulator.lowRemainingCount,
-    dataQualityCount: accumulator.dataQualityCount,
     totalItems,
   };
 }
@@ -232,7 +193,7 @@ export function getHazardCategoryLabel(category: InventoryHazardFilterCategory):
   return i18n.t(HAZARD_CATEGORY_LABELS[category]);
 }
 
-export function assessRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
+function scoreRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
   const flags: SafetyCenterRiskFlag[] = [];
   const hazard = classifyInventoryHazard(asInventoryItem(item), {
     hCodes: item.ghs_h_codes ?? [],
@@ -287,12 +248,25 @@ export function assessRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
     operationalScore,
     dataQualityScore,
     riskBand,
-    scoreVersion: SAFETY_CENTER_SCORE_VERSION,
     hazardCategories,
-    hazardLabels: hazard.groupLabelKeys,
-    daysLeft: expiry?.daysLeft ?? null,
-    ghsDataNeedsReview,
   };
+}
+
+/** One assessment per row object and local calendar day: the expiry part depends on today's date. */
+let assessedDay = '';
+let assessedItems = new WeakMap<SafetyCenterRiskItem, RiskItemAssessment>();
+
+export function assessRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
+  const day = new Date().toDateString();
+  if (day !== assessedDay) {
+    assessedDay = day;
+    assessedItems = new WeakMap();
+  }
+  const known = assessedItems.get(item);
+  if (known) return known;
+  const assessment = scoreRiskItem(item);
+  assessedItems.set(item, assessment);
+  return assessment;
 }
 
 export function getRiskFlagLabel(flag: SafetyCenterRiskFlag): string {
@@ -319,48 +293,7 @@ export function getRiskFlagLabel(flag: SafetyCenterRiskFlag): string {
   }
 }
 
-export function getRequestStatusLabel(status: SafetyCenterRequest['status']): string {
-  switch (status) {
-    case 'open':
-      return i18n.t('sc_status_open');
-    case 'in_progress':
-      return i18n.t('sc_status_in_progress');
-    case 'submitted':
-      return i18n.t('sc_status_submitted');
-    case 'resolved':
-      return i18n.t('sc_status_resolved');
-    default:
-      return status;
-  }
-}
-
-export function getPriorityLabel(priority: SafetyCenterRequest['priority']): string {
-  switch (priority) {
-    case 'urgent':
-      return i18n.t('sc_priority_urgent');
-    case 'high':
-      return i18n.t('sc_priority_high');
-    case 'normal':
-      return i18n.t('sc_priority_normal');
-    case 'low':
-      return i18n.t('sc_priority_low');
-    default:
-      return priority;
-  }
-}
-
-const LINK_SCOPE_LABEL_KEYS: Record<string, string> = {
-  summary: 'sc_scope_summary',
-  risk_detail: 'sc_scope_risk_detail',
-  exports: 'sc_scope_exports',
-  waste_management: 'sc_scope_waste_management',
-};
-
-/** Readable label for a `safety_center_lab_links.scope` value; unknown values pass through. */
-export function getLinkScopeLabel(scope: string): string {
-  const key = LINK_SCOPE_LABEL_KEYS[scope];
-  return key ? i18n.t(key) : scope;
-}
+export { getLinkScopeLabel, getPriorityLabel, getRequestStatusLabel } from './safetyCenterLabels';
 
 /**
  * Institution name to prefill the center application with: the current lab's,
@@ -405,15 +338,9 @@ export function buildSafetyCenterDashboardSummary(input: {
     existing.riskBurden += assessment.score;
     if (assessment.hazardCategories.length > 0) existing.hazardCount += 1;
     if (assessment.hazardCategories.includes('special_high')) existing.highRiskCount += 1;
-    if (assessment.hazardCategories.includes('flammable')) existing.flammableCount += 1;
-    if (assessment.hazardCategories.includes('corrosive')) existing.corrosiveCount += 1;
-    if (assessment.hazardCategories.includes('toxic')) existing.toxicCount += 1;
-    if (assessment.hazardCategories.includes('other_managed')) existing.otherManagedCount += 1;
     if (assessment.flags.includes('expired')) existing.expiredCount += 1;
     if (assessment.flags.includes('expiring')) existing.expiringCount += 1;
     if (assessment.flags.includes('missing_cas')) existing.missingCasCount += 1;
-    if (assessment.flags.includes('low_remaining')) existing.lowRemainingCount += 1;
-    if (assessment.dataQualityScore > 0) existing.dataQualityCount += 1;
     labMap.set(item.lab_id, existing);
   }
 
@@ -422,7 +349,6 @@ export function buildSafetyCenterDashboardSummary(input: {
     .sort((left, right) => right.riskScore - left.riskScore || right.riskBurden - left.riskBurden);
 
   return {
-    scoreVersion: SAFETY_CENTER_SCORE_VERSION,
     approvedLabCount: input.candidates.filter((candidate) => candidate.link_status === 'approved').length,
     hazardCount: assessments.filter(({ assessment }) => assessment.hazardCategories.length > 0).length,
     highRiskCount: assessments.filter(({ assessment }) => assessment.hazardCategories.includes('special_high')).length,
@@ -433,7 +359,6 @@ export function buildSafetyCenterDashboardSummary(input: {
     expiredOrExpiringCount: assessments.filter(({ assessment }) =>
       assessment.flags.includes('expired') || assessment.flags.includes('expiring')
     ).length,
-    missingCasCount: assessments.filter(({ assessment }) => assessment.flags.includes('missing_cas')).length,
     openRequestCount: input.requests.filter((request) => request.status !== 'resolved').length,
     recentWasteCount: input.wasteLogs.length,
     labSummaries,
@@ -455,7 +380,6 @@ export function filterRiskItems(input: {
     if (input.labId !== 'all' && item.lab_id !== input.labId) return false;
 
     const matchesRiskFlag = input.riskFlag === 'all'
-      || (input.riskFlag === 'hazard' && assessment.hazardCategories.length > 0)
       || assessment.flags.includes(input.riskFlag as SafetyCenterRiskFlag);
     if (!matchesRiskFlag) return false;
 

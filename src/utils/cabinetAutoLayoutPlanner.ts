@@ -14,9 +14,9 @@ import {
 } from './storageCompatibilityChecker';
 import {
     createPlacementWithPosition,
+    createSlotOverlapTest,
     getItemDepthPct,
     getItemPhysicalHeight,
-    getItemVisualWidthPct,
     getShelfClearanceMap,
     getShelfZones,
 } from './reagentPlacementMetrics';
@@ -28,6 +28,8 @@ interface PlacementZone {
     xEnd: number;
     clearanceHeight: number;
     items: ReagentPlacement[];
+    /** One placed bottle per distinct set of storage groups. */
+    groupSamples: Map<string, ReagentPlacement>;
 }
 
 interface ClassifiedPlacementItem {
@@ -38,6 +40,8 @@ interface ClassifiedPlacementItem {
 const POSITION_STEP = 2;
 const DEPTH_STEP = 4;
 const HEIGHT_MARGIN = 0.1;
+
+const groupKey = (classification: StorageClassification) => classification.groups.join('|');
 
 function countCompatibilityWarnings(shelves: ShelfData[]): number {
     let count = 0;
@@ -71,13 +75,14 @@ function sortZonesForItem(
     classifications: Map<string, StorageClassification>
 ): PlacementZone[] {
     const preferUpperShelves = item.classification.primaryGroup === 'GENERAL';
+    const categories = new Map(zones.map((zone) => [zone, getZoneCategory(zone, item, classifications)] as const));
 
     return [...zones].sort((a, b) => {
-        const categoryDiff =
-            getZoneCategory(a, item, classifications) - getZoneCategory(b, item, classifications);
-        if (categoryDiff !== 0) return categoryDiff;
+        const aCategory = categories.get(a)!;
+        const bCategory = categories.get(b)!;
+        if (aCategory !== bCategory) return aCategory - bCategory;
 
-        if (getZoneCategory(a, item, classifications) === 0 && a.items.length !== b.items.length) {
+        if (aCategory === 0 && a.items.length !== b.items.length) {
             return b.items.length - a.items.length;
         }
 
@@ -95,36 +100,6 @@ function sortZonesForItem(
     });
 }
 
-function collidesWithPlacedItems(
-    candidate: ReagentPlacement,
-    placedItems: ReagentPlacement[],
-    cabinetWidth: number,
-    cabinetDepth: number
-): boolean {
-    const targetVisualWidthPct = getItemVisualWidthPct(candidate.template, candidate.width, cabinetWidth);
-    const candidateStartVis = candidate.position + (candidate.width / 2) - (targetVisualWidthPct / 2);
-    const candidateEndVis = candidate.position + (candidate.width / 2) + (targetVisualWidthPct / 2);
-
-    const candidateDepthPct = getItemDepthPct(candidate.template, candidate.width, cabinetDepth);
-    const candidateDepthPosition = candidate.depthPosition ?? 50;
-    const candidateZStart = candidateDepthPosition - (candidateDepthPct / 2);
-    const candidateZEnd = candidateDepthPosition + (candidateDepthPct / 2);
-
-    return placedItems.some((placed) => {
-        const placedVisualWidthPct = getItemVisualWidthPct(placed.template, placed.width, cabinetWidth);
-        const placedStartVis = placed.position + (placed.width / 2) - (placedVisualWidthPct / 2);
-        const placedEndVis = placed.position + (placed.width / 2) + (placedVisualWidthPct / 2);
-        const xOverlap = !(candidateEndVis <= placedStartVis || candidateStartVis >= placedEndVis);
-        if (!xOverlap) return false;
-
-        const placedDepthPct = getItemDepthPct(placed.template, placed.width, cabinetDepth);
-        const placedDepthPosition = placed.depthPosition ?? 50;
-        const placedZStart = placedDepthPosition - (placedDepthPct / 2);
-        const placedZEnd = placedDepthPosition + (placedDepthPct / 2);
-        return !(candidateZEnd <= placedZStart || candidateZStart >= placedZEnd);
-    });
-}
-
 function findOpenSlot(
     zone: PlacementZone,
     item: ReagentPlacement,
@@ -136,29 +111,17 @@ function findOpenSlot(
 
     const depthPct = getItemDepthPct(item.template, item.width, cabinetDepth);
     const depthHalf = depthPct / 2;
-    const minDepth = Math.max(5 + depthHalf, depthHalf);
-    const maxDepth = Math.min(95 - depthHalf, 100 - depthHalf);
+    const minDepth = 5 + depthHalf;
+    const maxDepth = 95 - depthHalf;
+    const overlaps = createSlotOverlapTest(item, zone.items, cabinetWidth, cabinetDepth);
 
     for (let position = zone.xStart; position <= maxPosition; position += POSITION_STEP) {
         for (let depthPosition = maxDepth; depthPosition >= minDepth; depthPosition -= DEPTH_STEP) {
-            const candidate = createPlacementWithPosition(item, zone.shelfId, position, depthPosition);
-            if (!collidesWithPlacedItems(candidate, zone.items, cabinetWidth, cabinetDepth)) {
-                return {
-                    position,
-                    depthPosition,
-                };
-            }
+            if (!overlaps(position, depthPosition)) return { position, depthPosition };
         }
     }
 
     return null;
-}
-
-function isCompatibleWithZoneItems(zone: PlacementZone, item: ReagentPlacement): boolean {
-    const candidate = createPlacementWithPosition(item, zone.shelfId, zone.xStart, 50);
-    const warnings = checkShelfCompatibility([...zone.items, candidate], []);
-
-    return !warnings.some((warning) => warning.itemAId === item.id || warning.itemBId === item.id);
 }
 
 function createPlanIssue(
@@ -169,7 +132,6 @@ function createPlanIssue(
         itemId: item.item.id,
         itemName: item.item.name,
         group: item.classification.primaryGroup,
-        confidence: item.classification.confidence,
         messageKey,
     };
 }
@@ -252,8 +214,25 @@ export function buildCabinetAutoLayoutPlan(
                 xEnd: zone.xEnd,
                 clearanceHeight: clearanceByShelfId.get(shelf.id) ?? 0,
                 items: [],
+                groupSamples: new Map<string, ReagentPlacement>(),
             }))
         );
+
+    // The pair rules read only the storage groups, so one verdict per pair of group sets is enough.
+    const verdicts = new Map<string, boolean>();
+    const isCompatible = (zone: PlacementZone, candidate: ClassifiedPlacementItem): boolean => {
+        const candidateKey = groupKey(candidate.classification);
+        for (const [placedKey, sample] of zone.groupSamples) {
+            const key = `${placedKey}>${candidateKey}`;
+            let compatible = verdicts.get(key);
+            if (compatible === undefined) {
+                compatible = checkShelfCompatibility([sample, candidate.item], []).length === 0;
+                verdicts.set(key, compatible);
+            }
+            if (!compatible) return false;
+        }
+        return true;
+    };
 
     for (const classifiedItem of itemsToPlace) {
         const itemHeight = getItemPhysicalHeight(classifiedItem.item.template, classifiedItem.item.width);
@@ -275,7 +254,7 @@ export function buildCabinetAutoLayoutPlan(
 
         for (const zone of candidateZones) {
             if (itemHeight + HEIGHT_MARGIN > zone.clearanceHeight) continue;
-            if (!isCompatibleWithZoneItems(zone, classifiedItem.item)) continue;
+            if (!isCompatible(zone, classifiedItem)) continue;
             hasCompatibleZone = true;
 
             const slot = findOpenSlot(zone, classifiedItem.item, cabinetWidth, cabinetDepth);
@@ -289,6 +268,7 @@ export function buildCabinetAutoLayoutPlan(
             );
 
             zone.items.push(placedItem);
+            zone.groupSamples.set(groupKey(classifiedItem.classification), placedItem);
             plannedShelfById.get(zone.shelfId)?.items.push(placedItem);
             placed = true;
 
@@ -319,12 +299,15 @@ export function buildCabinetAutoLayoutPlan(
     });
 
     const afterWarningCount = countCompatibilityWarnings(plannedShelves);
+    const plannedById = new Map<string, ReagentPlacement>();
+    for (const shelf of plannedShelves) {
+        for (const item of shelf.items) {
+            if (!plannedById.has(item.id)) plannedById.set(item.id, item);
+        }
+    }
     const movedItemIds = originalItems
         .filter((item) => {
-            const nextItem = plannedShelves
-                .flatMap((shelf) => shelf.items)
-                .find((plannedItem) => plannedItem.id === item.id);
-
+            const nextItem = plannedById.get(item.id);
             return nextItem ? hasMoved(item, nextItem) : false;
         })
         .map((item) => item.id);
@@ -337,7 +320,7 @@ export function buildCabinetAutoLayoutPlan(
         movedItemIds,
         reviewItems,
         unplacedItems,
-        canApply: isCabinetLayoutValid(plannedShelves, { cabinetWidth, cabinetHeight, cabinetDepth }) && originalItems.length > 0
+        canApply: isCabinetLayoutValid(plannedShelves, { cabinetWidth, cabinetHeight, cabinetDepth })
             && afterWarningCount === 0
             && reviewItems.length === 0
             && unplacedItems.length === 0,

@@ -10,7 +10,6 @@ import {
     type WasteLogItemRecord,
     type WasteLogRecord,
 } from '../services/wasteLogService';
-import type { DisposalCategory } from '../types';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PencilLine, ChevronDown, ChevronUp, Loader2, AlertCircle, Search, History, X, FileText, FileSpreadsheet, Download, CheckCircle2, ClipboardCheck, Cylinder } from 'lucide-react';
@@ -31,8 +30,15 @@ import {
     formatAuditActionName,
     getAuditChangeRows,
     getAuditDetailSections,
+    isUuidLike,
 } from '../utils/auditLogFormatting';
 import { getCategoryDetails } from '../utils/chemicalAnalyzer';
+import { isDisposalCategory } from '../utils/disposalCategories';
+import { dateText } from '../utils/dateText';
+import { wrapTabFocus } from '../utils/focusTrap';
+import { escapeHtml } from '../utils/html';
+import { asNumberOrNull } from '../utils/rowValues';
+import { wasteCategoryLabel } from '../utils/wasteCategoryLabel';
 import { hazardFlagLabel, wasteStreamLabel, getCategoryColor } from '../utils/wasteLabels';
 import { isDailyInspectionEnabled, isQrLabelsEnabled, isWasteContainersEnabled } from '../config/featureFlags';
 import { CONTAINER_PARAM, SPACE_PARAM } from '../features/qrLabels/qrPayload';
@@ -58,10 +64,11 @@ import {
     getWasteChemicalNames,
     groupWasteLogsByAge,
     shortWasteStreamLabel,
+    sumChemicalVolumes,
     summarizeChemicalNames,
 } from './wasteLogDisplay';
 
-type LogDateRange = '7d' | '30d' | '90d' | 'all';
+type LogDateRange = '7d' | '30d' | '90d';
 type LogViewTab = 'recent' | 'archive';
 type LogViewSegment = LogViewTab | 'containers' | 'inspection';
 type ExportFormat = 'pdf' | 'excel';
@@ -79,20 +86,6 @@ const VOID_REASON_PRESET_KEYS = [
 const AUTHOR_CORRECTION_WINDOW_MS = 15 * 60 * 1000;
 const ADMIN_CORRECTION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ARCHIVE_CUTOFF_DAYS = 90;
-const DISPOSAL_CATEGORY_VALUES = new Set<string>([
-    'ACID',
-    'ALKALI',
-    'NEUTRAL',
-    'ORGANIC_HALOGEN',
-    'ORGANIC_NON_HALOGEN',
-    'HEAVY_METAL',
-    'CYANIDE',
-    'REACTIVE',
-    'SOLID_WASTE',
-    'SPECIAL_HAZARD',
-    'UNKNOWN',
-]);
-
 
 function formatWasteStream(code: WasteLogRecord['stream_code'], language: string): string | null {
     if (!code) return null;
@@ -115,24 +108,15 @@ function formatHandlingAction(action: WasteLogRecord['handling_action'], languag
     return '-';
 }
 
-function asFiniteNumber(value: unknown): number | null {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-    return null;
-}
-
 export const PhPredictionAuditPanel: React.FC<{ log: WasteLogRecord }> = ({ log }) => {
     const { t, i18n } = useTranslation();
     const korean = i18n.language.startsWith('ko');
     const prediction = log.ph_prediction_snapshot;
     const status = typeof prediction?.status === 'string' ? prediction.status : null;
     const predictedValue = status === 'available' || status === 'approximate'
-        ? asFiniteNumber(prediction?.displayValue ?? prediction?.value)
+        ? asNumberOrNull(prediction?.displayValue ?? prediction?.value)
         : null;
-    const measuredValue = asFiniteNumber(
+    const measuredValue = asNumberOrNull(
         log.confirmation_snapshot?.measuredBatchPh
         ?? log.confirmation_snapshot?.measuredPh
         ?? log.confirmation_snapshot?.measured_ph,
@@ -199,10 +183,6 @@ function getWasteChemicalConcentration(value: unknown): string | null {
 }
 
 
-function formatHazardFlag(flag: string, language: string): string {
-    return hazardFlagLabel(flag, language);
-}
-
 function formatGhsDataStatus(status: WasteLogItemRecord['ghsDataStatus'], language: string): string {
     const korean = language.startsWith('ko');
     if (status === 'verified') return korean ? '확인됨' : 'Verified';
@@ -257,8 +237,8 @@ function getAnalysisSnapshotRows(
 
     if (typeof snapshot.category === 'string' && snapshot.category.trim()) {
         const category = snapshot.category.trim();
-        const categoryLabel = DISPOSAL_CATEGORY_VALUES.has(category)
-            ? translate(getCategoryDetails(category as DisposalCategory).label)
+        const categoryLabel = isDisposalCategory(category)
+            ? translate(getCategoryDetails(category).label)
             : (korean ? '분류 확인 필요' : 'Classification needs review');
         rows.push({ label: korean ? '분류' : 'Category', value: categoryLabel });
     }
@@ -404,7 +384,7 @@ export const WasteLogItemsPanel: React.FC<WasteLogItemsPanelProps> = ({
                         <div className="mt-2 flex flex-wrap gap-1.5">
                             {item.hazardFlags.length > 0 ? item.hazardFlags.map((flag) => (
                                 <span key={flag} className="rounded-full bg-amber-100 px-2 py-0.5 text-2xs font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                                    {formatHazardFlag(flag, i18n.language)}
+                                    {hazardFlagLabel(flag, i18n.language)}
                                 </span>
                             )) : (
                                 <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -482,23 +462,6 @@ export const WasteLogItemsPanel: React.FC<WasteLogItemsPanelProps> = ({
     );
 };
 
-const HTML_ESCAPE_MAP: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-};
-
-function escapeHtml(value: unknown): string {
-    return String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char] || char);
-}
-
-function safeSpreadsheetCell(value: unknown): string {
-    const text = String(value ?? '');
-    return /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
-}
-
 interface WasteLogViewProps {
     initialWasteLogId?: string | null;
     openCorrection?: boolean;
@@ -519,8 +482,8 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
     const markGuideSeen = useOnboardingStore((state) => state.markGuideSeen);
     const currentLabId = useLabStore(state => state.currentLabId);
     const myLabs = useLabStore(state => state.myLabs);
-    const currentRole = myLabs.find(m => m.lab_id === currentLabId)?.role;
-    const canManageLabLogs = !currentLabId || currentRole === 'admin';
+    const currentMembership = myLabs.find((m) => m.lab_id === currentLabId);
+    const canManageLabLogs = !currentLabId || currentMembership?.role === 'admin';
     const [logs, setLogs] = useState<WasteLogRecord[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
@@ -630,9 +593,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
             targetId = targetId.split(':').pop() || targetId;
         }
 
-        const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/i.test(targetId);
-
-        if (!isUUID) {
+        if (!isUuidLike(targetId)) {
             console.warn('Invalid UUID format for audit log search:', targetId);
             setAuditLogs([]);
             return;
@@ -746,20 +707,8 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 return;
             }
 
-            if (event.key === 'Tab') {
-                const focusable = Array.from(voidDialogRef.current?.querySelectorAll<HTMLElement>(
-                    'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                ) || []);
-                if (focusable.length === 0) return;
-                const first = focusable[0];
-                const last = focusable[focusable.length - 1];
-                if (event.shiftKey && document.activeElement === first) {
-                    event.preventDefault();
-                    last.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                    event.preventDefault();
-                    first.focus();
-                }
+            if (event.key === 'Tab' && voidDialogRef.current) {
+                wrapTabFocus(event, voidDialogRef.current, 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])');
             }
         };
 
@@ -772,7 +721,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         [activeTab, dateRange]
     );
 
-    const loadLogs = useCallback(async (reset: boolean = false) => {
+    const loadLogs = useCallback(async () => {
         const token: WasteLogListRequestToken = {
             requestId: ++logListRequestRef.current,
             labId: currentLabId,
@@ -785,8 +734,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         setIsLoading(true);
         setError(null);
         try {
-            const offset = reset ? 0 : page * PAGE_SIZE;
-            const result = await fetchWasteLogs(PAGE_SIZE, offset, {
+            const result = await fetchWasteLogs(PAGE_SIZE, 0, {
                 search: searchQuery || undefined,
                 sortBy,
                 sortOrder,
@@ -794,12 +742,8 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 createdBefore,
             });
             if (!isCurrentRequest()) return;
-            if (reset) {
-                setLogs(result.logs);
-                setPage(0);
-            } else {
-                setLogs(prev => [...prev, ...result.logs]);
-            }
+            setLogs(result.logs);
+            setPage(0);
             setTotalCount(result.count);
         } catch {
             if (!isCurrentRequest()) return;
@@ -812,11 +756,11 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 setIsLoading(false);
             }
         }
-    }, [createdAfter, createdBefore, currentLabId, page, searchQuery, sortBy, sortOrder, t]);
+    }, [createdAfter, createdBefore, currentLabId, searchQuery, sortBy, sortOrder, t]);
 
     // 실험실/검색/정렬/기간 변경 시 재조회
     useEffect(() => {
-        void loadLogs(true);
+        void loadLogs();
         setExpandedSections({});
         return () => {
             logListRequestRef.current += 1;
@@ -1165,16 +1109,15 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         }
     };
 
-    const formatDate = useCallback((dateStr: string) => {
-        const d = new Date(dateStr);
-        return d.toLocaleDateString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US', {
+    const formatDate = useCallback((dateStr: string) => (
+        dateText(new Date(dateStr), i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
             minute: '2-digit',
-        });
-    }, [i18n.language]);
+        })
+    ), [i18n.language]);
 
     // V2 uses one batch amount; legacy records fall back to their historical volume fields.
     const computeTotalVolume = useCallback((log: WasteLogRecord): string | null => {
@@ -1191,24 +1134,18 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         }
         if (log.total_volume_ml) return `${log.total_volume_ml} mL`;
         // Try summing individual volumes
-        const total = log.chemicals.reduce((sum, c) => {
-            if (c.volume) {
-                const num = parseFloat(c.volume.replace(/[^0-9.]/g, ''));
-                return sum + (isNaN(num) ? 0 : num);
-            }
-            return sum;
-        }, 0);
+        const total = sumChemicalVolumes(log.chemicals);
         return total > 0 ? `${total} mL` : null;
     }, [i18n.language]);
 
     const formatRowTime = useCallback((dateStr: string, withDate: boolean) => {
         const korean = i18n.language.startsWith('ko');
-        return new Date(dateStr).toLocaleString(korean ? 'ko-KR' : 'en-US', {
+        return dateText(new Date(dateStr), korean ? 'ko-KR' : 'en-US', {
             ...(withDate ? { month: 'short', day: 'numeric' } : {}),
             hour: korean ? '2-digit' : 'numeric',
             minute: '2-digit',
             ...(korean ? { hourCycle: 'h23' } : {}),
-        } as Intl.DateTimeFormatOptions);
+        });
     }, [i18n.language]);
 
     /** Component names for titles; V2 rows fall back to loaded item rows when the batch JSON has none. */
@@ -1243,11 +1180,6 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         return cleaned || null;
     };
 
-    const formatDisposalCategory = useCallback((category: string): string => {
-        if (!DISPOSAL_CATEGORY_VALUES.has(category)) return category;
-        return t(getCategoryDetails(category as DisposalCategory).label);
-    }, [t]);
-
     const renderLogCard = useCallback((log: WasteLogRecord, withDate: boolean) => {
         const korean = i18n.language.startsWith('ko');
         const isExpanded = expandedId === log.id;
@@ -1256,8 +1188,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         const deletedLocation = getDeletedLocation(log);
         const locationBadgeClass = getLocationBadgeClass(deletedLocation);
         const legacyRecord = isLegacyWasteLog(log);
-        const categoryLabel = formatWasteStream(log.stream_code, i18n.language)
-            || formatDisposalCategory(log.disposal_category);
+        const categoryLabel = wasteCategoryLabel(log.stream_code, log.disposal_category, t, i18n.language);
         const names = getRecordChemicalNames(log);
         const { text: namesText, extra: hiddenNameCount } = summarizeChemicalNames(names, 2);
         const shortCategory = shortWasteStreamLabel(log.stream_code, i18n.language) || categoryLabel;
@@ -1333,13 +1264,56 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         computeTotalVolume,
         currentLabId,
         expandedId,
-        formatDisposalCategory,
         formatRowTime,
         getDeletedLocation,
         getRecordChemicalNames,
         highlightedLogId,
         i18n.language,
+        t,
     ]);
+    const logList = useMemo(() => (
+        <div className="space-y-3">
+            {sortBy === 'created_at' ? groupedSections.map(section => {
+                const isExpanded = isSectionExpanded(section.key);
+
+                return (
+                    <div
+                        key={section.key}
+                        className="overflow-hidden rounded-lg border border-gray-100 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900/60"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setExpandedSections(prev => ({
+                                ...prev,
+                                [section.key]: !isExpanded,
+                            }))}
+                            className="flex w-full items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 text-left dark:border-slate-700"
+                        >
+                            <div>
+                                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                    {section.title}
+                                </div>
+                                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                    {section.subtitle}
+                                    {section.totalVolumeMl > 0 && ` • ${formatVolumeMl(section.totalVolumeMl, i18n.language)}`}
+                                </div>
+                            </div>
+                            {isExpanded
+                                ? <ChevronUp className="h-4 w-4 text-slate-400" />
+                                : <ChevronDown className="h-4 w-4 text-slate-400" />
+                            }
+                        </button>
+
+                        {isExpanded && (
+                            <div className="space-y-3 p-3">
+                                {section.logs.map((log) => renderLogCard(log, section.mode !== 'day'))}
+                            </div>
+                        )}
+                    </div>
+                );
+            }) : filteredLogs.map((log) => renderLogCard(log, true))}
+        </div>
+    ), [filteredLogs, groupedSections, i18n.language, isSectionExpanded, renderLogCard, sortBy]);
     const openExportDialog = (format: ExportFormat) => {
         setIsExportMenuOpen(false);
         setExportFormat(format);
@@ -1388,9 +1362,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 'Deleted Location': getDeletedLocation(log) || '',
                 'Handler': log.handler_name || '',
                 'Reason': getDeleteReason(log) || '',
-            })).map((row) => Object.fromEntries(
-                Object.entries(row).map(([key, value]) => [key, safeSpreadsheetCell(value)])
-            ));
+            }));
 
             await downloadRowsAsXlsx(
                 data,
@@ -1506,8 +1478,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         rows.push([t('log_disposal_reason'), getDeleteReason(detailLog)]);
 
         return {
-            category: formatWasteStream(detailLog.stream_code, i18n.language)
-                || formatDisposalCategory(detailLog.disposal_category),
+            category: wasteCategoryLabel(detailLog.stream_code, detailLog.disposal_category, t, i18n.language),
             names: summarizeChemicalNames(getRecordChemicalNames(detailLog), 3),
             componentCount: detailLog.schema_version === 2
                 ? (v2ItemsByLogId[detailLog.id]?.length ?? detailLog.chemicals.length)
@@ -1711,8 +1682,8 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                     initialDetailId={qrContainerId}
                     onInitialDetailMissing={() => setQrContainerMissing(true)}
                     labId={currentLabId}
-                    labName={myLabs.find((membership) => membership.lab_id === currentLabId)?.lab?.name ?? null}
-                    canCollect={!currentLabId || myLabs.find((membership) => membership.lab_id === currentLabId)?.role === 'admin'}
+                    labName={currentMembership?.lab?.name ?? null}
+                    canCollect={canManageLabLogs}
                     language={i18n.language}
                 />
                 </>
@@ -1745,79 +1716,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
 
             {/* Log Cards */}
             <div className="">
-                {sortBy === 'created_at' && groupedSections.length > 0 && (
-                    <aside className="hidden rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{t('log_tab_recent')}</div>
-                        <div className="relative mt-4 space-y-1 border-l border-slate-200 pl-4 dark:border-slate-700">
-                            {groupedSections.slice(0, 8).map((section) => {
-                                const isExpanded = isSectionExpanded(section.key);
-                                return (
-                                    <button
-                                        key={section.key}
-                                        type="button"
-                                        onClick={() => setExpandedSections(prev => ({
-                                            ...prev,
-                                            [section.key]: true,
-                                        }))}
-                                        className={`relative w-full rounded-lg px-3 py-3 text-left transition-colors ${
-                                            isExpanded
-                                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300'
-                                                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        <span className={`absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full ${
-                                            isExpanded ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-600'
-                                        }`} />
-                                        <span className="block text-sm font-bold">{section.title}</span>
-                                        <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{section.subtitle}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </aside>
-                )}
-
-                <div className="space-y-3">
-                    {sortBy === 'created_at' ? groupedSections.map(section => {
-                        const isExpanded = isSectionExpanded(section.key);
-
-                        return (
-                            <div
-                                key={section.key}
-                                className="overflow-hidden rounded-lg border border-gray-100 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900/60"
-                            >
-                                <button
-                                    type="button"
-                                    onClick={() => setExpandedSections(prev => ({
-                                        ...prev,
-                                        [section.key]: !isExpanded,
-                                    }))}
-                                    className="flex w-full items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 text-left dark:border-slate-700"
-                                >
-                                    <div>
-                                        <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                                            {section.title}
-                                        </div>
-                                        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                            {section.subtitle}
-                                            {section.totalVolumeMl > 0 && ` • ${formatVolumeMl(section.totalVolumeMl, i18n.language)}`}
-                                        </div>
-                                    </div>
-                                    {isExpanded
-                                        ? <ChevronUp className="h-4 w-4 text-slate-400" />
-                                        : <ChevronDown className="h-4 w-4 text-slate-400" />
-                                    }
-                                </button>
-
-                                {isExpanded && (
-                                    <div className="space-y-3 p-3">
-                                        {section.logs.map((log) => renderLogCard(log, section.mode !== 'day'))}
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    }) : filteredLogs.map((log) => renderLogCard(log, true))}
-                </div>
+                {logList}
             </div>
 
             {/* Load More */}
@@ -2311,7 +2210,7 @@ function getLocationBadgeClass(location?: string | null): string {
     return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
 }
 
-function getCreatedAfterIso(range: Exclude<LogDateRange, 'all'>): string {
+function getCreatedAfterIso(range: LogDateRange): string {
     const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
     const date = new Date();
     date.setHours(0, 0, 0, 0);
@@ -2337,10 +2236,7 @@ function getLogDateFilters(activeTab: LogViewTab, dateRange: LogDateRange): {
         };
     }
 
-    const normalizedRange: Exclude<LogDateRange, 'all'> = dateRange === 'all' ? '30d' : dateRange;
-    return {
-        createdAfter: getCreatedAfterIso(normalizedRange),
-    };
+    return { createdAfter: getCreatedAfterIso(dateRange) };
 }
 
 function getTodayRange(): { createdAfter: string; createdBefore: string } {

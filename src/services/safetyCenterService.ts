@@ -138,14 +138,19 @@ export function validateSafetyCenterVerificationDocument(file: File): string | n
   return null;
 }
 
+/** Rows of a list read; empty when this database does not have the safety-center schema yet. */
+async function readRows<T>(request: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const { data, error } = await request;
+  if (error) {
+    throwUnlessMissingSchema(error);
+    return [];
+  }
+  return (data ?? []) as T[];
+}
+
 export const safetyCenterService = {
   async getMyCenters(): Promise<SafetyCenter[]> {
-    const { data, error } = await supabase.rpc('get_my_safety_centers');
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-    return (data ?? []) as SafetyCenter[];
+    return readRows<SafetyCenter>(supabase.rpc('get_my_safety_centers'));
   },
 
   async createCenter(input: CreateSafetyCenterInput): Promise<string> {
@@ -198,32 +203,18 @@ export const safetyCenterService = {
   },
 
   async getCenterMembers(centerId: string): Promise<SafetyCenterMember[]> {
-    const { data, error } = await supabase
+    return readRows<SafetyCenterMember>(supabase
       .from('safety_center_members')
       .select('*')
       .eq('center_id', centerId)
-      .order('joined_at', { ascending: true });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterMember[];
+      .order('joined_at', { ascending: true }));
   },
 
   async getLabCandidates(centerId: string, search = ''): Promise<SafetyCenterLabCandidate[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_lab_candidates', {
+    return readRows<SafetyCenterLabCandidate>(supabase.rpc('get_safety_center_lab_candidates', {
       p_center_id: centerId,
       p_search: search,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterLabCandidate[];
+    }));
   },
 
   async requestLabLink(centerId: string, labId: string, scope = ['summary', 'risk_detail', 'exports']): Promise<string> {
@@ -238,16 +229,9 @@ export const safetyCenterService = {
   },
 
   async getLabLinkRequests(labId: string): Promise<LabSafetyCenterLinkRequest[]> {
-    const { data, error } = await supabase.rpc('get_lab_safety_center_link_requests', {
+    return readRows<LabSafetyCenterLinkRequest>(supabase.rpc('get_lab_safety_center_link_requests', {
       p_lab_id: labId,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as LabSafetyCenterLinkRequest[];
+    }));
   },
 
   async respondLabLink(linkId: string, status: 'approved' | 'rejected' | 'revoked'): Promise<void> {
@@ -260,96 +244,47 @@ export const safetyCenterService = {
   },
 
   async getRiskItems(centerId: string): Promise<SafetyCenterRiskItem[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_risk_items', {
+    return readRows<SafetyCenterRiskItem>(supabase.rpc('get_safety_center_risk_items', {
       p_center_id: centerId,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterRiskItem[];
+    }));
   },
 
-  async getWasteLogs(centerId: string, createdAfter?: string | null, createdBefore?: string | null): Promise<SafetyCenterWasteLog[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_waste_logs', {
+  async getWasteLogs(centerId: string): Promise<SafetyCenterWasteLog[]> {
+    return readRows<SafetyCenterWasteLog>(supabase.rpc('get_safety_center_waste_logs', {
       p_center_id: centerId,
-      p_created_after: createdAfter ?? null,
-      p_created_before: createdBefore ?? null,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterWasteLog[];
+      p_created_after: null,
+      p_created_before: null,
+    }));
   },
 
   async getWastePickups(centerId: string): Promise<SafetyCenterWastePickup[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_waste_pickups_v1', { p_center_id: centerId });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterWastePickup[];
+    return readRows<SafetyCenterWastePickup>(supabase.rpc('get_safety_center_waste_pickups_v1', { p_center_id: centerId }));
   },
 
   async getInspectionSummary(centerId: string, days = 30): Promise<SafetyCenterInspectionSummary[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_inspection_summary_v1', {
+    return readRows<SafetyCenterInspectionSummary>(supabase.rpc('get_safety_center_inspection_summary_v1', {
       p_center_id: centerId,
       p_days: days,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterInspectionSummary[];
+    }));
   },
 
   async getAuditLogs(centerId: string, limit = 100): Promise<SafetyCenterAuditLog[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_audit_logs', {
+    return readRows<SafetyCenterAuditLog>(supabase.rpc('get_safety_center_audit_logs', {
       p_center_id: centerId,
       p_limit: limit,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterAuditLog[];
+    }));
   },
 
   async getRequests(centerId: string): Promise<SafetyCenterRequest[]> {
-    const { data, error } = await supabase.rpc('get_safety_center_requests', {
+    return readRows<SafetyCenterRequest>(supabase.rpc('get_safety_center_requests', {
       p_center_id: centerId,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterRequest[];
+    }));
   },
 
   async getLabRequests(labId: string): Promise<LabSafetyCenterRequest[]> {
-    const { data, error } = await supabase.rpc('get_lab_safety_center_requests', {
+    return readRows<LabSafetyCenterRequest>(supabase.rpc('get_lab_safety_center_requests', {
       p_lab_id: labId,
-    });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as LabSafetyCenterRequest[];
+    }));
   },
 
   async createRequest(input: CreateSafetyCenterRequestInput): Promise<string> {
@@ -379,18 +314,11 @@ export const safetyCenterService = {
   },
 
   async getRequestEvents(requestId: string): Promise<SafetyCenterRequestEvent[]> {
-    const { data, error } = await supabase
+    return readRows<SafetyCenterRequestEvent>(supabase
       .from('safety_center_request_events')
       .select('*')
       .eq('request_id', requestId)
-      .order('created_at', { ascending: true });
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterRequestEvent[];
+      .order('created_at', { ascending: true }));
   },
 
   async logExport(input: LogSafetyCenterExportInput): Promise<string | null> {
@@ -412,18 +340,11 @@ export const safetyCenterService = {
   },
 
   async getExportLogs(centerId: string): Promise<SafetyCenterExportLog[]> {
-    const { data, error } = await supabase
+    return readRows<SafetyCenterExportLog>(supabase
       .from('safety_center_exports')
       .select('*')
       .eq('center_id', centerId)
       .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (error) {
-      throwUnlessMissingSchema(error);
-      return [];
-    }
-
-    return (data ?? []) as SafetyCenterExportLog[];
+      .limit(50));
   },
 };

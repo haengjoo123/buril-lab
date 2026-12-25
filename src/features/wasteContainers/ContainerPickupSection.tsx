@@ -6,7 +6,7 @@ import {
     toWasteContainerError,
     type WasteContainer,
 } from '../../services/wasteContainerService';
-import { formatLabelDate } from './containerLabel';
+import { formatLabelDate } from './containerSummary';
 import { containerCopy, containerErrorMessage } from './copy';
 import { dialogInput } from './ContainerDialog';
 

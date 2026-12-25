@@ -1,6 +1,6 @@
 import type { WasteContainer } from '../../services/wasteContainerService';
 import type { ContainerSummary } from './containerSummary';
-import { formatMassMg, formatVolumeMl } from './containerSummary';
+import { formatLabelDate, formatMassMg, formatVolumeMl } from './containerSummary';
 import { hazardFlagLabel, wasteStreamLabel } from '../../utils/wasteLabels';
 import { buildQrLink, spaceFor } from '../qrLabels/qrPayload';
 import { qrSvgDataUrl } from '../qrLabels/qrSvg';
@@ -118,18 +118,6 @@ const COPY = {
         filePrefix: 'waste-container-contents',
     },
 };
-
-function pad(value: number): string {
-    return String(value).padStart(2, '0');
-}
-
-/** yyyy-mm-dd in local time; empty for a missing or invalid date. */
-export function formatLabelDate(value: string | Date | null | undefined): string {
-    if (!value) return '';
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 function sanitizeFileName(value: string): string {
     return value.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'container';

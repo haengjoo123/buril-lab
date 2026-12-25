@@ -1,6 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
-import { internalErrorResponse, json } from '../_shared/json'
-import { readLimitedJson, readLimitedRequestBytes, RequestBodyError, requestBodyErrorResponse } from '../_shared/requestBody'
+import { toHex } from '../_shared/hash'
+import { internalErrorResponse } from '../_shared/json'
+import { readLimitedJson, RequestBodyError, requestBodyErrorResponse } from '../_shared/requestBody'
+import { supabaseAnonKey, supabaseUrl, type SupabaseEnv } from '../_shared/supabaseEnv'
+import { bearerJwtHeader, bufferUpstreamResponse, noStoreJson as response, signedInUser, unauthenticatedResponse } from '../_shared/userRequest'
 import { isUuid } from '../_shared/validation'
 
 export const LAB_JOIN_BODY_BYTES = 8 * 1024
@@ -8,13 +11,8 @@ export const LAB_JOIN_UPSTREAM_TIMEOUT_MS = 8_000
 export const LAB_JOIN_AUTH_RESPONSE_BYTES = 256 * 1024
 export const LAB_JOIN_RPC_RESPONSE_BYTES = 8 * 1024
 
-interface LabJoinEnv {
+interface LabJoinEnv extends SupabaseEnv {
   APP_ENVIRONMENT?: string
-  SUPABASE_URL?: string
-  VITE_SUPABASE_URL?: string
-  SUPABASE_ANON_KEY?: string
-  VITE_SUPABASE_ANON_KEY?: string
-  SUPABASE_SERVICE_ROLE_KEY?: string
   LAB_JOIN_RATE_LIMIT_SECRET?: string
 }
 
@@ -22,12 +20,6 @@ interface JoinInput {
   labId: string
   password: string
   nickname: string | null
-}
-
-function response(data: unknown, status = 200, headers?: ResponseInit['headers']): Response {
-  const merged = new Headers(headers)
-  merged.set('Cache-Control', 'no-store')
-  return json(data, { status, headers: merged })
 }
 
 function invalidInput(): Response {
@@ -68,7 +60,7 @@ async function subjectHash(secret: string, type: 'user' | 'ip', labId: string, v
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const bytes = await crypto.subtle.sign('HMAC', key, encoder.encode(`burillab:lab-join:v1:${type}:${labId}:${value}`))
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return toHex(bytes)
 }
 
 function checkedResult(value: unknown, labId: string): Response | null {
@@ -105,21 +97,7 @@ function oneRequestFetch(signal: AbortSignal, maxResponseBytes: number): typeof 
     // observable and reject them here so credentials are never forwarded to a
     // second origin by an automatic follow.
     const upstream = await fetch(input, { ...init, signal, redirect: 'manual' })
-    try {
-      if (upstream.status >= 300 && upstream.status < 400) {
-        throw new Error('LAB_JOIN_REDIRECT_REFUSED')
-      }
-      const bytes = await readLimitedRequestBytes(upstream, maxResponseBytes)
-      if (signal.aborted) throw new Error('LAB_JOIN_REQUEST_REFUSED')
-      const headers = new Headers(upstream.headers)
-      headers.delete('Content-Encoding')
-      headers.delete('Transfer-Encoding')
-      headers.set('Content-Length', String(bytes.byteLength))
-      return new Response(bytes, { status: upstream.status, statusText: upstream.statusText, headers })
-    } catch {
-      void upstream.body?.cancel().catch(() => undefined)
-      throw new Error('LAB_JOIN_RESPONSE_REFUSED')
-    }
+    return bufferUpstreamResponse(upstream, signal, maxResponseBytes, 'LAB_JOIN_RESPONSE_REFUSED')
   }
 }
 
@@ -128,10 +106,8 @@ export const onRequestPost = async (context: {
   env: LabJoinEnv
   data?: Record<string, unknown>
 }): Promise<Response> => {
-  const authHeader = context.request.headers.get('Authorization')
-  if (!authHeader || authHeader.length > 8192 || !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i.test(authHeader)) {
-    return response({ error: 'Authentication is required.', code: 'UNAUTHENTICATED' }, 401)
-  }
+  const authHeader = bearerJwtHeader(context.request)
+  if (!authHeader) return unauthenticatedResponse()
   if (!/^application\/json(?:\s*;.*)?$/i.test(context.request.headers.get('Content-Type') ?? '')) {
     return response({ error: 'A JSON request is required.', code: 'UNSUPPORTED_MEDIA_TYPE' }, 415)
   }
@@ -143,8 +119,8 @@ export const onRequestPost = async (context: {
   if (!parsed) return invalidInput()
   const input = parsed
 
-  const url = context.env.SUPABASE_URL?.trim() || context.env.VITE_SUPABASE_URL?.trim()
-  const anonKey = context.env.SUPABASE_ANON_KEY?.trim() || context.env.VITE_SUPABASE_ANON_KEY?.trim()
+  const url = supabaseUrl(context.env)
+  const anonKey = supabaseAnonKey(context.env)
   const serviceKey = context.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   const hashSecret = context.env.LAB_JOIN_RATE_LIMIT_SECRET?.trim()
   if (!url || !anonKey || !serviceKey || !hashSecret || hashSecret.length < 32 || hashSecret.length > 256) {
@@ -163,15 +139,10 @@ export const onRequestPost = async (context: {
     })
     const { data: userData, error: userError } = await userClient.auth.getUser(authHeader.slice(7))
     if (controller.signal.aborted) throw new Error('LAB_JOIN_TIMEOUT')
-    if (userError && (userError.status === undefined || userError.status < 400 || userError.status === 429 || userError.status >= 500)) {
-      return internalErrorResponse('labs.join.authentication', userError, 503)
-    }
-    if (userError || !userData.user || !isUuid(userData.user.id) || userData.user.is_anonymous === true
-      || (context.data?.userId !== undefined && context.data.userId !== userData.user.id)) {
-      return response({ error: 'Authentication is required.', code: 'UNAUTHENTICATED' }, 401)
-    }
+    const session = signedInUser(userData.user, userError, context.data?.userId, 'labs.join.authentication')
+    if ('response' in session) return session.response
     const [userHash, ipHash] = await Promise.all([
-      subjectHash(hashSecret, 'user', input.labId, userData.user.id),
+      subjectHash(hashSecret, 'user', input.labId, session.userId),
       subjectHash(hashSecret, 'ip', input.labId, labJoinClientIp(context.request, context.env.APP_ENVIRONMENT)),
     ])
     if (controller.signal.aborted) throw new Error('LAB_JOIN_TIMEOUT')
@@ -182,7 +153,7 @@ export const onRequestPost = async (context: {
     // v2 runs v1 unchanged and, on success, writes the lab_member/join audit row (actor = the joining
     // user) in the same transaction. Same result shape; never fall back to v1 (the database ships first).
     const { data, error } = await adminClient.rpc('join_lab_server_v2', {
-      p_user_id: userData.user.id, p_lab_id: input.labId, p_password: input.password,
+      p_user_id: session.userId, p_lab_id: input.labId, p_password: input.password,
       p_user_hash: userHash, p_ip_hash: ipHash, p_nickname: input.nickname,
     })
     if (controller.signal.aborted) throw new Error('LAB_JOIN_TIMEOUT')

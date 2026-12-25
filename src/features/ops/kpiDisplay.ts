@@ -1,5 +1,5 @@
 import type { AnalyticsKpis, KpiOnboardingFunnel, KpiRatio } from '../../services/opsAnalyticsService'
-import { SMALL_SAMPLE_MIN, type RateDisplay } from './opsHomeTasks'
+import { kpiCount, SMALL_SAMPLE_MIN, type RateDisplay } from './opsHomeTasks'
 
 /** The Intl locale for the UI language (Korean or English). */
 export function localeOf(language: string): string {
@@ -13,11 +13,6 @@ export function formatNumber(value: number | null | undefined): string {
 
 /** Rolling weeks in the north-star trend (analytics_admin_kpis_v1 product.wsal.weekly). */
 export const WSAL_WEEKS = 8
-
-/** A count from the server, or 0 when it is missing or not a sane count (an older or broken payload). */
-function toCount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0
-}
 
 /** n and N as counts, with n clamped to [0, N]; null when there is no base. */
 function cleanRatio(ratio: KpiRatio | null | undefined): { numerator: number; denominator: number } | null {
@@ -42,7 +37,7 @@ export type KpiDelta = { kind: 'up' | 'down' | 'same'; value: number }
 
 /** Absolute difference; same when equal. */
 export function countDelta(current: number, previous: number): KpiDelta {
-  const difference = toCount(current) - toCount(previous)
+  const difference = kpiCount(current) - kpiCount(previous)
   if (difference === 0) return { kind: 'same', value: 0 }
   return { kind: difference > 0 ? 'up' : 'down', value: Math.abs(difference) }
 }
@@ -52,7 +47,7 @@ export function countDelta(current: number, previous: number): KpiDelta {
  * included) a change of a few reads as a trend it is not, so the screen shows only "직전 N".
  */
 export function comparableCountDelta(current: number, previous: number): KpiDelta | null {
-  return toCount(previous) >= SMALL_SAMPLE_MIN ? countDelta(current, previous) : null
+  return kpiCount(previous) >= SMALL_SAMPLE_MIN ? countDelta(current, previous) : null
 }
 
 /**
@@ -71,11 +66,11 @@ export function ratioPointsDelta(current: KpiRatio, previous: KpiRatio): KpiDelt
 
 export function sumFunnels(a: KpiOnboardingFunnel, b: KpiOnboardingFunnel): KpiOnboardingFunnel {
   return {
-    shown: toCount(a?.shown) + toCount(b?.shown),
-    stepCompleted: toCount(a?.stepCompleted) + toCount(b?.stepCompleted),
-    allStepsCompleted: toCount(a?.allStepsCompleted) + toCount(b?.allStepsCompleted),
-    firstValueReached: toCount(a?.firstValueReached) + toCount(b?.firstValueReached),
-    skipped: toCount(a?.skipped) + toCount(b?.skipped),
+    shown: kpiCount(a?.shown) + kpiCount(b?.shown),
+    stepCompleted: kpiCount(a?.stepCompleted) + kpiCount(b?.stepCompleted),
+    allStepsCompleted: kpiCount(a?.allStepsCompleted) + kpiCount(b?.allStepsCompleted),
+    firstValueReached: kpiCount(a?.firstValueReached) + kpiCount(b?.firstValueReached),
+    skipped: kpiCount(a?.skipped) + kpiCount(b?.skipped),
   }
 }
 
@@ -83,5 +78,5 @@ export function sumFunnels(a: KpiOnboardingFunnel, b: KpiOnboardingFunnel): KpiO
 export function wsalTrend(kpis: AnalyticsKpis): number[] {
   const weekly = Array.isArray(kpis.product?.wsal?.weekly) ? kpis.product.wsal.weekly : []
   const offset = weekly.length - WSAL_WEEKS
-  return Array.from({ length: WSAL_WEEKS }, (_, index) => toCount(weekly[offset + index]?.labs))
+  return Array.from({ length: WSAL_WEEKS }, (_, index) => kpiCount(weekly[offset + index]?.labs))
 }

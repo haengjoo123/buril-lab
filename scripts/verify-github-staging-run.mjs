@@ -1,6 +1,7 @@
 import { appendFile, readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { verifyCleanupReceiptCoversRun } from './verify-ephemeral-cleanup-receipt.mjs'
+import { readBoundedJson } from './read-bounded-json.mjs'
 
 const MAX_RESPONSE_BYTES = 1024 * 1024
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/
@@ -209,39 +210,6 @@ export function findTrustedStagingRun(runs, {
   return latest.candidate
 }
 
-async function readBoundedJson(response) {
-  const contentLength = Number(response.headers.get('content-length') || 0)
-  if (contentLength > MAX_RESPONSE_BYTES) throw new Error('GitHub Staging-run response is too large.')
-  if (!response.body) throw new Error('GitHub Staging-run response is empty.')
-
-  const reader = response.body.getReader()
-  const chunks = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) throw new Error('GitHub Staging-run response is too large.')
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new Error('GitHub Staging-run response is not JSON.')
-  }
-}
-
 export async function fetchTrustedStagingRun(environment = process.env, {
   now = Date.now(),
   publicKey,
@@ -281,7 +249,7 @@ export async function fetchTrustedStagingRun(environment = process.env, {
     signal: AbortSignal.timeout(10_000),
   })
   if (!response.ok) throw new Error(`GitHub Staging-run lookup failed with HTTP ${response.status}.`)
-  const payload = await readBoundedJson(response)
+  const payload = await readBoundedJson(response, { label: 'GitHub Staging-run', maxBytes: MAX_RESPONSE_BYTES })
   const run = findTrustedStagingRun([payload], {
     repository,
     commitSha,
@@ -307,7 +275,7 @@ export async function fetchTrustedStagingRun(environment = process.env, {
     signal: AbortSignal.timeout(10_000),
   })
   if (!jobsResponse.ok) throw new Error(`GitHub Staging-job lookup failed with HTTP ${jobsResponse.status}.`)
-  const jobsPayload = await readBoundedJson(jobsResponse)
+  const jobsPayload = await readBoundedJson(jobsResponse, { label: 'GitHub Staging-run', maxBytes: MAX_RESPONSE_BYTES })
   verifyTrustedStagingJobs(jobsPayload.jobs, run.id, { requireStorageBackup })
   if (!publicKey) throw new Error('Pinned ephemeral release public key is missing for Staging cleanup verification.')
   verifyCleanupReceiptCoversRun(

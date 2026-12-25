@@ -25,11 +25,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.activate_waste_policy_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 승인된 안전센터의 owner·manager만 초안 정책을 활성화하며 system 정책과 연구실 정책 활성화는 거부한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_add_safety_center_request_event_p_request_id uuid, p_body text, p_to_status text",
@@ -51,11 +51,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.add_safety_center_request_event은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. 연구실 쪽은 그 연구실 구성원만 의견을 남기고 해결 처리는 하지 못한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_attach_safety_center_verification_document_p_center_id uuid, p_path text, p_name text, p_mime_type text, p_size bigint",
@@ -77,11 +77,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.attach_safety_center_verification_document은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 owner·manager만, 승인 전 센터에만, 호출자ID/센터ID 접두 경로의 문서만 첨부한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_cancel_waste_container_pickup_v1_p_container_id uuid",
@@ -103,11 +103,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "cancel_waste_container_pickup_v1: authenticated callers are intentionally allowed through this RPC. Access to the container scope is checked before any row lock, and only the requester, a lab admin or the personal owner may withdraw. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: private.lock_waste_container_v1이 행 잠금 전에 용기 범위 접근을 확인하고, 연구실 용기는 요청자 또는 연구실 admin만 철회한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_commit_inventory_import_batch_v1_p_job_id uuid, p_revision integer, p_rows jsonb",
@@ -129,11 +129,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "가져오기 작업의 개인·연구실 접근과 삭제 작업 상태를 확인하고 작업 행을 잠근다. revision·행별 영수증·100행 한도를 검사한다. authenticated 실행은 기능에 필요하나 SECURITY DEFINER 경고를 해소했다고 보지 않으며 함수별 권한 검토를 계속한다.",
+      "reason": "2026-12-18 재검토: private.can_use_inventory_import가 작업의 개인·연구실 접근과 삭제 작업 상태를 확인한 뒤 작업 행을 잠그고 revision·행 한도를 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_cabinet_v2_p_name text, p_location text, p_width integer, p_height integer, p_depth integer, p_lab_id uuid",
@@ -155,11 +155,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "auth.uid()와 요청 연구실의 membership을 확인하며 사용자 ID를 호출자의 값으로 설정한다. 캐비넷 이름·크기 한도를 검사한다. authenticated 생성 권한은 필요하지만 SECURITY DEFINER 경고는 임시 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: auth.uid()를 소유자로 기록하고 연구실을 지정하면 구성원인지 확인하며 이름·크기 한도를 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_inventory_item_atomic_p_name text, p_storage_type text, p_brand text, p_product_number text, p_cas_number text, p_quantity integer, p_capacity text, p_cabinet_id uuid, p_storage_location_id uuid, p_product_id uuid, p_expiry_date date, p_memo text, p_remaining_percent integer, p_lab_id uuid, p_actor_user_id uuid, p_actor_name text",
@@ -181,11 +181,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.create_inventory_item_atomic은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 개인 범위는 소유자, 연구실 범위는 구성원인지 함수 안에서 확인한다. actor는 auth.uid()와 같아야 하고 캐비넷·보관 위치가 같은 범위인지 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 6 기존 RPC 권한 Contract"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_inventory_item_with_dates_atomic_p_name text, p_storage_type text, p_brand text, p_product_number text, p_cas_number text, p_quantity integer, p_capacity text, p_cabinet_id uuid, p_storage_location_id uuid, p_product_id uuid, p_expiry_date date, p_manufacturer_date_type text, p_received_date date, p_opened_date date, p_memo text, p_remaining_percent integer, p_lab_id uuid, p_actor_user_id uuid, p_actor_name text",
@@ -207,11 +207,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.create_inventory_item_with_dates_atomic은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: create_inventory_item_atomic에 모든 권한 확인을 맡기고 날짜 필드만 같은 transaction에서 갱신한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_inventory_purchase_request_v1_p_lab_id uuid, p_item_name text, p_quantity integer, p_brand text, p_product_number text, p_cas_number text, p_package_size text, p_note text, p_source_inventory_id uuid",
@@ -233,11 +233,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "create_inventory_purchase_request_v1: authenticated callers are intentionally allowed through this RPC. Only a member of the lab may ask, a source inventory row must belong to that lab, and an open request for the same row is returned instead of duplicated. Fixed empty search_path; anon execution and direct client access to the table remain denied. Hosted pgTAP on staging covers the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 연구실 구성원만 요청하고 원본 재고가 같은 연구실인지 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory purchase request RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_inventory_sds_document_v1_p_lab_id uuid, p_object_path text, p_file_name text, p_cas_number text, p_brand text, p_product_number text, p_revision_date date",
@@ -259,11 +259,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "create_inventory_sds_document_v1: authenticated callers are intentionally allowed through this RPC. Only a member of the space may register, the object must already exist in that space's folder of the private inventory-sds bucket, and type and size are read from the stored object. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 개인 범위는 소유자, 연구실 범위는 구성원인지 함수 안에서 확인한다. 객체가 그 범위의 private inventory-sds 경로에 이미 있어야 한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory SDS RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_lab_secure_p_name text, p_password text, p_nickname text, p_institution_type text, p_research_field text, p_institution_name text",
@@ -285,11 +285,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.create_lab_secure은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 로그인 사용자를 새 연구실의 admin으로만 등록하고 가입 비밀번호는 트리거가 해시한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 7 연구실 비밀번호 권한 강화"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_safety_center_p_institution_name text, p_institution_domain text, p_center_name text",
@@ -311,11 +311,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.create_safety_center은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 로그인 사용자를 pending 센터의 owner로만 등록한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_safety_center_request_p_center_id uuid, p_lab_id uuid, p_title text, p_description text, p_priority text, p_due_date date, p_target_type text, p_target_id uuid",
@@ -337,11 +337,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.create_safety_center_request은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_create_waste_container_v1_p_lab_id uuid, p_stream_code text, p_label text, p_location text, p_capacity_ml numeric",
@@ -363,11 +363,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "create_waste_container_v1: authenticated callers are intentionally allowed through this RPC. Reviewed fixed search_path, caller scope checks before locking, admin-only collection and transactional deposit validation; anon execution and direct client DML remain denied. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: private.require_waste_container_scope_v1이 로그인과 연구실 구성원을 확인하고 개인 용기는 호출자를 소유자로 기록한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-10-18",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_delete_inventory_item_atomic_p_item_id uuid, p_item_source text, p_item_name text, p_lab_id uuid, p_cabinet_id uuid, p_cabinet_name text, p_storage_location_name text, p_disposal_reason text, p_actor_name text",
@@ -389,11 +389,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.delete_inventory_item_atomic은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 행을 잠근 뒤 개인 범위는 소유자, 연구실 범위는 구성원인지 함수 안에서 확인한다. 요청한 연구실·캐비넷이 행과 일치해야 한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 6 기존 RPC 권한 Contract"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_delete_inventory_sds_document_v1_p_id uuid",
@@ -415,11 +415,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "delete_inventory_sds_document_v1: authenticated callers are intentionally allowed through this RPC. Rows outside the caller's space are indistinguishable from missing ones; in a lab only the uploader or a lab admin may delete. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 범위 밖 행은 없는 것처럼 거부하고 연구실 문서는 업로더 또는 연구실 admin만 삭제한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory SDS RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_delete_user_",
@@ -441,11 +441,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.delete_user은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인 계정만 삭제하지만 파일을 정리하는 삭제 작업을 건너뛴다. security/hardening-2026-12 브랜치의 migration이 이 함수를 폐지한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 10 삭제 worker 전환"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_active_waste_policy_v2_p_lab_id uuid",
@@ -467,11 +467,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_active_waste_policy_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실을 지정하면 구성원인지 확인하고 승인된 센터·연결의 정책만 고른다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_cabinet_activity_logs_target_cabinet_id uuid",
@@ -493,11 +493,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_cabinet_activity_logs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: private.visible_cabinet_v1이 캐비넷 소유자 또는 연구실 구성원만 통과시키고 같은 연구실 구성원의 신원만 보여 준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_cabinet_audit_logs_p_cabinet_id uuid, p_limit integer",
@@ -519,11 +519,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_cabinet_audit_logs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: private.visible_cabinet_v1이 캐비넷 소유자 또는 연구실 구성원만 통과시키고 그 캐비넷의 감사행만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_cabinet_disposal_logs_target_cabinet_id uuid",
@@ -545,11 +545,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_cabinet_disposal_logs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: private.visible_cabinet_v1이 캐비넷 소유자 또는 연구실 구성원만 통과시키고 같은 연구실 구성원의 신원만 보여 준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_cabinet_state_v2_p_cabinet_id uuid",
@@ -571,11 +571,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "private.require_cabinet_access_v2가 auth.uid()와 캐비넷 소유자 또는 연구실 membership을 확인한 후 같은 MVCC snapshot으로 상태를 읽는다. 조회 권한의 정확한 경계를 고정하고 SECURITY DEFINER 경고는 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: private.require_cabinet_access_v2가 캐비넷 소유자 또는 연구실 구성원인지 확인한 뒤 한 snapshot으로 상태를 읽는다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_cabinet_trash_v2_p_cabinet_id uuid",
@@ -597,11 +597,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "캐비넷 소유자 또는 연구실 membership을 확인한 뒤 요청 캐비넷의 만료 전 payload만 반환한다. 조회 권한의 정확한 경계를 고정하고 SECURITY DEFINER 경고는 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: private.require_cabinet_access_v2가 캐비넷 접근을 확인한 뒤 그 캐비넷의 만료 전 휴지통만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_inventory_usage_counts_v1_p_lab_id uuid, p_days integer",
@@ -623,11 +623,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "get_inventory_usage_counts_v1: authenticated callers are intentionally allowed through this RPC. A lab id requires membership; null returns only the caller's personal inventory. It returns counts and timestamps only, over at most 365 days. Fixed empty search_path; anon execution and direct client access to the table remain denied. Hosted pgTAP on staging covers the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 연구실을 지정하면 구성원인지 확인하고 null이면 호출자의 개인 재고 건수만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory purchase request RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_lab_members_target_lab_id uuid",
@@ -649,11 +649,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_lab_members은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 구성원인지 확인한 뒤 그 연구실의 구성원만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_lab_safety_center_link_requests_p_lab_id uuid",
@@ -675,11 +675,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_lab_safety_center_link_requests은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin만 자기 연구실의 센터 연결 요청을 본다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_lab_safety_center_requests_p_lab_id uuid",
@@ -701,11 +701,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_lab_safety_center_requests은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 구성원만 자기 연구실이 받은 요청을 본다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_my_safety_centers_",
@@ -727,11 +727,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_my_safety_centers은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: auth.uid()가 소속된 센터만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_audit_logs_p_center_id uuid, p_limit integer",
@@ -753,11 +753,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_safety_center_audit_logs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. summary scope로 감사 데이터 전체를 보여 주는 범위는 설계 확인거리로 남긴다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_inspection_summary_v1_p_center_id uuid, p_days integer",
@@ -779,11 +779,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "get_safety_center_inspection_summary_v1: authenticated callers are intentionally allowed through this RPC. Rows are returned only to a member of an approved center through an approved link carrying the summary scope; it returns per-lab counts, never item results or notes, and the period is clamped to 92 days. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 센터 구성원, 센터·연결 승인, summary scope를 확인하고 연구실별 건수만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "daily inspection RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_lab_candidates_p_center_id uuid, p_search text",
@@ -805,11 +805,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_safety_center_lab_candidates은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원과 센터 승인을 확인하고 같은 기관명의 연구실만 보여 준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_requests_p_center_id uuid",
@@ -831,11 +831,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_safety_center_requests은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_risk_items_p_center_id uuid",
@@ -857,11 +857,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_safety_center_risk_items은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_waste_logs_p_center_id uuid, p_created_after timestamp with time zone, p_created_before timestamp with time zone",
@@ -883,11 +883,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.get_safety_center_waste_logs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_get_safety_center_waste_pickups_v1_p_center_id uuid",
@@ -909,11 +909,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "get_safety_center_waste_pickups_v1: authenticated callers are intentionally allowed through this RPC. Rows are returned only to a member of an approved center through an approved link carrying the waste_management scope; the requester identity is not returned. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: 센터 구성원, 센터·연결 승인, waste_management scope를 확인하고 요청자 신원은 돌려주지 않는다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_is_lab_admin_target_lab_id uuid",
@@ -935,11 +935,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.is_lab_admin은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인의 구성원 행만 조회해 참거짓만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_is_safety_center_member_target_center_id uuid, allowed_roles text[]",
@@ -961,11 +961,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.is_safety_center_member은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인의 센터 구성원 행만 조회해 참거짓만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_leave_lab_target_lab_id uuid",
@@ -987,11 +987,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.leave_lab은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인의 구성원 행만 지우고 마지막 admin은 떠나지 못한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_list_inventory_purchase_requests_v1_p_lab_id uuid, p_closed_days integer",
@@ -1013,11 +1013,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "list_inventory_purchase_requests_v1: authenticated callers are intentionally allowed through this RPC. Only members of the lab may read its requests; closed requests are limited to at most 365 days and 500 rows. Fixed empty search_path; anon execution and direct client access to the table remain denied. Hosted pgTAP on staging covers the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 연구실 구성원만 그 연구실의 요청을 365일·500건 한도로 본다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory purchase request RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_log_safety_center_export_p_center_id uuid, p_format text, p_datasets text[], p_lab_ids uuid[], p_filters jsonb, p_row_count integer",
@@ -1039,11 +1039,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.log_safety_center_export은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 센터 구성원(필요하면 owner·manager), 승인된 연구실 연결과 scope를 확인한다. 센터 자체의 승인 상태 확인은 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_move_inventory_records_v2_p_targets jsonb, p_destination jsonb, p_request_id uuid",
@@ -1065,11 +1065,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.move_inventory_records_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 출발지와 도착지가 같은 범위여야 하고 개인 범위는 소유자, 연구실 범위는 구성원인지 함수 안에서 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_purge_tool_document_p_id uuid",
@@ -1091,11 +1091,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "purge_tool_document: authenticated callers are intentionally allowed through this RPC. It deletes one tool document only when it belongs to the caller (auth.uid()) and is already in the trash, and raises otherwise; attachment rows follow by foreign key. Fixed empty search_path; anon and service_role execution are revoked. Hosted behaviour checks on staging cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: auth.uid() 소유이고 이미 휴지통에 있는 도구 문서 하나만 지운다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-27",
-      "expires_on": "2026-12-31",
-      "target_gate": "lab tools RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_agent_query_event_v1_p_request_id uuid, p_route text, p_kind text, p_outcome text, p_language text, p_lab_id uuid, p_reason text, p_latency_ms integer, p_failed_text text",
@@ -1117,11 +1117,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "record_agent_query_event_v1: authenticated callers are intentionally allowed through this RPC. It writes one row for the caller only (auth.uid()); a lab id requires membership; route, kind, outcome, reason, language and latency are checked against fixed lists and ranges; the typed sentence is kept only for unsupported or no_match outcomes and cut to 300 characters; a repeated request id changes nothing and writes beyond 500 a day are dropped. Fixed empty search_path; anon execution and direct client access to the table remain denied. Hosted behaviour checks on staging cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인 행만 쓰고 연구실을 지정하면 구성원인지 확인하며 하루 500건을 넘으면 버린다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-27",
-      "expires_on": "2026-12-31",
-      "target_gate": "agent usage record RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_cabinet_activity_v2_p_cabinet_id uuid, p_action_type text, p_item_name text, p_reason text, p_memo text, p_request_id uuid",
@@ -1143,11 +1143,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.record_cabinet_activity_v2는 auth.uid()와 시약장 소유 연구실 회원 여부를 함수 안에서 다시 확인하고 감사행을 같은 트랜잭션에 기록하지만, authenticated SECURITY DEFINER 경계는 운영 7 Contract 때 다시 검토한다.",
+      "reason": "2026-12-18 재검토: 캐비넷 소유자 또는 연구실 구성원인지 확인하고 감사행을 같은 transaction에 쓴다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-09-05",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 7 구 감사 RPC Contract와 함수 권한 재검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_inventory_disposal_to_container_v1_p_request_id uuid, p_items jsonb, p_batch jsonb, p_lab_id uuid, p_actor_name text, p_container_id uuid",
@@ -1169,11 +1169,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "record_inventory_disposal_to_container_v1: authenticated callers are intentionally allowed through this RPC. Reviewed fixed search_path, caller scope checks before locking, admin-only collection and transactional deposit validation; anon execution and direct client DML remain denied. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: record_inventory_disposal_v2의 권한 확인 뒤 private.attach_waste_log_container_v1이 용기 접근·범위·stream 일치를 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-10-18",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_inventory_disposal_v2_p_request_id uuid, p_items jsonb, p_batch jsonb, p_lab_id uuid, p_actor_name text",
@@ -1195,11 +1195,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.record_inventory_disposal_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: record_waste_handling_v2가 연구실 구성원과 각 재고·캐비넷 component의 범위를 확인하고 재고 변경은 권한을 다시 확인하는 재고 함수로만 한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_inventory_usage_completion_v2_p_cabinet_item_id uuid, p_request_id uuid, p_completion_kind text",
@@ -1221,11 +1221,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.record_inventory_usage_completion_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 캐비넷 소유자 또는 연구실 구성원인지 확인하고 연결된 재고가 같은 범위인지 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_tool_usage_p_tool_id text, p_event text",
@@ -1247,11 +1247,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "record_tool_usage: authenticated callers are intentionally allowed through this RPC. It only adds one to the caller's own open or save count for a tool and day (auth.uid()); the event must be open or save and the tool id must match a short lowercase pattern; nothing typed into a tool is stored. Fixed empty search_path; anon and service_role execution are revoked, and browser roles can only read their own rows of tool_usage_daily through its owner policy. Hosted behaviour checks on staging cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: auth.uid() 본인의 도구별 하루 건수만 1 늘리고 입력값은 고정 목록과 형식으로 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-27",
-      "expires_on": "2026-12-31",
-      "target_gate": "lab tools RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_waste_deposit_to_container_v1_p_request_id uuid, p_batch jsonb, p_lab_id uuid, p_container_id uuid",
@@ -1273,11 +1273,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "record_waste_deposit_to_container_v1: authenticated callers are intentionally allowed through this RPC. Reviewed fixed search_path, caller scope checks before locking, admin-only collection and transactional deposit validation; anon execution and direct client DML remain denied. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: record_waste_handling_v2의 권한 확인 뒤 private.attach_waste_log_container_v1이 용기 접근·범위·stream 일치를 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-10-18",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_record_waste_handling_v2_p_request_id uuid, p_batch jsonb, p_lab_id uuid",
@@ -1299,11 +1299,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.record_waste_handling_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 구성원인지 확인하고 각 재고·캐비넷 component가 요청 범위 안에 있는지 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_remove_inventory_record_v2_p_items jsonb, p_lab_id uuid, p_actor_name text, p_reason text",
@@ -1325,11 +1325,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.remove_inventory_record_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 항목마다 delete_inventory_item_atomic을 불러 행 잠금과 소유자·구성원 확인을 맡긴다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_remove_lab_member_target_lab_id uuid, target_user_id uuid",
@@ -1351,11 +1351,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.remove_lab_member은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin 또는 본인만 제거한다. 본인 제거 때 마지막 admin 검사는 security/hardening-2026-12 브랜치의 migration이 추가한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_request_safety_center_lab_link_p_center_id uuid, p_lab_id uuid, p_scope text[]",
@@ -1377,11 +1377,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.request_safety_center_lab_link은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 승인된 센터의 owner·manager만 같은 기관명 연구실에 요청하며 연결은 연구실 admin이 승인해야 열린다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_request_waste_container_pickup_v1_p_container_id uuid, p_note text",
@@ -1403,11 +1403,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "request_waste_container_pickup_v1: authenticated callers are intentionally allowed through this RPC. Access to the container scope is checked before any row lock, collected containers are rejected, a repeated request keeps the first one, and the free-text note stays out of audit rows. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: private.lock_waste_container_v1이 행 잠금 전에 용기 범위 접근을 확인하고 수거된 용기는 거부한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_respond_safety_center_lab_link_p_link_id uuid, p_status text",
@@ -1429,11 +1429,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.respond_safety_center_lab_link은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연결 대상 연구실의 admin만 응답한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_restore_cabinet_trash_v2_p_cabinet_id uuid, p_trash_id uuid, p_expected_revision bigint",
@@ -1455,11 +1455,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "캐비넷 접근 확인 후 캐비넷·휴지통 행을 잠그고 revision·캐비넷 ID·만료·기존 ID 충돌·복원 공간을 검사한다. 이 동작과 외부 캐비넷 거부는 hosted fixture로 검증했지만 SECURITY DEFINER 경고를 해소했다고 보지 않는다.",
+      "reason": "2026-12-18 재검토: private.require_cabinet_access_v2가 캐비넷 접근을 확인한 뒤 행을 잠그고 revision·만료·ID 충돌을 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_save_cabinet_state_v2_p_cabinet_id uuid, p_shelves jsonb, p_width integer, p_height integer, p_depth integer, p_expected_revision bigint, p_removed_shelf_ids uuid[], p_removed_item_ids uuid[]",
@@ -1481,11 +1481,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "캐비넷 접근·행 잠금·revision·명시적 삭제 목록을 검사한다. inventory의 개인·연구실 범위와 공유 연결·기하 조건을 확인하고 휴지통 생성과 저장을 같은 transaction에서 수행한다. 권한 및 외부 범위 거부 시험을 통과했으며 SECURITY DEFINER 경고는 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: private.require_cabinet_access_v2가 캐비넷 접근을 확인하고 다른 캐비넷의 행 ID와 다른 범위의 재고 연결을 거부하며 명시한 삭제만 허용한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_save_inventory_import_v1_p_job_id uuid, p_revision integer, p_metadata jsonb, p_rows jsonb, p_request_id uuid",
@@ -1507,11 +1507,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "가져오기 작업의 개인·연구실 접근과 삭제 작업 상태를 확인하고 작업 행을 잠근다. revision·요청 ID·100행·10,000행 한도를 검사한다. authenticated 실행 경계만 고정하며 SECURITY DEFINER 경고는 임시 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: private.can_use_inventory_import가 작업의 개인·연구실 접근과 삭제 작업 상태를 확인한 뒤 작업 행을 잠그고 revision·행 한도를 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_save_lab_daily_inspection_v1_p_lab_id uuid, p_checklist_version text, p_results jsonb, p_note text",
@@ -1533,11 +1533,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "save_lab_daily_inspection_v1: authenticated callers are intentionally allowed through this RPC. Only a member of the lab may record; the server fixes the Korean calendar day, validates the result object and counts issues itself, and keeps one row per lab per day. Fixed empty search_path; anon execution and direct client DML remain denied. Hosted pgTAP on staging and an embedded-Postgres test cover the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 연구실 구성원만 기록하고 날짜와 문제 건수는 서버가 정한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "daily inspection RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_save_safety_center_waste_policy_draft_v2_p_center_id uuid, p_version_label text, p_name text, p_streams jsonb, p_source_refs jsonb",
@@ -1559,11 +1559,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.save_safety_center_waste_policy_draft_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 승인된 안전센터의 owner·manager만 초안을 저장하고 모든 입력을 형식과 길이로 검사한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 9 역할·MFA와 함수 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_save_tool_document_p_id uuid, p_tool_id text, p_title text, p_data jsonb, p_engine_version text, p_expected_revision integer, p_deleted_at timestamp with time zone",
@@ -1585,11 +1585,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "The owner-only save RPC checks auth.uid(), document owner, tool identity and expected revision. Direct table writes and anonymous/service execution are revoked. The exact callable boundary remains tracked for periodic review; cross-account and stale-write pgTAP checks cover the hosted implementation.",
+      "reason": "2026-12-18 재검토: auth.uid() 소유 문서만 만들거나 revision이 맞을 때만 고친다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_implementation_review",
-      "reviewed_at": "2026-11-09",
-      "expires_on": "2026-12-31",
-      "target_gate": "Personal tools RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_search_labs_search_query text",
@@ -1611,11 +1611,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.search_labs은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 로그인 사용자에게 가입용으로 연구실 이름·기관을 20건까지 보여 주고 비밀번호 대신 설정 여부만 돌려준다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_set_lab_join_password_target_lab_id uuid, p_password text",
@@ -1637,11 +1637,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.set_lab_join_password은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin만 가입 비밀번호를 바꾸고 비밀번호는 트리거가 해시한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 7 연구실 비밀번호 권한 강화"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_set_waste_container_status_v1_p_container_id uuid, p_status text, p_note text",
@@ -1663,11 +1663,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "set_waste_container_status_v1: authenticated callers are intentionally allowed through this RPC. Reviewed fixed search_path, caller scope checks before locking, admin-only collection and transactional deposit validation; anon execution and direct client DML remain denied. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: private.lock_waste_container_v1이 행 잠금 전에 용기 범위 접근을 확인하고 연구실 용기 수거 처리는 admin만 한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-10-18",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_transfer_admin_target_lab_id uuid, new_admin_user_id uuid",
@@ -1689,11 +1689,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.transfer_admin은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin만 같은 연구실 구성원에게 admin을 넘긴다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_cabinet_item_ghs_v2_p_cabinet_id uuid, p_item_id uuid, p_expected_cas text, p_expected_name text, p_h_codes jsonb, p_status text, p_checked_at timestamp with time zone",
@@ -1715,11 +1715,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "캐비넷 접근 확인과 행 잠금 후 요청 캐비넷·item ID·예상 CAS·이름이 일치하는 행의 GHS 필드만 갱신한다. anon·service_role 실행은 금지한다. SECURITY DEFINER 경고는 미해결로 유지한다.",
+      "reason": "2026-12-18 재검토: private.require_cabinet_access_v2가 캐비넷 접근을 확인하고 캐비넷·item ID·예상 CAS·이름이 맞는 행의 GHS 필드만 고친다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "automated_code_review",
-      "reviewed_at": "2026-10-02",
-      "expires_on": "2026-12-31",
-      "target_gate": "캐비넷·재고 가져오기 함수별 권한 검토 및 hosted 회귀 검증"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_inventory_item_atomic_p_item_id uuid, p_item_source text, p_updates jsonb, p_actor_name text",
@@ -1741,11 +1741,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.update_inventory_item_atomic은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 행을 잠근 뒤 개인 범위는 소유자, 연구실 범위는 구성원인지 함수 안에서 확인한다. 허용 필드만 받고 바꾼 캐비넷·보관 위치가 같은 범위인지 확인한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "운영 6 기존 RPC 권한 Contract"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_inventory_item_with_dates_atomic_p_item_id uuid, p_item_source text, p_updates jsonb, p_actor_name text",
@@ -1767,11 +1767,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.update_inventory_item_with_dates_atomic은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: update_inventory_item_atomic에 권한 확인과 행 잠금을 맡기고 날짜 필드만 같은 transaction에서 고친다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_inventory_purchase_request_v1_p_id uuid, p_status text, p_note text",
@@ -1793,11 +1793,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "update_inventory_purchase_request_v1: authenticated callers are intentionally allowed through this RPC. Only lab members reach a request; transitions are fixed, and every step except the requester withdrawing an undecided request needs the lab admin. Fixed empty search_path; anon execution and direct client access to the table remain denied. Hosted pgTAP on staging covers the boundary. Keep open until the next RPC permission recheck.",
+      "reason": "2026-12-18 재검토: 연구실 구성원만 요청에 닿고 요청자 본인의 취소 외 모든 결정은 연구실 admin만 한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-11-13",
-      "expires_on": "2026-12-31",
-      "target_gate": "inventory purchase request RPC permission recheck"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_lab_member_role_target_lab_id uuid, target_user_id uuid, new_role text",
@@ -1819,11 +1819,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.update_lab_member_role은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin만 다른 구성원의 역할을 정해진 목록 안에서 바꾼다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_update_waste_container_v1_p_container_id uuid, p_label text, p_location text, p_capacity_ml numeric",
@@ -1845,11 +1845,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "update_waste_container_v1: authenticated callers are intentionally allowed through this RPC. Reviewed fixed search_path, caller scope checks before locking, admin-only collection and transactional deposit validation; anon execution and direct client DML remain denied. Keep open until the next privileged RPC audit.",
+      "reason": "2026-12-18 재검토: private.lock_waste_container_v1이 행 잠금 전에 용기 범위 접근을 확인하고 수거된 용기는 거부한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "release_security_review",
-      "reviewed_at": "2026-10-18",
-      "expires_on": "2026-12-31",
-      "target_gate": "privileged waste-container RPC audit"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_upsert_lab_waste_stream_override_v2_p_lab_id uuid, p_stream_code text, p_container_label text, p_container_color text, p_location text, p_handler_contact text, p_replacement_location text, p_is_disabled boolean",
@@ -1871,11 +1871,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.upsert_lab_waste_stream_override_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 연구실 admin만 자기 연구실의 폐기 stream 설정을 바꾼다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "authenticated_security_definer_function_executable_public_void_waste_log_v2_p_waste_log_id uuid, p_reason text",
@@ -1897,11 +1897,11 @@
       },
       "remediation_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
       "disposition": "temporary_open",
-      "reason": "public.void_waste_log_v2은 현재 authenticated 실행 가능 경계를 정확히 고정하기 위한 임시 공개 항목이며, 함수 내부의 사용자·연구실 권한 검토 전에는 안전하다고 간주하지 않는다.",
+      "reason": "2026-12-18 재검토: 개인 기록은 작성자가 15분 안에, 연구실 기록은 구성원 중 작성자가 15분 또는 admin이 24시간 안에 취소한다. search_path는 고정했고 anon 실행과 public 스키마 생성 권한은 없다. 기능에 authenticated 실행이 필요하므로 SECURITY DEFINER 경고는 다음 분기 재검토까지 임시로 연다.",
       "reviewed_by_role": "internal_security_owner",
-      "reviewed_at": "2026-08-24",
-      "expires_on": "2026-12-31",
-      "target_gate": "관문 2 함수별 권한 검토"
+      "reviewed_at": "2026-12-18",
+      "expires_on": "2027-03-31",
+      "target_gate": "2027년 1분기 SECURITY DEFINER 함수별 권한 재검토"
     },
     {
       "cache_key": "rls_enabled_no_policy_private_cabinet_image_objects_v1",

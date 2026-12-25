@@ -35,21 +35,18 @@ function downloadBlobInBrowser(blob: Blob, fileName: string) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-async function saveFileInNativeApp(blob: Blob, options: ExportFileOptions) {
+async function saveFileInNativeApp(blob: Blob, fileName: string): Promise<void> {
     const { Filesystem, Directory } = await import('@capacitor/filesystem');
-    const safeFileName = sanitizeFileName(options.fileName);
-    const path = `exports/${safeFileName}`;
-    const savedLocation = `Documents/${path}`;
+    const path = `exports/${fileName}`;
     const buffer = await blob.arrayBuffer();
-    const { uri } = await Filesystem.writeFile({
+    await Filesystem.writeFile({
         path,
         data: arrayBufferToBase64(buffer),
         directory: Directory.Documents,
         recursive: true,
     });
 
-    window.alert(i18n.t('msc_file_saved', { location: savedLocation }));
-    return uri;
+    window.alert(i18n.t('msc_file_saved', { location: `Documents/${path}` }));
 }
 
 export async function exportBlobPartAsFile(
@@ -60,7 +57,7 @@ export async function exportBlobPartAsFile(
     const blob = new Blob([data], { type: options.mimeType });
 
     if (Capacitor.isNativePlatform()) {
-        await saveFileInNativeApp(blob, { ...options, fileName: safeFileName });
+        await saveFileInNativeApp(blob, safeFileName);
         return;
     }
 

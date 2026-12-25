@@ -26,6 +26,7 @@ import {
   ErrorMessage,
   Field,
   Select,
+  ToggleGroup,
   ToolContext,
   format,
   plainNumber,
@@ -537,24 +538,16 @@ export default function PeriodicTool() {
     [view, setView] = useState("table");
   return (
     <section>
-      <div
+      <ToggleGroup
         className="tool-actions tool-lib-x-switch"
-        role="group"
-        aria-label={t("주기율표 보기", "Periodic table view")}
-      >
-        <button
-          aria-pressed={view === "table"}
-          onClick={() => setView("table")}
-        >
-          {t("주기율표", "Periodic table")}
-        </button>
-        <button
-          aria-pressed={view === "weight"}
-          onClick={() => setView("weight")}
-        >
-          {t("분자량 계산", "Molecular weight")}
-        </button>
-      </div>
+        label={t("주기율표 보기", "Periodic table view")}
+        value={view}
+        options={[
+          ["table", t("주기율표", "Periodic table")],
+          ["weight", t("분자량 계산", "Molecular weight")],
+        ]}
+        onChange={setView}
+      />
       {/* Both stay mounted, so a formula or a selection survives the switch. */}
       <div hidden={view !== "table"}>
         <ElementTable />

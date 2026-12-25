@@ -4,8 +4,12 @@ import { createHash } from 'node:crypto'
 import { expandedDecisionFixtures, expandedMaterials } from './decisions-expanded-fixtures.mjs'
 import { prepare, requestCase } from './decisions-remote.mjs'
 
+// The corpus is fixed and only read here, so one copy per process is enough.
+let corpus
+const expandedCorpus = () => corpus ??= expandedDecisionFixtures()
+
 export const expandedManifest = () => {
-  const cases = expandedDecisionFixtures()
+  const cases = expandedCorpus()
   return { version: 'expanded-contract:v2', sha256: createHash('sha256').update(JSON.stringify(cases)).digest('hex'),
     cases: cases.length, materials: expandedMaterials.length, humanReviewed: false,
     counts: Object.fromEntries(['tuning', 'validation'].map(split => [split, Object.fromEntries(['voiceCandidate', 'classification'].map(feature =>
@@ -13,8 +17,8 @@ export const expandedManifest = () => {
 }
 const percentile = (values, p) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] ?? null
 
-export function analyzeExpanded(records, ids = expandedDecisionFixtures().map(item => item.id), backends = ['legacy', 'decisionsV2', 'decisions'], suite = undefined) {
-  const registry = new Map((suite?.fixtures ?? expandedDecisionFixtures()).map(item => [item.id, item]))
+export function analyzeExpanded(records, ids = expandedCorpus().map(item => item.id), backends = ['legacy', 'decisionsV2', 'decisions'], suite = undefined) {
+  const registry = new Map((suite?.fixtures ?? expandedCorpus()).map(item => [item.id, item]))
   if (new Set(ids).size !== ids.length || ids.some(id => !registry.has(id))) throw new Error('Unknown or duplicate expected cases')
   const seen = new Set()
   for (const result of records) {
@@ -65,7 +69,7 @@ export function analyzeExpanded(records, ids = expandedDecisionFixtures().map(it
 export async function runExpanded(state, output, { split = 'all', concurrency = 4, resume = false,
   backends = ['legacy', 'decisionsV2', 'decisions'], fetchImpl = fetch, intervalMs = 250, suite = undefined } = {}) {
   if (!['all', 'tuning', 'validation'].includes(split) || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) throw new Error('Invalid execution options')
-  const cases = (suite?.fixtures ?? expandedDecisionFixtures()).filter(item => state.grant.caseIds.includes(item.id) && (split === 'all' || item.split === split))
+  const cases = (suite?.fixtures ?? expandedCorpus()).filter(item => state.grant.caseIds.includes(item.id) && (split === 'all' || item.split === split))
   if (!cases.length) throw new Error('No granted cases')
   const ids = cases.map(item => item.id), journal = `${output}.ndjson`, metadata = `${output}.manifest.json`
   const reviewed = suite?.manifest.reviewDigest
@@ -121,7 +125,7 @@ async function main() {
   const args = process.argv.slice(2), value = flag => args[args.indexOf(flag) + 1]
   if (args.includes('--manifest')) { console.log(JSON.stringify(expandedManifest(), null, 2)); return }
   if (args.includes('--prepare')) {
-    const grant = await prepare(resolve(value('--prepare')), expandedDecisionFixtures().map(item => item.id), 'production')
+    const grant = await prepare(resolve(value('--prepare')), expandedCorpus().map(item => item.id), 'production')
     console.log(JSON.stringify({ id: grant.id, expiresAt: grant.expiresAt, cases: grant.caseIds.length })); return
   }
   const state = JSON.parse(await readFile(value('--state'), 'utf8'))

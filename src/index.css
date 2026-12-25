@@ -62,8 +62,6 @@
 [data-navigation="rail"] .adaptive-side-nav nav { padding-inline: 4px; }
 [data-navigation="rail"] .adaptive-side-nav nav button { flex-direction: column; gap: 4px; padding: 8px 2px; font-size: 11px; line-height: 1rem; }
 [data-navigation="rail"] .adaptive-side-nav nav button span { max-width: 64px; }
-[data-navigation]:not([data-navigation="bottom"]) .adaptive-bottom-nav { display: none; }
-.adaptive-bottom-nav { padding-bottom: env(safe-area-inset-bottom, 0px); }
 /* Phone navigation leaves the bottom edge available for the search composer. */
 [data-navigation="bottom"] .adaptive-header { border-bottom-color: transparent; }
 .mobile-side-nav {
@@ -295,7 +293,6 @@
 @layer base {
   :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 }
-[data-navigation]:not([data-navigation="bottom"]) .adaptive-voice-button { display: none; }
 @media (any-pointer: coarse) {
   .adaptive-shell button, .adaptive-overlay button { min-height: 44px; min-width: 44px; }
   /* iOS Safari/WKWebView zooms into text fields under 16px on focus; keep touch input text at 16px. */

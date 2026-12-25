@@ -1,11 +1,12 @@
 import { initialPlacementScale } from '../../utils/cabinetPlacementValidation';
-import { getItemDepthPct, getItemVisualWidthPct } from '../../utils/reagentPlacementMetrics';
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { getExpiryStatus } from '../../utils/expiryStatus';
+import { hasManufacturerDate } from '../../utils/manufacturerDate';
+import { getItemDepthPct, getItemScale, getItemVisualWidthPct } from '../../utils/reagentPlacementMetrics';
 import React, { useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { ShelfData } from '../../types/fridge';
 import { useFridgeStore } from '../../store/fridgeStore';
-import { ReagentItem, ItemGeometry, CONTAINER_BASE_WIDTHS } from './ReagentItem';
+import { ReagentItem, ItemGeometry } from './ReagentItem';
 import { Divider } from './Divider';
 import { ShelfBoard } from './ShelfBoard';
 import { checkShelfCompatibility, type StorageCompatMark } from '../../utils/storageCompatibilityChecker';
@@ -151,15 +152,8 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
             ? (tapPlacementCandidate?.depthPosition ?? ghostDepthPos)
             : ghostDepthPos;
 
-        if (!draggedTemplate && !draggedItem) {
-            if (isDrag) return;
-            e.stopPropagation();
-            onShelfFocus?.(position[1]);
-            return;
-        }
-
         // 시약 선택 상태에서도, 호버 없이 선반만 클릭한 경우 포커스 처리
-        if (nextGhostPos === null) {
+        if ((!draggedTemplate && !draggedItem) || nextGhostPos === null) {
             if (isDrag) return;
             e.stopPropagation();
             onShelfFocus?.(position[1]);
@@ -189,8 +183,6 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
             e.nativeEvent.preventDefault();
         }
 
-        const chem = draggedTemplate.chemicalData as any;
-
         // Instead of immediate placement, set pending placement to show the modal
         setPendingPlacement({
             initialScale,
@@ -199,7 +191,6 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
             depthPosition: nextGhostDepthPos,
             width: draggedTemplate.width,
             template: draggedTemplate.type,
-            chemicalData: chem
         });
 
         setDraggedTemplate(null);
@@ -230,6 +221,7 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
                     dimmed={isDimmed}
                     isDarkMode={isDarkMode}
                     compatMark={compatMarks?.get(item.id)}
+                    expiryLevel={getExpiryStatus(hasManufacturerDate(item.manufacturerDateType) ? item.expiryDate : null)?.level}
                 />
             ))}
 
@@ -247,7 +239,7 @@ export const ShelfUnit: React.FC<ShelfUnitProps> = ({
                         type={draggedTemplate?.type ?? draggedPlacement!.template}
                         defaultColor={ghostScale ? (warning ? '#fbbf24' : '#4ade80') : '#ef4444'}
                         opacity={0.6}
-                        scale={(ghostScale ?? 1) * (draggedTemplate?.width ?? draggedPlacement!.width) / (CONTAINER_BASE_WIDTHS[draggedTemplate?.type ?? draggedPlacement!.template] || 10)}
+                        scale={getItemScale(draggedTemplate?.type ?? draggedPlacement!.template, (ghostScale ?? 1) * (draggedTemplate?.width ?? draggedPlacement!.width))}
                     />
                     {(warning || ghostScale === null) && (
                         <Html position={[0, 1.5, 0]} center style={{ pointerEvents: 'none' }}>

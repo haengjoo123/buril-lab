@@ -16,44 +16,36 @@ import type {
     WasteDecision,
     WasteHazardFlag,
     WasteLog,
-    WasteMatrix,
     WasteSolutionVolumeUnit,
     WasteStreamCode,
 } from '../types';
 import { useLabStore } from '../store/useLabStore';
-import { getMeasuredBatchPh, validateWasteAmount } from '../utils/wasteBatch';
+import { createRequestId } from '../utils/requestId';
+import { asNumberOrNull } from '../utils/rowValues';
+import { getMeasuredBatchPh, solutionVolumeToMl, validateWasteAmount } from '../utils/wasteBatch';
+import { WASTE_HAZARD_FLAGS } from '../utils/wasteLabels';
 
 export type WasteLogDecisionStatus = WasteDecision['decisionStatus'] | 'legacy_unverified';
 
 /** Superset of the legacy WasteLog type returned by the additive V2 schema. */
 export interface WasteLogRecord extends WasteLog {
     user_id?: string;
-    lab_id?: string | null;
     schema_version?: 1 | 2;
-    record_origin?: string;
     handling_action?: HandlingAction | null;
     decision_status?: WasteLogDecisionStatus;
     stream_code?: WasteStreamCode | null;
-    matrix_code?: WasteMatrix | null;
-    policy_version_id?: string | null;
-    rule_version?: string | null;
     total_amount_value?: number | null;
     total_amount_unit?: 'mL' | 'L' | 'mg' | 'g' | null;
     normalized_amount_value?: number | null;
     normalized_amount_unit?: 'mL' | 'mg' | null;
     amount_is_approximate?: boolean;
     amount_is_unknown?: boolean;
-    decision_snapshot?: Record<string, unknown>;
-    stream_snapshot?: Record<string, unknown>;
     confirmation_snapshot?: Record<string, unknown>;
     /** Informational client calculation; never a routing basis. */
     ph_prediction_snapshot?: Record<string, unknown>;
-    request_id?: string | null;
     voided_at?: string | null;
     voided_by?: string | null;
     void_reason?: string | null;
-    /** Physical container this deposit went into, when the lab tracks containers. */
-    container_id?: string | null;
 }
 
 export interface WasteLogItemDataSource {
@@ -218,33 +210,6 @@ export interface WastePhPredictionAuthorizationContext {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const WASTE_HAZARD_FLAGS = new Set<WasteHazardFlag>([
-    'FLAMMABLE',
-    'OXIDIZER',
-    'EXPLOSIVE',
-    'SELF_REACTIVE',
-    'WATER_REACTIVE',
-    'PYROPHORIC',
-    'CORROSIVE',
-    'ACUTE_TOXIC',
-    'CMR',
-    'ENVIRONMENTAL_HAZARD',
-    'CYANIDE',
-    'SULFIDE',
-    'HEAVY_METAL',
-    'HYDROFLUORIC_ACID',
-    'FLUORIDE',
-    'REACTIVE',
-    'UNKNOWN_COMPONENT',
-]);
-
-function createRequestId(): string {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return globalThis.crypto.randomUUID();
-    }
-
-    throw new Error('This environment cannot create an idempotency key.');
-}
 
 function assertUuid(value: string, fieldName: string): void {
     if (!UUID_PATTERN.test(value)) {
@@ -262,15 +227,6 @@ function normalizeWasteLogChemicals(value: unknown): CartItem[] {
     ));
 }
 
-function asNullableNumber(value: unknown): number | null {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim() !== '') {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-    return null;
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
         ? value as Record<string, unknown>
@@ -286,15 +242,15 @@ export function normalizeWasteLogRow(row: unknown): WasteLogRecord {
         created_at: String(log.created_at || ''),
         chemicals: normalizeWasteLogChemicals(log.chemicals),
         disposal_category: String(log.disposal_category || log.stream_code || 'UNKNOWN'),
-        total_volume_ml: asNullableNumber(log.total_volume_ml) ?? undefined,
+        total_volume_ml: asNumberOrNull(log.total_volume_ml) ?? undefined,
         schema_version: log.schema_version === 2 || Number(log.schema_version) === 2 ? 2 : 1,
         decision_status: log.decision_status === 'ready'
             || log.decision_status === 'needs_input'
             || log.decision_status === 'blocked'
             ? log.decision_status
             : 'legacy_unverified',
-        total_amount_value: asNullableNumber(log.total_amount_value),
-        normalized_amount_value: asNullableNumber(log.normalized_amount_value),
+        total_amount_value: asNumberOrNull(log.total_amount_value),
+        normalized_amount_value: asNumberOrNull(log.normalized_amount_value),
         amount_is_approximate: Boolean(log.amount_is_approximate),
         amount_is_unknown: Boolean(log.amount_is_unknown),
         confirmation_snapshot: asRecord(log.confirmation_snapshot) ?? {},
@@ -386,7 +342,7 @@ export function normalizeWasteLogItemRow(row: unknown): WasteLogItemRecord {
     return {
         id: String(item.id || ''),
         wasteLogId: String(item.waste_log_id || ''),
-        lineNumber: asNullableNumber(item.line_number) ?? 0,
+        lineNumber: asNumberOrNull(item.line_number) ?? 0,
         cartLineId: String(item.cart_line_id || ''),
         sourceType,
         sourceRef: asNullableString(item.source_ref),
@@ -396,22 +352,22 @@ export function normalizeWasteLogItemRow(row: unknown): WasteLogItemRecord {
         chemicalName: String(item.chemical_name || ''),
         casNumber: asNullableString(item.cas_number),
         formula: asNullableString(item.formula),
-        molecularWeight: asNullableNumber(item.molecular_weight),
-        pubchemCid: asNullableNumber(item.pubchem_cid),
+        molecularWeight: asNumberOrNull(item.molecular_weight),
+        pubchemCid: asNumberOrNull(item.pubchem_cid),
         koshaChemId: asNullableString(item.kosha_chem_id),
-        identityConfidence: asNullableNumber(item.identity_confidence),
+        identityConfidence: asNumberOrNull(item.identity_confidence),
         ghsDataStatus,
-        concentrationValue: asNullableNumber(item.concentration_value),
+        concentrationValue: asNumberOrNull(item.concentration_value),
         concentrationUnit,
-        solutionVolumeValue: asNullableNumber(item.solution_volume_value),
+        solutionVolumeValue: asNumberOrNull(item.solution_volume_value),
         solutionVolumeUnit,
-        solutionVolumeNormalizedMl: asNullableNumber(item.solution_volume_normalized_ml),
+        solutionVolumeNormalizedMl: asNumberOrNull(item.solution_volume_normalized_ml),
         solutionVolumeIsEstimate: Boolean(item.solution_volume_is_estimate),
         concentrationBasis,
-        densityValue: asNullableNumber(item.density_value),
+        densityValue: asNumberOrNull(item.density_value),
         densityUnit: item.density_unit === 'g/mL' ? 'g/mL' : null,
         densityKind,
-        densityTemperatureC: asNullableNumber(item.density_temperature_c),
+        densityTemperatureC: asNumberOrNull(item.density_temperature_c),
         densitySource,
         densityIsEstimate: Boolean(item.density_is_estimate),
         phCatalogId: asNullableString(item.ph_catalog_id),
@@ -464,9 +420,7 @@ function buildPhPredictionInput(
             || !['uL', 'mL', 'L'].includes(volume.unit)) {
             throw new Error('Solution volume must be a positive finite value with a supported unit.');
         }
-        const expectedMl = volume.unit === 'L'
-            ? volume.value * 1_000
-            : volume.unit === 'uL' ? volume.value / 1_000 : volume.value;
+        const expectedMl = solutionVolumeToMl(volume.value, volume.unit);
         if (Math.abs(volume.normalizedMl - expectedMl) > Math.max(1e-9, expectedMl * 1e-9)) {
             throw new Error('Normalized solution volume does not match its value and unit.');
         }
@@ -970,7 +924,7 @@ export async function recordWasteHandlingV2(
                 : null,
             location: typeof streamSnapshot.location === 'string' ? streamSnapshot.location : null,
         },
-        containerId: containerId ? containerId : null,
+        containerId,
     };
 }
 
@@ -1023,8 +977,6 @@ export type WasteLogSortBy = 'created_at' | 'disposal_category' | 'handler_name'
 
 /** 검색/정렬 파라미터 */
 export interface FetchWasteLogsParams {
-    limit?: number;
-    offset?: number;
     search?: string;
     sortBy?: WasteLogSortBy;
     sortOrder?: 'asc' | 'desc';
@@ -1034,6 +986,10 @@ export interface FetchWasteLogsParams {
     labId?: string | null;
     createdAfter?: string;
     createdBefore?: string;
+    /** Only the columns needed to add up amounts; chemicals and snapshots stay empty. */
+    amountsOnly?: boolean;
+    /** false skips the exact row count; the returned count is then 0. */
+    withCount?: boolean;
 }
 
 /**
@@ -1071,11 +1027,25 @@ export function buildWasteLogSearchFilter(search: string | undefined): string | 
     return WASTE_LOG_SEARCH_COLUMNS.map((column) => `${column}.ilike.${pattern}`).join(',');
 }
 
+/** Exactly the fields of WasteLogRecord; no screen reads the other columns. */
+const WASTE_LOG_COLUMNS = [
+    'id', 'created_at', 'chemicals', 'disposal_category', 'total_volume_ml', 'handler_name', 'memo', 'user_id',
+    'schema_version', 'handling_action', 'decision_status', 'stream_code',
+    'total_amount_value', 'total_amount_unit', 'normalized_amount_value', 'normalized_amount_unit',
+    'amount_is_approximate', 'amount_is_unknown', 'confirmation_snapshot', 'ph_prediction_snapshot',
+    'voided_at', 'voided_by', 'void_reason',
+].join(',');
+
+const WASTE_LOG_AMOUNT_COLUMNS = [
+    'id', 'created_at', 'disposal_category', 'stream_code', 'schema_version', 'total_volume_ml',
+    'normalized_amount_value', 'normalized_amount_unit', 'amount_is_unknown', 'voided_at',
+].join(',');
+
 /** Fetch legacy and V2 records with the existing paging/search contract. */
 export async function fetchWasteLogs(
     limit: number = 20,
     offset: number = 0,
-    params?: Partial<FetchWasteLogsParams>,
+    params?: FetchWasteLogsParams,
 ): Promise<{ logs: WasteLogRecord[]; count: number }> {
     const currentLabId = params?.labId === undefined ? useLabStore.getState().currentLabId : params.labId;
     const searchFilter = buildWasteLogSearchFilter(params?.search);
@@ -1086,7 +1056,10 @@ export async function fetchWasteLogs(
 
     let query = supabase
         .from('waste_logs')
-        .select('*', { count: 'exact' });
+        .select(
+            params?.amountsOnly ? WASTE_LOG_AMOUNT_COLUMNS : WASTE_LOG_COLUMNS,
+            params?.withCount === false ? undefined : { count: 'exact' },
+        );
 
     if (currentLabId) {
         query = query.eq('lab_id', currentLabId);
@@ -1169,7 +1142,7 @@ export async function fetchWasteLogById(id: string): Promise<WasteLogRecord | nu
 
     let query = supabase
         .from('waste_logs')
-        .select('*')
+        .select(WASTE_LOG_COLUMNS)
         .eq('id', id);
 
     if (currentLabId) {

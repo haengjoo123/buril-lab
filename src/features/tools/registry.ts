@@ -307,7 +307,6 @@ export const isToolId = (s: string): s is ToolId =>
   tools.some((tool) => tool.id === s);
 export const toolById = (id: string): Tool | undefined =>
   tools.find((tool) => tool.id === id);
-export const toolKind = (id: string): ToolKind | undefined => toolById(id)?.kind;
 /**
  * Tools whose quick-use draft can be kept as named work ("작업 저장"). Their
  * drafts are work in progress; a quick tool's draft is scratch input.
@@ -317,7 +316,7 @@ export const projectToolIds: readonly ToolId[] = tools
   .map((tool) => tool.id);
 export const ENGINE_VERSION = "1.0.0";
 export type SaveStatus =
-  | "loading"
+  // Nothing sets it now; device caches written by the first version hold it.
   | "saving"
   | "local"
   | "synced"

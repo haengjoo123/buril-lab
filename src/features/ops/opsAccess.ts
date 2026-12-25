@@ -37,7 +37,22 @@ export function getOpsAccessProblem(error: unknown): OpsAccessProblem | null {
   return { issue: mapped ?? 'denied' }
 }
 
+/** Sign-in and MFA hold for every call, so these refusals replace the screen instead of one action. */
+export function isSessionAccessIssue(issue: OpsAccessIssue): boolean {
+  return issue === 'signed_out' || issue === 'mfa_required'
+}
+
 /** Whether a refusal applies to the whole console (sign-in, MFA, review) rather than one action or role. */
 export function isConsoleWideAccessIssue(issue: OpsAccessIssue): boolean {
-  return issue === 'signed_out' || issue === 'mfa_required' || issue === 'review_required'
+  return isSessionAccessIssue(issue) || issue === 'review_required'
+}
+
+/** Title of each refusal (i18n). */
+export const OPS_ACCESS_TITLE_KEY: Record<OpsAccessIssue, string> = {
+  signed_out: 'ops_access_signed_out_title',
+  mfa_required: 'ops_access_mfa_title',
+  review_required: 'ops_access_review_title',
+  role_required: 'ops_access_role_title',
+  rate_limited: 'ops_access_rate_limited_title',
+  denied: 'ops_access_denied_title',
 }

@@ -6,6 +6,7 @@ import {
   unwrapRpcJson,
   type AnalyticsAdminEnv,
 } from './_shared'
+import { logInternalError } from '../../_shared/json'
 
 interface SummaryBody { days?: unknown; includeKpis?: unknown }
 
@@ -21,17 +22,6 @@ function errorCode(error: unknown): unknown {
 function kpisErrorCode(error: unknown): KpisErrorCode {
   const code = errorCode(error)
   return typeof code === 'string' && MISSING_FUNCTION_CODES.has(code) ? 'KPIS_UNAVAILABLE' : 'KPIS_FAILED'
-}
-
-/**
- * Same log line as internalErrorResponse (functions/api/_shared/json.ts): the scope and an
- * allowlisted-format code only, never the provider message, which can carry SQL or user input.
- * The KPI failure does not fail the response, so it cannot go through internalErrorResponse.
- */
-function logKpisError(error: unknown): void {
-  const rawCode = errorCode(error)
-  const providerCode = typeof rawCode === 'string' && /^[A-Z0-9_]{1,64}$/.test(rawCode) ? rawCode : null
-  console.error(JSON.stringify({ event: 'api_internal_error', scope: 'admin.analytics.kpis', providerCode }))
 }
 
 export const onRequestPost = async (context: {
@@ -60,12 +50,12 @@ export const onRequestPost = async (context: {
   // The KPIs are an extra: when they fail (or the function is not deployed yet) the home falls back
   // to the summary, so the response stays 200 with a code the app can explain.
   if (kpisResult.error) {
-    logKpisError(kpisResult.error)
+    logInternalError('admin.analytics.kpis', kpisResult.error)
     return json({ ...payload, kpis: null, kpisError: kpisErrorCode(kpisResult.error) })
   }
   const kpis = unwrapRpcJson<unknown>(kpisResult.data)
   if (!kpis || typeof kpis !== 'object' || Array.isArray(kpis)) {
-    logKpisError(null)
+    logInternalError('admin.analytics.kpis', null)
     return json({ ...payload, kpis: null, kpisError: 'KPIS_FAILED' })
   }
   return json({ ...payload, kpis })

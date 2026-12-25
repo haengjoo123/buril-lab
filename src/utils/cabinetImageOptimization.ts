@@ -44,11 +44,9 @@ export interface CabinetImageDimensions {
 
 export interface OptimizedCabinetImage {
     file: File;
-    originalBytes: number;
     optimizedBytes: number;
     width: number;
     height: number;
-    quality: number;
 }
 
 interface DecodedCabinetImage extends CabinetImageDimensions {
@@ -299,11 +297,9 @@ export async function optimizeCabinetImage(
                 if (output.type !== 'image/webp' || output.size !== blob.size) fail('webp_unsupported');
                 return {
                     file: output,
-                    originalBytes: file.size,
                     optimizedBytes: output.size,
                     width,
                     height,
-                    quality,
                 };
             }
         }

@@ -97,7 +97,7 @@ async function signCabinetImages(cabinetIds: string[]): Promise<Record<string, s
 }
 
 export const cabinetService = {
-    async getCabinets(): Promise<Cabinet[]> {
+    async getCabinets(options: { photos?: boolean } = {}): Promise<Cabinet[]> {
         const { currentLabId } = useLabStore.getState();
         const query = supabase
             .from('cabinets')
@@ -123,6 +123,8 @@ export const cabinetService = {
         // legacy public path.
         const privateCabinets = cabinets.map((cabinet) => cabinet.image_path
             ? { ...cabinet, image_url: undefined } : cabinet);
+        // Callers that show no photos skip the signing request.
+        if (options.photos === false) return privateCabinets;
         const urls: Record<string, string | null> = {};
         const requests: Promise<void>[] = [];
         for (let start = 0; start < privateIds.length; start += MAX_IMAGE_URLS_PER_REQUEST) {
@@ -364,35 +366,6 @@ export const cabinetService = {
         }
     },
 
-    async logDisposal(cabinetId: string, itemName: string, reason: string, memo?: string): Promise<void> {
-        const { data: userData } = await supabase.auth.getUser();
-        const { error } = await supabase
-            .from('cabinet_disposal_logs')
-            .insert({
-                cabinet_id: cabinetId,
-                item_name: itemName,
-                reason,
-                memo: memo || null,
-                disposed_by: userData.user?.id || null
-            });
-
-        if (error) {
-            console.error('Error logging disposal:', error);
-            throw error;
-        }
-    },
-
-    async getDisposalLogs(cabinetId: string): Promise<DisposalLog[]> {
-        const { data, error } = await supabase
-            .rpc('get_cabinet_disposal_logs', { target_cabinet_id: cabinetId });
-
-        if (error) {
-            console.error('Error fetching disposal logs:', error);
-            throw error;
-        }
-        return data || [];
-    },
-
     /**
      * 시약 활동(등록/삭제/전체비우기)을 cabinet_activity_logs에 기록합니다.
      */
@@ -493,18 +466,6 @@ export interface CabinetSearchResult {
     cabinetName: string;
     shelfId: string;
     shelfLevel: number;
-}
-
-export interface DisposalLog {
-    id: string;
-    cabinet_id: string;
-    item_name: string;
-    reason: string;
-    memo?: string;
-    disposed_by?: string;
-    disposed_by_email?: string;
-    disposed_by_nickname?: string;
-    disposed_at: string;
 }
 
 export type ActivityActionType = 'add' | 'remove' | 'clear_all' | 'update';
