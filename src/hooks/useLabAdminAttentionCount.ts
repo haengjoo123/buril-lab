@@ -5,7 +5,6 @@ import {
   getLabAdminSourceKeys,
   labAdminSourceLoaders,
   type LabAdminSourceKey,
-  type LabAdminSourceLoaders,
 } from '../services/labAdminOverviewService';
 import { useLabStore } from '../store/useLabStore';
 import {
@@ -35,7 +34,6 @@ export function getLabAdminAttentionSourceKeys(
 export type LabAdminAttentionLoadOutcome = 'primed' | 'stale' | 'dropped' | 'failed';
 
 export interface LabAdminAttentionLoadOptions {
-  loaders?: Pick<LabAdminSourceLoaders, LabAdminAttentionSourceKey>;
   sources?: readonly LabAdminAttentionSourceKey[];
   /** Defaults to the lab store. */
   getCurrentLabId?: () => string | null;
@@ -45,14 +43,13 @@ export interface LabAdminAttentionLoadOptions {
 const inFlightLoads = new Map<string, Promise<LabAdminAttentionLoadOutcome>>();
 
 async function runLoad(labId: string, options: LabAdminAttentionLoadOptions): Promise<LabAdminAttentionLoadOutcome> {
-  const loaders = options.loaders ?? labAdminSourceLoaders;
   const sources = new Set(options.sources ?? getLabAdminAttentionSourceKeys());
   const getCurrentLabId = options.getCurrentLabId ?? (() => useLabStore.getState().currentLabId);
   const generation = getLabAdminAttentionGeneration(labId);
 
   const [requests, containers] = await Promise.allSettled([
-    sources.has('centerRequests') ? loaders.centerRequests(labId) : Promise.reject(new Error('not loaded')),
-    sources.has('wasteContainers') ? loaders.wasteContainers(labId) : Promise.reject(new Error('not loaded')),
+    sources.has('centerRequests') ? labAdminSourceLoaders.centerRequests(labId) : Promise.reject(new Error('not loaded')),
+    sources.has('wasteContainers') ? labAdminSourceLoaders.wasteContainers(labId) : Promise.reject(new Error('not loaded')),
   ]);
   if (getLabAdminAttentionGeneration(labId) !== generation) return 'stale';
   // A source that reads the current lab may have failed for the switch: keep nothing half-counted.

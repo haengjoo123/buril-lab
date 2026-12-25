@@ -166,13 +166,13 @@ export interface EvaluateOptions {
    */
   percent?: "fraction" | "of-left";
 }
-export function evaluateExpression(
-  input: string,
-  values: Record<string, number | string | null | undefined> = {},
+/** The value of a parsed expression. */
+export function evaluateNode(
+  node: Node,
+  values: Record<string, number | string | null | undefined>,
   angle: "RAD" | "DEG" = "RAD",
   options: EvaluateOptions = {}
-) {
-  const { node, variables } = parseExpression(input);
+): number {
   const ofLeft = options.percent === "of-left";
   function visit(n: Node): number {
     let v: number;
@@ -242,7 +242,16 @@ export function evaluateExpression(
       throw new CalculationError("finite", "Result is not finite");
     return v;
   }
-  const result = visit(node);
+  return visit(node);
+}
+export function evaluateExpression(
+  input: string,
+  values: Record<string, number | string | null | undefined> = {},
+  angle: "RAD" | "DEG" = "RAD",
+  options: EvaluateOptions = {}
+) {
+  const { node, variables } = parseExpression(input);
+  const result = evaluateNode(node, values, angle, options);
   // Whole tokens are replaced, so the "e3" inside "2e3" is never mistaken for
   // a variable of that name.
   const names = new Set(variables);

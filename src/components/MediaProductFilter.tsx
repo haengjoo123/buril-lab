@@ -33,16 +33,16 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
     const hasActiveFilters = selectedBrand !== 'all' || sortBy !== 'relevance';
 
     const brandOptions = [
-        { value: 'all', label: t('all_brands') || '전체' },
+        { value: 'all', label: t('all_brands') },
         ...brands.map(brand => ({ value: brand, label: brand }))
     ];
 
     const sortOptions = [
-        { value: 'relevance', label: t('sort_relevance') || '관련도' },
-        { value: 'name_asc', label: t('sort_name_asc') || '이름 A→Z' },
-        { value: 'name_desc', label: t('sort_name_desc') || '이름 Z→A' },
-        { value: 'brand_asc', label: t('sort_brand_asc') || '브랜드 A→Z' },
-        { value: 'brand_desc', label: t('sort_brand_desc') || '브랜드 Z→A' },
+        { value: 'relevance', label: t('sort_relevance') },
+        { value: 'name_asc', label: t('sort_name_asc') },
+        { value: 'name_desc', label: t('sort_name_desc') },
+        { value: 'brand_asc', label: t('sort_brand_asc') },
+        { value: 'brand_desc', label: t('sort_brand_desc') },
     ];
 
     return (
@@ -54,7 +54,7 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
                         <Filter className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     </div>
                     <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                        {t('filter_options') || '필터'}
+                        {t('filter_options')}
                     </span>
                     <span className="px-2.5 py-1 bg-emerald-500 text-white rounded-full text-xs font-semibold tracking-wide shadow-sm">
                         {totalCount}
@@ -66,7 +66,7 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
                         className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 rounded-full transition-all shadow-sm border border-slate-200 dark:border-slate-600"
                     >
                         <X className="w-3 h-3" />
-                        {t('clear_filters') || '초기화'}
+                        {t('clear_filters')}
                     </button>
                 )}
             </div>
@@ -76,7 +76,7 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
                 {/* Brand Filter */}
                 <div className="flex-1">
                     <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 tracking-wide uppercase">
-                        {t('brand') || '브랜드'}
+                        {t('brand')}
                     </label>
                     <AppSelect
                         value={selectedBrand}
@@ -89,7 +89,7 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
                 <div className="flex-1">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5 tracking-wide uppercase">
                         <ArrowUpDown className="w-3 h-3" />
-                        {t('sort_by') || '정렬'}
+                        {t('sort_by')}
                     </label>
                     <AppSelect
                         value={sortBy}
@@ -101,5 +101,3 @@ export const MediaProductFilter: React.FC<MediaProductFilterProps> = ({
         </div>
     );
 };
-
-export default MediaProductFilter;

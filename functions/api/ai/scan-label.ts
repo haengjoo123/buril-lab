@@ -56,8 +56,6 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 export const LABEL_SCAN_MAX_OUTPUT_TOKENS = 1_200
 const AUTO_PLACE_CONFIDENCE = 0.8
 const VALID_CONTAINER_TYPES = new Set<ContainerType>(['A', 'B', 'C', 'D'])
-const CAPACITY_PATTERN = /^(\d+(?:[.,]\d+)?)\s*(uL|µL|μL|mL|L|ug|µg|μg|mg|g|kg)$/i
-const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 
 const scanFieldSchema = z.object({
   value: z.string().nullable(),
@@ -77,9 +75,6 @@ const reagentLabelSchema = z.object({
 })
 
 type JsonRecord = Record<string, unknown>
-
-void CAPACITY_PATTERN
-void ISO_DATE_PATTERN
 
 function isRecord(value: unknown): value is JsonRecord {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)

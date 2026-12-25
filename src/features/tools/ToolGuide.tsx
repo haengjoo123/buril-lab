@@ -1,6 +1,6 @@
 import type { ToolId } from "./registry";
 import { useText } from "./ui";
-const guides: Partial<Record<ToolId, [string[], string[]]>> = {
+const guides: Record<ToolId, [string[], string[]]> = {
   primer: [
     [
       "서열을 5′→3′ 방향으로 붙여 넣으세요. 공백·숫자는 무시하고 A, C, G, T만 계산합니다.",
@@ -391,7 +391,6 @@ const guides: Partial<Record<ToolId, [string[], string[]]>> = {
 export default function ToolGuide({ id }: { id: ToolId }) {
   const t = useText(),
     guide = guides[id];
-  if (!guide) return null;
   return (
     <details className="tool-guide">
       <summary>{t("사용 방법", "How to use")}</summary>

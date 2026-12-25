@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { labService } from '../../services/labService';
 import { useLabStore } from '../../store/useLabStore';
-import { supabase } from '../../services/supabaseClient';
+import { getSessionUserId } from '../../services/sessionUser';
 import { Loader2, ShieldCheck, UserMinus, Crown, X } from 'lucide-react';
 import { AppSelect } from '../../components/AppSelect';
 import { CustomDialog } from '../../components/CustomDialog';
@@ -66,9 +66,7 @@ export const MemberManagementPanel: React.FC = () => {
     }, [currentLabId]);
 
     useEffect(() => {
-        supabase.auth.getUser().then(({ data }) => {
-            setCurrentUserId(data.user?.id ?? null);
-        });
+        void getSessionUserId().then(setCurrentUserId);
     }, []);
 
     const loadMembers = useCallback(() => {
@@ -292,7 +290,7 @@ export const MemberManagementPanel: React.FC = () => {
             <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-indigo-500" />
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t('admin_members_title')}</h2>
-                <span className="ml-auto text-xs text-slate-400">{t('cmp_member_count', { count: members.length, defaultValue: '{{count}}명' })}</span>
+                <span className="ml-auto text-xs text-slate-400">{t('cmp_member_count', { count: members.length })}</span>
                 {members.length > 1 && currentLabId && currentLabName && (
                     <LabInviteButton variant="compact" labId={currentLabId} labName={currentLabName} institutionName={currentInstitutionName} />
                 )}

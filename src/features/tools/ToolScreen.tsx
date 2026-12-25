@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, type ReactNode } from "react";
 import type { ToolId } from "./registry";
 
 // One chunk per tool: opening the timer does not download the note editor.
@@ -25,57 +25,34 @@ const Dilution = lazy(() => import("./DilutionTool")),
   Ladder = lazy(() => import("./LadderTool")),
   Periodic = lazy(() => import("./PeriodicTool"));
 
+const screens: Record<ToolId, ReactNode> = {
+  dilution: <Dilution />,
+  molarity: <Molarity />,
+  "master-mix": <Mix />,
+  "medium-buffer": <Mix medium />,
+  "plate-labelling": <Plate />,
+  "gel-blot": <ImageEditor gel />,
+  "image-measurer": <ImageEditor />,
+  "cell-culture": <Culture />,
+  "cell-counter": <CellCounter />,
+  primer: <Primer />,
+  "nucleic-acid": <NucleicAcid />,
+  timer: <Timer />,
+  stopwatch: <Timer stopwatch />,
+  alarm: <Alarm />,
+  counter: <Counter />,
+  calculator: <Calculator />,
+  "unit-converter": <Unit />,
+  "custom-equation": <Equation />,
+  "calibration-curve": <Calibration />,
+  notes: <Notes />,
+  calendar: <Calendar />,
+  "amino-acids": <Amino />,
+  codons: <Codon />,
+  ladders: <Ladder />,
+  "periodic-table": <Periodic />,
+};
+
 export default function ToolScreen({ id }: { id: ToolId }) {
-  switch (id) {
-    case "dilution":
-      return <Dilution />;
-    case "molarity":
-      return <Molarity />;
-    case "master-mix":
-      return <Mix />;
-    case "medium-buffer":
-      return <Mix medium />;
-    case "plate-labelling":
-      return <Plate />;
-    case "gel-blot":
-      return <ImageEditor gel />;
-    case "image-measurer":
-      return <ImageEditor />;
-    case "cell-culture":
-      return <Culture />;
-    case "cell-counter":
-      return <CellCounter />;
-    case "primer":
-      return <Primer />;
-    case "nucleic-acid":
-      return <NucleicAcid />;
-    case "timer":
-      return <Timer />;
-    case "stopwatch":
-      return <Timer stopwatch />;
-    case "alarm":
-      return <Alarm />;
-    case "counter":
-      return <Counter />;
-    case "calculator":
-      return <Calculator />;
-    case "unit-converter":
-      return <Unit />;
-    case "custom-equation":
-      return <Equation />;
-    case "calibration-curve":
-      return <Calibration />;
-    case "notes":
-      return <Notes />;
-    case "calendar":
-      return <Calendar />;
-    case "amino-acids":
-      return <Amino />;
-    case "codons":
-      return <Codon />;
-    case "ladders":
-      return <Ladder />;
-    case "periodic-table":
-      return <Periodic />;
-  }
+  return screens[id];
 }

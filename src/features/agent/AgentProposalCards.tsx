@@ -7,9 +7,8 @@ import { wasteStreamLabel } from '../../utils/wasteLabels';
 import type { InventoryFormSaveResult } from '../inventory/InventoryFormModal';
 import { QuantityStepper } from '../inventory/QuantityStepper';
 import { INVENTORY_REMAINING_LEVELS, getInventoryRemainingStage } from '../inventory/remainingLevels';
-import { formatVolumeMl } from '../wasteContainers/containerSummary';
 import { actionErrorKindOf, type AgentActions, type AgentWasteBatchAddition } from './agentActions';
-import { AgentAnnouncer, AgentGoButton, AgentNotice } from './AgentCardParts';
+import { AgentAnnouncer, AgentGoButton, AgentNotes, AgentNotice } from './AgentCardParts';
 import {
   AGENT_BODY,
   AGENT_CARD,
@@ -35,6 +34,7 @@ import {
 } from './agentCardStyles';
 import { AGENT_MAX_QUANTITY } from './agentContract';
 import { focusOnMount } from './agentFocus';
+import { containerAmountLabel, itemKey, itemLocationLabel } from './agentItemText';
 import type {
   AgentActionErrorKind,
   AgentProposalResult,
@@ -116,7 +116,6 @@ function ProposalCard({
 }) {
   const { t } = useTranslation();
   const summaryId = useId();
-  const shownNotes = (notes ?? []).filter((note): note is string => Boolean(note));
   const isDone = state.phase === 'done';
   const isSaving = state.phase === 'saving';
   const errorText = state.phase === 'error' ? t(`agent_proposal_error_${state.kind}`) : '';
@@ -139,11 +138,7 @@ function ProposalCard({
         </>
       ) : (
         <>
-          {shownNotes.length > 0 && (
-            <div className="mt-2 flex flex-col gap-1">
-              {shownNotes.map((note) => <p key={note} className={AGENT_NOTE}>{note}</p>)}
-            </div>
-          )}
+          <AgentNotes notes={notes} />
           {children && <div className="mt-4 flex flex-col gap-4">{children}</div>}
           <p id={summaryId} className={`mt-4 ${AGENT_BODY}`}>
             {summary ?? blockedReason}
@@ -240,22 +235,11 @@ function ChoiceList({ legend, choices, value, onChange, isDisabled, isBusy = fal
   );
 }
 
-const itemKey = (item: InventoryItem) => `${item._source ?? 'inventory'}:${item.id}`;
-
-function itemLocation(item: InventoryItem, t: TFunction): string {
-  if (item.storage_type === 'cabinet' && item.cabinet_name) {
-    return typeof item.shelf_level === 'number'
-      ? `${item.cabinet_name} · ${t('cabinet_shelf_level', { level: item.shelf_level + 1 })}`
-      : item.cabinet_name;
-  }
-  return item.storage_location_name || t('agent_location_missing');
-}
-
 function itemChoice(item: InventoryItem, t: TFunction): Choice {
   return {
     id: itemKey(item),
     title: item.name,
-    meta: [item.brand, item.capacity, itemLocation(item, t)].filter(Boolean).join(' · '),
+    meta: [item.brand, item.capacity, itemLocationLabel(item, t)].filter(Boolean).join(' · '),
     detail: typeof item.remaining_percent === 'number'
       ? t('agent_usage_current', { percent: item.remaining_percent })
       : null,
@@ -539,9 +523,7 @@ function PickupProposal({ result, actions, onUiAction, onDismiss, onConfirmed }:
           meta: [wasteStreamLabel(container.streamCode, i18n.language), container.location].filter(Boolean).join(' · '),
           detail: [
             t(`agent_container_${container.status}`),
-            container.fillPercent !== null
-              ? t('agent_container_fill', { percent: container.fillPercent, volume: formatVolumeMl(container.totalMl) })
-              : formatVolumeMl(container.totalMl),
+            containerAmountLabel(container, t),
           ].join(' · '),
         }))}
         value={selectedId}

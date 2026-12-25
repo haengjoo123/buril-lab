@@ -17,7 +17,7 @@ import {
   SafetyKpiTiles,
   SmallSampleMark,
 } from './OpsHomeKpis'
-import type { OpsAccessIssue, OpsAccessProblem } from './opsAccess'
+import { OPS_ACCESS_TITLE_KEY, type OpsAccessProblem } from './opsAccess'
 import { formatNumber, localeOf } from './kpiDisplay'
 import { fillDailyTrend } from './opsAnalyticsLabels'
 import {
@@ -57,15 +57,6 @@ const TASK_NAME_KEY: Record<OpsInboxTaskId, string> = {
   centers: 'ops_console_nav_centers',
   feedback: 'ops_console_nav_feedback',
   reviews: 'ops_an_tab_reviews',
-}
-
-const ACCESS_TITLE_KEY: Record<OpsAccessIssue, string> = {
-  signed_out: 'ops_access_signed_out_title',
-  mfa_required: 'ops_access_mfa_title',
-  review_required: 'ops_access_review_title',
-  role_required: 'ops_access_role_title',
-  rate_limited: 'ops_access_rate_limited_title',
-  denied: 'ops_access_denied_title',
 }
 
 function formatClock(value: number, language: string): string {
@@ -152,7 +143,7 @@ function SourceFailure({
         ? 'border-amber-200 bg-amber-50 text-slate-800'
         : 'border-red-200 bg-red-50 text-red-800'}`}
     >
-      <span className="min-w-0">{problem ? t(ACCESS_TITLE_KEY[problem.issue]) : message}</span>
+      <span className="min-w-0">{problem ? t(OPS_ACCESS_TITLE_KEY[problem.issue]) : message}</span>
       <RetryButton onClick={onRetry} />
     </div>
   )
@@ -549,7 +540,7 @@ export function OpsHomeView({ data, onNavigate }: OpsHomeViewProps) {
                     appearance="light"
                     severity="slate"
                     title={name}
-                    meta={source.problem ? t(ACCESS_TITLE_KEY[source.problem.issue]) : t('ops_home_source_failed')}
+                    meta={source.problem ? t(OPS_ACCESS_TITLE_KEY[source.problem.issue]) : t('ops_home_source_failed')}
                     actions={<RetryButton label={name} onClick={() => void reload([TASK_SOURCE[id]])} />}
                   />
                 )

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type PersistStorage } from 'zustand/middleware';
 import { getPictogramCode } from '../data/ghsCodes';
 import type {
     ChemicalEnrichmentResult,
@@ -44,7 +44,6 @@ interface InventoryHazardState {
     touchSnapshots: (keys: string[]) => void;
     markRuntime: (keys: string[], runtime: InventoryHazardRuntimeState) => void;
     clearRuntime: (keys: string[], requestToken?: string) => void;
-    retryNow: (key: string) => void;
     clearUser: (userId: string) => void;
 }
 
@@ -150,6 +149,21 @@ export function createInventoryHazardSnapshot(
     };
 }
 
+/** persist writes after every set(); skip the write when the saved part did not change. */
+function createSnapshotStorage(): PersistStorage<Pick<InventoryHazardState, 'snapshots'>> | undefined {
+    const storage = createJSONStorage<Pick<InventoryHazardState, 'snapshots'>>(() => localStorage);
+    if (!storage) return undefined; // same as persist's default when localStorage is unavailable
+    let lastSaved: InventoryHazardState['snapshots'] | undefined;
+    return {
+        ...storage,
+        setItem: (name, value) => {
+            if (value.state.snapshots === lastSaved) return;
+            storage.setItem(name, value); // a throw leaves lastSaved unchanged, so the next set retries
+            lastSaved = value.state.snapshots;
+        },
+    };
+}
+
 export const useInventoryHazardStore = create<InventoryHazardState>()(
     persist(
         (set) => ({
@@ -189,12 +203,6 @@ export const useInventoryHazardStore = create<InventoryHazardState>()(
                 }
                 return changed ? { runtimeByKey } : state;
             }),
-            retryNow: (key) => set((state) => {
-                if (!state.runtimeByKey[key]) return state;
-                const runtimeByKey = { ...state.runtimeByKey };
-                delete runtimeByKey[key];
-                return { runtimeByKey };
-            }),
             clearUser: (userId) => set((state) => {
                 const prefix = `${encodeURIComponent(userId.trim())}:`;
                 const snapshots = Object.fromEntries(
@@ -209,6 +217,7 @@ export const useInventoryHazardStore = create<InventoryHazardState>()(
         {
             name: 'buril-inventory-hazard-cache-v1',
             version: 1,
+            storage: createSnapshotStorage(),
             partialize: (state) => ({ snapshots: state.snapshots }),
         },
     ),

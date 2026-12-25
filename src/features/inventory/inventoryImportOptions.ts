@@ -22,8 +22,6 @@ export const INVENTORY_IMPORT_HEADER_KEYS = [
     'memo',
 ] as const;
 
-export type InventoryImportHeaderKey = (typeof INVENTORY_IMPORT_HEADER_KEYS)[number];
-
 export const INVENTORY_IMPORT_TEMPLATE_HEADERS_KO: string[] = [
     '제조사 날짜 유형',
     '제조사 날짜',
@@ -45,34 +43,28 @@ export const INVENTORY_IMPORT_TEMPLATE_HEADERS_KO: string[] = [
 ];
 
 interface OtherLocationOption {
-    key: 'fridge' | 'freezer' | 'room_temp' | 'bench' | 'hood';
     labelKey: 'loc_fridge' | 'loc_freezer' | 'loc_room_temp' | 'loc_bench' | 'loc_hood';
     aliases: string[];
 }
 
 export const OTHER_LOCATION_OPTIONS: OtherLocationOption[] = [
     {
-        key: 'fridge',
         labelKey: 'loc_fridge',
         aliases: ['냉장고', 'fridge', 'refrigerator'],
     },
     {
-        key: 'freezer',
         labelKey: 'loc_freezer',
         aliases: ['냉동고', 'freezer'],
     },
     {
-        key: 'room_temp',
         labelKey: 'loc_room_temp',
         aliases: ['상온보관', '상온 보관', '상온', 'room temp', 'room temperature'],
     },
     {
-        key: 'bench',
         labelKey: 'loc_bench',
         aliases: ['벤치', 'bench'],
     },
     {
-        key: 'hood',
         labelKey: 'loc_hood',
         aliases: ['후드', 'hood', 'fume hood'],
     },

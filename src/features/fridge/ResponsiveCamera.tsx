@@ -4,8 +4,6 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
 interface ResponsiveCameraProps {
-    cabinetWidth: number;
-    cabinetHeight: number;
     config: {
         position: [number, number, number];
         minDistance: number;

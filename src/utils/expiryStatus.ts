@@ -18,6 +18,17 @@ export interface ExpiryStatus {
     labelParams: Record<string, string | number>;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days from the local calendar day of `now` to an expiry date; null when the date is missing or unreadable. */
+export function expiryDaysLeft(expiryDate: string | null | undefined, now = Date.now()): number | null {
+    const parsed = parseCalendarDate(expiryDate);
+    if (!parsed) return null;
+    const today = new Date(now);
+    const todayMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+    return Math.round((calendarDateToUtcMs(parsed) - todayMs) / DAY_MS);
+}
+
 /**
  * Calculate expiry status from an ISO date string.
  * Returns null if no expiry date is provided.
@@ -29,15 +40,8 @@ export interface ExpiryStatus {
  *  - ok:       daysLeft > 30
  */
 export function getExpiryStatus(expiryDate?: string | null): ExpiryStatus | null {
-    const parsedExpiryDate = parseCalendarDate(expiryDate);
-    if (!parsedExpiryDate) return null;
-
-    const today = new Date();
-    const todayMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-    const expiryMs = calendarDateToUtcMs(parsedExpiryDate);
-
-    const diffMs = expiryMs - todayMs;
-    const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    const daysLeft = expiryDaysLeft(expiryDate);
+    if (daysLeft === null) return null;
 
     if (daysLeft < 0) {
         return {
@@ -57,26 +61,8 @@ export function getExpiryStatus(expiryDate?: string | null): ExpiryStatus | null
         };
     }
 
-    if (daysLeft <= 7) {
-        return {
-            level: 'critical',
-            daysLeft,
-            labelKey: 'expiry_days_left',
-            labelParams: { days: daysLeft },
-        };
-    }
-
-    if (daysLeft <= 30) {
-        return {
-            level: 'warning',
-            daysLeft,
-            labelKey: 'expiry_days_left',
-            labelParams: { days: daysLeft },
-        };
-    }
-
     return {
-        level: 'ok',
+        level: daysLeft <= 7 ? 'critical' : daysLeft <= 30 ? 'warning' : 'ok',
         daysLeft,
         labelKey: 'expiry_days_left',
         labelParams: { days: daysLeft },

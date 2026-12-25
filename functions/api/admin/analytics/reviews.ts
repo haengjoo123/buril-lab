@@ -3,8 +3,10 @@ import {
   json,
   parseBoundedLimit,
   requireAnalyticsAdmin,
+  rpcRecord,
   type AnalyticsAdminEnv,
 } from './_shared'
+import { isUuid } from '../../_shared/validation'
 import { normalizeCasNumber } from '../../../../src/utils/casNumber'
 
 interface ReviewsBody {
@@ -20,7 +22,6 @@ interface ReviewsBody {
   canonicalCas?: unknown
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const LIST_STATUSES = new Set(['pending', 'approved', 'rejected'])
 const SELECT_FIELDS = [
   'id', 'candidate_type', 'source_key', 'title', 'summary', 'proposed_alias',
@@ -41,9 +42,7 @@ export const onRequestPost = async (context: {
   const operation = body.operation === 'decide' ? 'decide' : 'list'
 
   if (operation === 'decide') {
-    const candidateId = typeof body.candidateId === 'string' && UUID_PATTERN.test(body.candidateId)
-      ? body.candidateId
-      : null
+    const candidateId = isUuid(body.candidateId) ? body.candidateId : null
     const status = body.status === 'approved' || body.status === 'rejected' ? body.status : null
     const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 4000) : ''
     const evidence = body.evidence && typeof body.evidence === 'object' && !Array.isArray(body.evidence)
@@ -86,11 +85,8 @@ export const onRequestPost = async (context: {
       }
       return internalErrorResponse('admin.analytics.reviews.decide', error)
     }
-    const result = Array.isArray(data) && data.length === 1 ? data[0] : data
-    if (!result || typeof result !== 'object' || Array.isArray(result)) {
-      return internalErrorResponse('admin.analytics.reviews.result', null)
-    }
-    const record = result as Record<string, unknown>
+    const record = rpcRecord(data)
+    if (!record) return internalErrorResponse('admin.analytics.reviews.result', null)
     if (record.success !== true || !('item' in record)) {
       return internalErrorResponse('admin.analytics.reviews.authorization', null)
     }
@@ -113,7 +109,7 @@ export const onRequestPost = async (context: {
     .limit(limit + 1)
   if (typeof statusFilter === 'string') query = query.eq('status', statusFilter)
   const cursorCreatedAt = typeof body.cursor?.createdAt === 'string' ? body.cursor.createdAt : null
-  const cursorId = typeof body.cursor?.id === 'string' && UUID_PATTERN.test(body.cursor.id) ? body.cursor.id : null
+  const cursorId = typeof body.cursor?.id === 'string' && isUuid(body.cursor.id) ? body.cursor.id : null
   if (cursorCreatedAt && cursorId && Number.isFinite(Date.parse(cursorCreatedAt))) {
     const cursorTimestamp = new Date(cursorCreatedAt).toISOString()
     query = query.or(`created_at.lt.${cursorTimestamp},and(created_at.eq.${cursorTimestamp},id.lt.${cursorId})`)

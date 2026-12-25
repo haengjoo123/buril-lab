@@ -88,6 +88,17 @@ type PassageDraft = {
 };
 const CUSTOM = "custom";
 const HOUR = 3600000;
+/** A vessel group as it is first added: one T-25 flask, split 1:5. */
+const newVessel = (id: string): StoredVessel => ({
+  id,
+  name: "T-25",
+  area: 25,
+  volume: 5,
+  count: 1,
+  mode: "split",
+  target: 5,
+  preset: "t25",
+});
 
 /**
  * The seeding calculation saved with a passage record, as a table. A record
@@ -189,18 +200,7 @@ export default function CultureTool() {
     notes: "",
     concentration: 1000000,
     available: 10,
-    vessels: [
-      {
-        id: "t25",
-        name: "T-25",
-        area: 25,
-        volume: 5,
-        count: 1,
-        mode: "split",
-        target: 5,
-        preset: "t25",
-      },
-    ],
+    vessels: [newVessel("t25")],
     checked: [],
     start: 30,
     target: 80,
@@ -619,7 +619,7 @@ export default function CultureTool() {
                     : t("경과 시간 (h)", "Time from now (h)")
                 }
                 yTitle={valueTitle}
-                rules={[{ axis: "y", at: growth.value.target }]}
+                rules={[{ at: growth.value.target }]}
                 marks={[
                   { x: 0, y: growth.value.start, label: t("현재", "Now") },
                   {
@@ -1149,19 +1149,7 @@ export default function CultureTool() {
             onClick={() =>
               set({
                 ...d,
-                vessels: [
-                  ...d.vessels,
-                  {
-                    id: crypto.randomUUID(),
-                    name: "T-25",
-                    area: 25,
-                    volume: 5,
-                    count: 1,
-                    mode: "split",
-                    target: 5,
-                    preset: "t25",
-                  },
-                ],
+                vessels: [...d.vessels, newVessel(crypto.randomUUID())],
                 checked: [],
               })
             }

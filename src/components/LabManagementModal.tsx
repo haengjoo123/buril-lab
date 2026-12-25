@@ -481,26 +481,9 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
         { value: 'other_field', label: t('field_other') }
     ];
 
-    const getInstitutionTypeLabel = (institutionType?: string) => {
-        switch (institutionType) {
-            case 'university':
-                return t('inst_uni');
-            case 'research_institute_gov':
-                return t('inst_gov');
-            case 'corporate_rd_large':
-                return t('inst_corp_large');
-            case 'corporate_rd_sme':
-                return t('inst_corp_sme');
-            case 'hospital_clinical':
-                return t('inst_hospital');
-            case 'school_edu':
-                return t('inst_edu');
-            case 'other':
-                return t('inst_other');
-            default:
-                return institutionType?.trim() || null;
-        }
-    };
+    const getInstitutionTypeLabel = (institutionType?: string) =>
+        instOptions.find(option => option.value !== '' && option.value === institutionType)?.label
+            ?? (institutionType?.trim() || null);
 
     const inputClass = (field?: CreateField) => `${INPUT_BASE} ${field && invalidField === field ? INPUT_INVALID : INPUT_OK}`;
     const selectClass = (field: CreateField) => `${SELECT_BUTTON} ${invalidField === field ? 'border-red-500 dark:border-red-500 ring-2 ring-red-500/60' : ''}`;
@@ -536,6 +519,25 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                     onConfirm: undefined,
                 }
                 : null;
+
+    const limitNotice = hasReachedLabLimit && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{labLimitMessage}</span>
+        </div>
+    );
+    const passwordStateIcon = (prefix = '') => currentHasPassword !== null && (
+        <span
+            role="img"
+            aria-label={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
+            title={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
+            className={`${prefix}${currentHasPassword ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}
+        >
+            {currentHasPassword
+                ? <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                : <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+        </span>
+    );
 
     return (
         <>
@@ -594,29 +596,13 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                             <div className="font-semibold text-slate-800 dark:text-slate-200">{t('lab_mgmt_settings_title')}</div>
                                             <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                                                 <span className="min-w-0 truncate">{currentLabName}</span>
-                                                {currentHasPassword !== null && (
-                                                    <span
-                                                        role="img"
-                                                        aria-label={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
-                                                        title={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
-                                                        className={`shrink-0 ${currentHasPassword ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}
-                                                    >
-                                                        {currentHasPassword
-                                                            ? <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                                                            : <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-                                                    </span>
-                                                )}
+                                                {passwordStateIcon('shrink-0 ')}
                                             </div>
                                         </div>
                                     </div>
                                 </button>
                             )}
-                            {hasReachedLabLimit && (
-                                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
-                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                                    <span>{labLimitMessage}</span>
-                                </div>
-                            )}
+                            {limitNotice}
                             <button
                                 onClick={() => { setError(null); setView('search'); }}
                                 disabled={hasReachedLabLimit}
@@ -719,12 +705,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                     )}
                     {view === 'create' && (
                         <form onSubmit={handleCreate} noValidate className="space-y-4">
-                            {hasReachedLabLimit && (
-                                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
-                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                                    <span>{labLimitMessage}</span>
-                                </div>
-                            )}
+                            {limitNotice}
                             <div>
                                 <label htmlFor="lab-create-name" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('lab_mgmt_form_lab_name')}</label>
                                 <input
@@ -755,14 +736,14 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                 />
                             </div>
                             <div>
-                                <label htmlFor="lab-create-institution" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('cmp_lab_institution_name', '소속 기관명')}</label>
+                                <label htmlFor="lab-create-institution" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('cmp_lab_institution_name')}</label>
                                 <input
                                     id="lab-create-institution"
                                     ref={institutionInputRef}
                                     type="text"
                                     value={createInstitutionName}
                                     onChange={e => { setCreateInstitutionName(e.target.value); clearInvalid('institutionName'); }}
-                                    placeholder={t('cmp_lab_institution_placeholder', '예: 릴랩대학교')}
+                                    placeholder={t('cmp_lab_institution_placeholder')}
                                     className={inputClass('institutionName')}
                                     aria-invalid={invalidField === 'institutionName' || undefined}
                                     list={formDefaults.institutionNames.length > 0 ? institutionListId : undefined}
@@ -770,7 +751,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                     required
                                 />
                                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                    {t('cmp_lab_institution_hint_create', '통합 안전관리센터 연결 후보를 식별하는 기준입니다.')}
+                                    {t('cmp_lab_institution_hint_create')}
                                 </p>
                             </div>
                             <div ref={institutionTypeRef}>
@@ -834,12 +815,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
 
                     {view === 'search' && (
                         <div className="space-y-4">
-                            {hasReachedLabLimit && (
-                                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
-                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                                    <span>{labLimitMessage}</span>
-                                </div>
-                            )}
+                            {limitNotice}
                             <form onSubmit={handleSearch} className="relative flex gap-2">
                                 <div className="relative flex-1">
                                     <input
@@ -900,7 +876,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                             {selectedLabId && (
                                 <div className="animate-in fade-in slide-in-from-bottom-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                                     <p className="text-3xs text-slate-500 mb-4 px-1 italic">
-                                        * {t('lab_mgmt_role_approval_info', { defaultValue: '가입 후 관리자가 최종적인 역할을 지정합니다.' })}
+                                        * {t('lab_mgmt_role_approval_info')}
                                     </p>
                                     <div className="mb-4">
                                         <label htmlFor="lab-join-nickname" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('lab_mgmt_form_nickname')}</label>
@@ -961,7 +937,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                 <>
                                     {members.length > 1 && currentLabId && (
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="text-xs text-slate-400">{t('cmp_member_count', { count: members.length, defaultValue: '{{count}}명' })}</span>
+                                            <span className="text-xs text-slate-400">{t('cmp_member_count', { count: members.length })}</span>
                                             <LabInviteButton variant="compact" labId={currentLabId} labName={currentLabName} institutionName={currentMembership?.lab?.institution_name} />
                                         </div>
                                     )}
@@ -971,7 +947,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                                 <div className="flex justify-between items-start gap-2 mb-2">
                                                     <div className="flex flex-col min-w-0">
                                                         <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                                                            {member.nickname || member.email || t('cmp_lab_unknown_user', '알 수 없는 사용자')}
+                                                            {member.nickname || member.email || t('cmp_lab_unknown_user')}
                                                         </span>
                                                         {member.nickname && member.email && (
                                                             <span className="text-xs text-slate-400 dark:text-slate-500 truncate">
@@ -1040,37 +1016,26 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                 />
                             </div>
                             <div>
-                                <label htmlFor="lab-settings-institution" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('cmp_lab_institution_name', '소속 기관명')}</label>
+                                <label htmlFor="lab-settings-institution" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{t('cmp_lab_institution_name')}</label>
                                 <input
                                     id="lab-settings-institution"
                                     type="text"
                                     value={settingsInstitutionName}
                                     onChange={e => setSettingsInstitutionName(e.target.value)}
-                                    placeholder={t('cmp_lab_institution_placeholder', '예: 릴랩대학교')}
+                                    placeholder={t('cmp_lab_institution_placeholder')}
                                     className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100"
                                     list={formDefaults.institutionNames.length > 0 ? institutionListId : undefined}
                                     autoComplete="organization"
                                     required
                                 />
                                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                    {t('cmp_lab_institution_hint_edit', '같은 기관의 승인된 통합센터에서 연결 요청 후보로 찾을 때 사용됩니다.')}
+                                    {t('cmp_lab_institution_hint_edit')}
                                 </p>
                             </div>
                             <div>
                                 <label htmlFor="lab-settings-password" className="flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
                                     {t('lab_mgmt_form_password')}
-                                    {currentHasPassword !== null && (
-                                        <span
-                                            role="img"
-                                            aria-label={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
-                                            title={t(currentHasPassword ? 'lab_password_on' : 'lab_password_off')}
-                                            className={currentHasPassword ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}
-                                        >
-                                            {currentHasPassword
-                                                ? <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                                                : <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-                                        </span>
-                                    )}
+                                    {passwordStateIcon()}
                                 </label>
                                 {currentMembership?.lab?.join_password_needs_change && (
                                     <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
@@ -1082,9 +1047,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                     type="password"
                                     value={settingsPassword}
                                     onChange={e => setSettingsPassword(e.target.value)}
-                                    placeholder={t('lab_mgmt_form_password_update_placeholder', {
-                                        defaultValue: i18n.language.startsWith('ko') ? '새 비밀번호를 입력하면 변경됩니다.' : 'Enter a new password to change it.'
-                                    })}
+                                    placeholder={t('lab_mgmt_form_password_update_placeholder')}
                                     className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-slate-100 disabled:opacity-60"
                                     autoComplete="new-password"
                                     disabled={settingsRemovePassword}
@@ -1092,9 +1055,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                     maxLength={LAB_JOIN_PASSWORD_MAX_LENGTH}
                                 />
                                 <p className="text-xs text-slate-500 mt-1">
-                                    {t('lab_mgmt_form_password_update_info', {
-                                        defaultValue: i18n.language.startsWith('ko') ? '현재 비밀번호는 표시되지 않습니다. 비워두면 변경하지 않습니다.' : 'The current password is not shown. Leave blank to keep it unchanged.'
-                                    })}
+                                    {t('lab_mgmt_form_password_update_info')}
                                 </p>
                                 {currentHasPassword !== false && (
                                     <label className="mt-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
@@ -1107,9 +1068,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                             }}
                                             className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                         />
-                                        {t('lab_mgmt_form_password_remove', {
-                                            defaultValue: i18n.language.startsWith('ko') ? '입장 비밀번호 제거' : 'Remove join password'
-                                        })}
+                                        {t('lab_mgmt_form_password_remove')}
                                     </label>
                                 )}
                             </div>

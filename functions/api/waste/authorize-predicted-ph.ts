@@ -14,6 +14,7 @@ import type {
   WastePhPredictionAuthorizationContext,
 } from '../../../src/services/wasteLogService';
 import { getWasteAcidBasePresence } from '../../../src/utils/wasteBatch';
+import { json } from '../_shared/json';
 
 interface Env {
   SUPABASE_URL?: string;
@@ -49,13 +50,6 @@ const VALID_CATEGORIES = new Set([
   'ORGANIC_NON_HALOGEN', 'REACTIVE', 'SPECIAL_HAZARD', 'SOLID_WASTE',
   'NEUTRAL', 'UNKNOWN',
 ]);
-
-function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-  });
-}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -253,22 +247,22 @@ function reconstructBatch(context: WastePhPredictionAuthorizationContext): Waste
 
 export const onRequestPost: PagesFunction = async ({ request, env }) => {
   if (Number(request.headers.get('content-length') || '0') > MAX_REQUEST_BYTES) {
-    return json({ error: 'Request is too large.' }, 413);
+    return json({ error: 'Request is too large.' }, { status: 413 });
   }
   const config = getSupabaseConfig(env);
-  if (!config) return json({ error: 'Predicted pH authorization is not configured.' }, 503);
+  if (!config) return json({ error: 'Predicted pH authorization is not configured.' }, { status: 503 });
 
   const authorization = request.headers.get('Authorization');
-  if (!authorization?.startsWith('Bearer ')) return json({ error: 'Authentication is required.' }, 401);
+  if (!authorization?.startsWith('Bearer ')) return json({ error: 'Authentication is required.' }, { status: 401 });
 
   let body: { context?: unknown };
   try {
     body = await request.json() as { context?: unknown };
   } catch {
-    return json({ error: 'Request must contain JSON.' }, 400);
+    return json({ error: 'Request must contain JSON.' }, { status: 400 });
   }
   const context = asRecord(body.context) as unknown as WastePhPredictionAuthorizationContext | null;
-  if (!context) return json({ error: 'A predicted pH authorization context is required.' }, 400);
+  if (!context) return json({ error: 'A predicted pH authorization context is required.' }, { status: 400 });
 
   try {
     const userClient = createClient(config.url, config.anonKey, {
@@ -276,19 +270,19 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     const { data: userResult, error: userError } = await userClient.auth.getUser();
-    if (userError || !userResult.user) return json({ error: 'Authentication is required.' }, 401);
+    if (userError || !userResult.user) return json({ error: 'Authentication is required.' }, { status: 401 });
 
     const batch = reconstructBatch(context);
     const acidBasePresence = getWasteAcidBasePresence(batch.components);
     if (!acidBasePresence.hasAcid || !acidBasePresence.hasAlkali) {
-      return json({ error: 'Predicted pH routing is limited to aqueous acid/alkali mixtures.' }, 422);
+      return json({ error: 'Predicted pH routing is limited to aqueous acid/alkali mixtures.' }, { status: 422 });
     }
     const prediction = predictAqueousPh(batch);
     if (getPredictedPhForRouting(prediction) === undefined) {
       return json({
         error: 'This batch does not have a routing-eligible predicted pH.',
         prediction,
-      }, 422);
+      }, { status: 422 });
     }
 
     const { data: inputFingerprint, error: fingerprintError } = await userClient.rpc(
@@ -329,6 +323,6 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     });
   } catch (error) {
     console.error('Predicted pH authorization failed:', error);
-    return json({ error: 'Could not authorize predicted pH routing.' }, 500);
+    return json({ error: 'Could not authorize predicted pH routing.' }, { status: 500 });
   }
 };

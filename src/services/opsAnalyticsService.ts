@@ -1,6 +1,5 @@
 import { getInternalApiUrl } from './apiUrl'
-import { InternalApiError, postJson } from './internalApi'
-import { supabase } from './supabaseClient'
+import { InternalApiError, authorizedHeaders, parseJsonResponse, postJson } from './internalApi'
 
 export interface AnalyticsDistribution {
   median?: number
@@ -277,32 +276,6 @@ export interface AnalyticsReviewCursor {
   id: string
 }
 
-interface ApiErrorPayload { error?: string; code?: unknown; retryAfterSeconds?: unknown }
-
-async function authHeaders(): Promise<Record<string, string>> {
-  const { data: { session } } = await supabase.auth.getSession()
-  return {
-    'Content-Type': 'application/json',
-    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-  }
-}
-
-/** CSV export streams a file, so it keeps its own fetch but reports errors like every other operator call. */
-async function exportApiError(response: Response): Promise<InternalApiError> {
-  let payload: ApiErrorPayload | undefined
-  if ((response.headers.get('content-type') || '').includes('application/json')) {
-    try { payload = await response.json() as ApiErrorPayload } catch { /* keep the HTTP status */ }
-  }
-  const message = typeof payload?.error === 'string' && payload.error ? payload.error : `Request failed with status ${response.status}`
-  const code = typeof payload?.code === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(payload.code) ? payload.code : undefined
-  // Same rule as internalApi: the body value first, then a numeric Retry-After header, 1s..24h.
-  const header = response.headers.get('Retry-After')
-  const retryValue = payload?.retryAfterSeconds ?? (header && /^\d+$/.test(header) ? Number(header) : undefined)
-  const retryAfter = typeof retryValue === 'number' && Number.isSafeInteger(retryValue) && retryValue > 0 && retryValue <= 86_400
-    ? retryValue : undefined
-  return new InternalApiError(message, response.status, code, retryAfter)
-}
-
 /**
  * The search summary and governance for the last `days`. `includeKpis` also asks for the operator
  * KPIs (analytics_admin_kpis_v1) in the same call; without it the request body stays `{ days }`.
@@ -377,10 +350,11 @@ export async function exportAnalyticsCsv(input: {
 }): Promise<{ blob: Blob; filename: string; sha256: string | null }> {
   const response = await fetch(getInternalApiUrl('/api/admin/analytics/export'), {
     method: 'POST',
-    headers: await authHeaders(),
+    headers: await authorizedHeaders(true),
     body: JSON.stringify(input),
   })
-  if (!response.ok) throw await exportApiError(response)
+  // A failed response always throws here, like every other operator call.
+  if (!response.ok) await parseJsonResponse<never>(response)
   const disposition = response.headers.get('content-disposition') || ''
   const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || 'buril-analytics.csv'
   return {

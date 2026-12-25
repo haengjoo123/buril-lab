@@ -1,3 +1,5 @@
+import { positive } from "./labMath";
+
 /**
  * Nucleic acid quantitation and mass ↔ mole conversions.
  *
@@ -12,10 +14,6 @@
 export type NucleicAcid = "dsDNA" | "ssDNA" | "RNA";
 export const AVOGADRO = 6.02214076e23;
 
-const positive = (...values: number[]) => {
-  if (values.some((value) => !Number.isFinite(value) || value <= 0))
-    throw Error("Enter positive finite values");
-};
 /** Average molecular weight (g/mol) of a molecule `length` bp (dsDNA) or nt long. */
 export function nucleicAcidWeight(kind: NucleicAcid, length: number) {
   positive(length);

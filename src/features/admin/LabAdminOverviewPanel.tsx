@@ -47,7 +47,7 @@ import { dailyInspectionRoute } from '../dailyInspection/inspectionLink';
 import type { InventoryExpiryFilter } from '../inventory/inventoryExpiryFilter';
 import { containerCopy, containerErrorMessage } from '../wasteContainers/copy';
 import { PURCHASES_PARAM } from '../purchaseRequests/purchaseLink';
-import { getLinkScopeLabel, getRequestStatusLabel } from '../safety-center/safetyCenterUtils';
+import { getLinkScopeLabel, getRequestStatusLabel } from '../safety-center/safetyCenterLabels';
 import {
     buildLabAdminTasks,
     countLabAdminAttention,

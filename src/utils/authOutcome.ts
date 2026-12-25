@@ -114,6 +114,17 @@ export function getAuthErrorMessageKey(kind: AuthErrorKind): string {
     return MESSAGE_KEY_BY_KIND[kind];
 }
 
+/** Shortest password the sign-up, reset and change forms accept. */
+export const MIN_PASSWORD_LENGTH = 6;
+
+/** Message key for a new password that cannot be sent yet, or null when it is fine. */
+export function getNewPasswordErrorKey(password: string, confirmation: string, emptyKey: string): string | null {
+    if (!password.trim() || !confirmation.trim()) return emptyKey;
+    if (password !== confirmation) return 'auth_error_password_mismatch';
+    if (password.length < MIN_PASSWORD_LENGTH) return 'auth_error_password_short';
+    return null;
+}
+
 /** Reads "...you can only request this after 42 seconds." style rate-limit messages. */
 export function getRetryAfterSeconds(message: string | null | undefined): number | null {
     const match = message?.match(/after (\d+) seconds?/i);

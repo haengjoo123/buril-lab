@@ -1,5 +1,5 @@
 import type { ReagentPlacement, ReagentTemplateType, ShelfData } from '../types/fridge';
-import { getItemDepthPct, getItemVisualWidthPct } from './reagentPlacementMetrics';
+import { createSlotOverlapTest } from './reagentPlacementMetrics';
 
 export interface BulkMovePlacementCandidate {
     itemId: string;
@@ -21,59 +21,6 @@ export interface BulkMovePlacementPlanItem {
     itemId: string;
     itemSource: 'inventory' | 'cabinet_item';
     placement: BulkMovePlacement;
-}
-
-function collides(input: {
-    shelf: ShelfData;
-    position: number;
-    width: number;
-    depthPosition: number;
-    template: ReagentTemplateType;
-    cabinetWidth: number;
-    cabinetDepth: number;
-}): boolean {
-    const start = input.position;
-    const end = input.position + input.width;
-    if (start < 0 || end > 100) return true;
-
-    const visualWidth = getItemVisualWidthPct(
-        input.template,
-        input.width,
-        input.cabinetWidth,
-    );
-    const startVisual = input.position + input.width / 2 - visualWidth / 2;
-    const endVisual = input.position + input.width / 2 + visualWidth / 2;
-    const depth = getItemDepthPct(
-        input.template,
-        input.width,
-        input.cabinetDepth,
-    );
-    const startDepth = input.depthPosition - depth / 2;
-    const endDepth = input.depthPosition + depth / 2;
-
-    return input.shelf.items.some((item) => {
-        const itemVisualWidth = getItemVisualWidthPct(
-            item.template,
-            item.width,
-            input.cabinetWidth,
-        );
-        const itemStartVisual = item.position + item.width / 2 - itemVisualWidth / 2;
-        const itemEndVisual = item.position + item.width / 2 + itemVisualWidth / 2;
-        const overlapsHorizontally = !(
-            endVisual <= itemStartVisual || startVisual >= itemEndVisual
-        );
-        if (!overlapsHorizontally) return false;
-
-        const itemDepth = getItemDepthPct(
-            item.template,
-            item.width,
-            input.cabinetDepth,
-        );
-        const itemDepthPosition = item.depthPosition ?? 50;
-        const itemStartDepth = itemDepthPosition - itemDepth / 2;
-        const itemEndDepth = itemDepthPosition + itemDepth / 2;
-        return !(endDepth <= itemStartDepth || startDepth >= itemEndDepth);
-    });
 }
 
 /**
@@ -112,19 +59,12 @@ export function planBulkInventoryCabinetMove(input: {
 
         let placement: BulkMovePlacement | null = null;
         for (const shelf of sortedShelves) {
+            const overlaps = createSlotOverlapTest(candidate, shelf.items, input.cabinetWidth, input.cabinetDepth);
             const startPosition = 2;
             const endPosition = 100 - candidate.width - 2;
             for (let position = startPosition; position <= endPosition; position += 2) {
                 for (const depthPosition of [50, 80, 20]) {
-                    if (!collides({
-                        shelf,
-                        position,
-                        width: candidate.width,
-                        depthPosition,
-                        template: candidate.template,
-                        cabinetWidth: input.cabinetWidth,
-                        cabinetDepth: input.cabinetDepth,
-                    })) {
+                    if (!overlaps(position, depthPosition)) {
                         placement = {
                             shelf_id: shelf.id,
                             template: candidate.template,
@@ -154,8 +94,7 @@ export function planBulkInventoryCabinetMove(input: {
                     isBasic: false,
                     hCodes: [],
                 };
-                const targetShelf = plannedShelves.find((shelf) => shelf.id === placement?.shelf_id);
-                targetShelf?.items.push(simulated);
+                shelf.items.push(simulated);
                 result.push({
                     itemId: candidate.itemId,
                     itemSource: candidate.itemSource,

@@ -27,7 +27,7 @@ import {
   withinBudget,
   type PlannedNotification,
 } from "./notificationPlan";
-import { useText } from "./ui";
+import { useText } from "./useText";
 import "./runtime.css";
 
 /** The longest sleep between checks, so a changed clock or a computer that slept is noticed. */

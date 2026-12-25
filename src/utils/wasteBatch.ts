@@ -12,6 +12,7 @@ import type {
     WasteMatrix,
     WasteMissingField,
     WasteRoutingBasis,
+    WasteSolutionVolumeUnit,
     WasteStreamCode,
 } from '../types';
 import { checkCompatibility } from './compatibilityChecker';
@@ -24,6 +25,7 @@ import {
     requiresAlkalineCyanideWaste,
 } from './chemicalAnalyzer';
 import { concentrationAwareCategory } from './fatalToxicityDilution';
+import { PREDICTED_PH_ROUTING_MAX_EXCLUSIVE, PREDICTED_PH_ROUTING_MIN_EXCLUSIVE } from '../features/phPrediction/routing';
 
 export const WASTE_RULE_VERSION = '2.9.0';
 export const DEFAULT_WASTE_POLICY_VERSION = 'KR-2026.3';
@@ -54,7 +56,6 @@ export interface CreateWasteBatchOptions {
 
 export interface AnalyzeWasteBatchOptions {
     policyVersion?: string;
-    ruleVersion?: string;
     /** Server-authorized, high-confidence pH prediction for this exact batch. */
     approvedPredictedBatchPh?: number;
     policy?: {
@@ -227,14 +228,7 @@ const hasAcidRoutingIdentity = (analysis: AnalysisResult): boolean => {
     // corrosivity proof authoritative, then reject the alias-only route.
     if (isExplicitAcid) return true;
     if (isLikelyMetalSaltFormula(molecularFormula)) return false;
-    return analysis.category === 'ACID' ||
-        ACID_IDENTITY_CAS.has(casNumber?.trim() ?? '') ||
-        ACID_IDENTITY_FORMULAS.has(normalizedFormula(molecularFormula)) ||
-        isCorrosiveAcidByNameAndHCodes(
-            name,
-            extractHCodes(analysis.chemical.ghs?.hazardStatements),
-        ) ||
-        /\b(?:hydrochloric|sulfuric|sulphuric|nitric|phosphoric|perchloric|hydrofluoric|acetic|formic)\s+acid\b/i.test(name) ||
+    return /\b(?:hydrochloric|sulfuric|sulphuric|nitric|phosphoric|perchloric|hydrofluoric|acetic|formic)\s+acid\b/i.test(name) ||
         KOREAN_FREE_ACID_NAME_PATTERN.test(name);
 };
 
@@ -285,8 +279,16 @@ export const needsAlkalineCyanideCheck = (batch: WasteBatchDraft): boolean =>
         requiresAlkalineCyanideWaste(component.chemical.name)
     ));
 
-const hasApprovedPredictedBatchPh =(value: number | undefined): value is number =>
-    value !== undefined && Number.isFinite(value) && value > 2.2 && value < 12.3;
+export const hasApprovedPredictedBatchPh = (value: number | undefined): value is number =>
+    value !== undefined && Number.isFinite(value)
+    && value > PREDICTED_PH_ROUTING_MIN_EXCLUSIVE && value < PREDICTED_PH_ROUTING_MAX_EXCLUSIVE;
+
+export const hasInvalidInventoryQuantity = (component: WasteComponent): boolean => {
+    if (component.sourceType !== 'inventory' || !component.inventoryId) return false;
+    const available = component.inventorySnapshot?.quantity ?? 1;
+    const selected = component.inventoryDisposalQuantity;
+    return !Number.isInteger(selected) || selected === undefined || selected < 1 || selected > available;
+};
 
 const getLegalWastePhClass = (batch: WasteBatchDraft): WasteLegalPhClass => {
     if (batch.matrix !== 'aqueous' || !hasValidMeasuredBatchPh(batch)) return 'unknown';
@@ -418,13 +420,8 @@ export function inferWasteMatrixFromComponents(
 
     if (inferred.has('solid_slurry')) return null;
 
-    const hasHalogenated = inferred.has('organic_halogenated');
-    const hasNonHalogenated = inferred.has('organic_non_halogenated');
-
-    if (hasHalogenated) return 'organic_halogenated';
-    if (hasNonHalogenated) return 'organic_non_halogenated';
-    if (inferred.has('aqueous')) return 'aqueous';
-
+    if (inferred.has('organic_halogenated')) return 'organic_halogenated';
+    if (inferred.has('organic_non_halogenated')) return 'organic_non_halogenated';
     return null;
 }
 
@@ -557,6 +554,9 @@ export function normalizeWasteAmount(
     }
 }
 
+export const solutionVolumeToMl = (value: number, unit: WasteSolutionVolumeUnit): number =>
+    unit === 'L' ? value * 1_000 : unit === 'uL' ? value / 1_000 : value;
+
 const roundDerivedAmount = (value: number): number => Number(value.toPrecision(12));
 
 /**
@@ -573,9 +573,7 @@ export function deriveWasteAmountFromComponentVolumes(
     for (const component of components) {
         const volume = component.solutionVolume;
         if (!volume || !Number.isFinite(volume.value) || volume.value <= 0) return null;
-        const expectedMl = volume.unit === 'L'
-            ? volume.value * 1_000
-            : volume.unit === 'uL' ? volume.value / 1_000 : volume.value;
+        const expectedMl = solutionVolumeToMl(volume.value, volume.unit);
         if (!Number.isFinite(expectedMl) || expectedMl <= 0 ||
             !Number.isFinite(volume.normalizedMl) || volume.normalizedMl <= 0) return null;
         const tolerance = Math.max(1e-9, expectedMl * 1e-9);
@@ -688,17 +686,15 @@ const selectRouting = (
         };
     }
     if (batch.matrix === 'mixed_biphasic') {
-        const hasVerifiedOrganicPhase = organicSolventEvidence.size > 0;
-        if (!hasVerifiedOrganicPhase) {
+        if (organicSolventEvidence.size === 0) {
             return { streamCode: 'SPECIAL_REVIEW', routingBasis: 'unresolved' };
         }
-        if (organicSolventEvidence.has('organic_halogenated') || containsOrganicHalogen) {
-            return { streamCode: 'ORGANIC_HALOGENATED', routingBasis: 'matrix' };
-        }
-        if (organicSolventEvidence.has('organic_non_halogenated')) {
-            return { streamCode: 'ORGANIC_NON_HALOGENATED', routingBasis: 'matrix' };
-        }
-        return { streamCode: 'SPECIAL_REVIEW', routingBasis: 'unresolved' };
+        return {
+            streamCode: organicSolventEvidence.has('organic_halogenated') || containsOrganicHalogen
+                ? 'ORGANIC_HALOGENATED'
+                : 'ORGANIC_NON_HALOGENATED',
+            routingBasis: 'matrix',
+        };
     }
     // A known halogenated component keeps the conservative halogen stream,
     // except for a confirmed aqueous acid/alkali batch. In that case the
@@ -1013,12 +1009,7 @@ export function analyzeWasteBatch(
     if (unknownCategoryComponents.length > 0 && !canUseSolidFallback) {
         pushMissing(missingFields, 'classification');
     }
-    if (batch.components.some((component) => {
-        if (component.sourceType !== 'inventory' || !component.inventoryId) return false;
-        const available = component.inventorySnapshot?.quantity ?? 1;
-        const selected = component.inventoryDisposalQuantity;
-        return !Number.isInteger(selected) || selected === undefined || selected < 1 || selected > available;
-    })) {
+    if (batch.components.some(hasInvalidInventoryQuantity)) {
         pushMissing(missingFields, 'inventory_quantity');
     }
 
@@ -1069,6 +1060,6 @@ export function analyzeWasteBatch(
         corrosivityPhScreen,
         routingBasis: routing.routingBasis,
         policyVersion: options.policyVersion ?? DEFAULT_WASTE_POLICY_VERSION,
-        ruleVersion: options.ruleVersion ?? WASTE_RULE_VERSION,
+        ruleVersion: WASTE_RULE_VERSION,
     };
 }

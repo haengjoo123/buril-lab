@@ -1,4 +1,4 @@
-import type { WasteStreamCode } from '../types';
+import type { WasteHazardFlag, WasteStreamCode } from '../types';
 
 /** Display names shared by waste logs, containers and printed container labels. */
 export const WASTE_STREAM_LABELS: Record<WasteStreamCode, { ko: string; en: string }> = {
@@ -33,6 +33,14 @@ export const HAZARD_FLAG_LABELS: Record<string, { ko: string; en: string }> = {
     REACTIVE: { ko: '반응성', en: 'Reactive' },
     UNKNOWN_COMPONENT: { ko: '미상 성분', en: 'Unknown component' },
 };
+
+/** Flags accepted from saved records and policies; any other text in them is dropped. */
+export const WASTE_HAZARD_FLAGS: ReadonlySet<WasteHazardFlag> = new Set<WasteHazardFlag>([
+    'FLAMMABLE', 'OXIDIZER', 'EXPLOSIVE', 'SELF_REACTIVE', 'WATER_REACTIVE',
+    'PYROPHORIC', 'CORROSIVE', 'ACUTE_TOXIC', 'CMR', 'ENVIRONMENTAL_HAZARD',
+    'CYANIDE', 'SULFIDE', 'HEAVY_METAL', 'HYDROFLUORIC_ACID', 'FLUORIDE',
+    'REACTIVE', 'UNKNOWN_COMPONENT',
+]);
 
 export function wasteStreamLabel(code: string | null | undefined, language: string): string {
     if (!code) return '';

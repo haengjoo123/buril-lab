@@ -1,51 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Loader2, MapPin } from 'lucide-react';
 import { safetyCenterService } from '../../services/safetyCenterService';
 import { wasteStreamLabel } from '../../utils/wasteLabels';
 import { containerCopy, containerStatusLabel } from '../wasteContainers/copy';
-import { formatLabelDate } from '../wasteContainers/containerLabel';
-import { formatVolumeMl } from '../wasteContainers/containerSummary';
-import type { SafetyCenterWastePickup } from './types';
+import { formatLabelDate, formatVolumeMl } from '../wasteContainers/containerSummary';
+import { useCenterRows } from './useCenterRows';
 
 interface WastePickupPanelProps {
     centerId: string;
     language: string;
 }
 
-type PanelState =
-    | { status: 'loading' }
-    | { status: 'failed' }
-    | { status: 'ready'; pickups: SafetyCenterWastePickup[] };
+const loadPickups = (centerId: string) => safetyCenterService.getWastePickups(centerId);
 
 /** Containers that linked labs asked this center to collect. Read-only: the lab records the collection. */
 export const WastePickupPanel: React.FC<WastePickupPanelProps> = ({ centerId, language }) => {
     const copy = containerCopy(language);
-    const [loaded, setLoaded] = useState<{ centerId: string; state: PanelState } | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        safetyCenterService.getWastePickups(centerId)
-            .then((pickups) => {
-                if (!cancelled) setLoaded({ centerId, state: { status: 'ready', pickups } });
-            })
-            .catch((error) => {
-                console.error('Failed to load waste pickup requests:', error);
-                if (!cancelled) setLoaded({ centerId, state: { status: 'failed' } });
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [centerId]);
-
-    const state: PanelState = loaded?.centerId === centerId ? loaded.state : { status: 'loading' };
+    const state = useCenterRows(centerId, loadPickups, 'Failed to load waste pickup requests:');
 
     return (
         <section className="mb-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <h3 className="flex items-center gap-2 text-base font-medium text-slate-950 dark:text-white">
                 {copy.centerPickupTitle}
-                {state.status === 'ready' && state.pickups.length > 0 && (
+                {state.status === 'ready' && state.rows.length > 0 && (
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                        {state.pickups.length}
+                        {state.rows.length}
                     </span>
                 )}
             </h3>
@@ -60,12 +39,12 @@ export const WastePickupPanel: React.FC<WastePickupPanelProps> = ({ centerId, la
             {state.status === 'failed' && (
                 <p className="mt-3 break-keep text-sm text-red-600 dark:text-red-400" role="alert">{copy.centerPickupFailed}</p>
             )}
-            {state.status === 'ready' && state.pickups.length === 0 && (
+            {state.status === 'ready' && state.rows.length === 0 && (
                 <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{copy.centerPickupEmpty}</p>
             )}
-            {state.status === 'ready' && state.pickups.length > 0 && (
+            {state.status === 'ready' && state.rows.length > 0 && (
                 <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-                    {state.pickups.map((pickup) => (
+                    {state.rows.map((pickup) => (
                         <li key={pickup.container_id} className="py-3 first:pt-0 last:pb-0">
                             <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                                 {pickup.lab_name} · {pickup.label}

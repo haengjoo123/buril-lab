@@ -7,7 +7,7 @@
 //     (existing exports; without --cache the cache is read from Staging when the keys are set)
 //
 // Evidence: the golden set first, then Staging's chemical_enrichment_cache (`cas:<CAS>`, read only).
-// Output: output/ai-draft-waste-comparison/{mismatches,held,no-verified-evidence}.csv, summary.json,
+// Output: output/ai-draft-waste-comparison/{mismatches,held,no-verified-evidence,conditional-by-matrix}.csv, summary.json,
 //         plus drafts.json / enrichment-cache.json when they were exported here.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

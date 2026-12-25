@@ -1,4 +1,4 @@
-import type { SolventClass, SolutionContext } from '../types';
+import type { SolventClass } from '../types';
 import { searchChemical } from '../services/searchService';
 import { parseFormula } from './chemicalAnalyzer';
 
@@ -13,7 +13,6 @@ export interface CustomSolventResolution {
     solventClass: SolventClass;
     solventName?: string;
     isSolventVerified: boolean;
-    solventResolution: SolutionContext['solventResolution'];
     solventCasNumber?: string;
     solventMolecularFormula?: string;
 }
@@ -166,7 +165,6 @@ export async function resolveCustomOrganicSolvent(input: string): Promise<Custom
         return {
             solventClass: 'organic_unknown',
             isSolventVerified: false,
-            solventResolution: 'unresolved',
         };
     }
 
@@ -176,7 +174,6 @@ export async function resolveCustomOrganicSolvent(input: string): Promise<Custom
             solventClass: localMatch.solventClass,
             solventName: localMatch.name,
             isSolventVerified: true,
-            solventResolution: 'local_dictionary',
             solventCasNumber: localMatch.casNumber,
             solventMolecularFormula: localMatch.molecularFormula,
         };
@@ -188,7 +185,6 @@ export async function resolveCustomOrganicSolvent(input: string): Promise<Custom
             solventClass: 'organic_unknown',
             solventName: trimmedInput,
             isSolventVerified: false,
-            solventResolution: 'unresolved',
         };
     }
 
@@ -199,7 +195,6 @@ export async function resolveCustomOrganicSolvent(input: string): Promise<Custom
         solventClass,
         solventName: externalMatch.name || trimmedInput,
         isSolventVerified: isVerifiedOrganicSolvent,
-        solventResolution: isVerifiedOrganicSolvent ? 'external_lookup' : 'unresolved',
         solventCasNumber: externalMatch.casNumber,
         solventMolecularFormula: externalMatch.molecularFormula,
     };

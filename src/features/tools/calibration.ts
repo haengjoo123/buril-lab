@@ -1,3 +1,4 @@
+import { summarize } from "./geometry";
 export type Point = { x: number; y: number; excluded?: boolean };
 /**
  * "hill" rises with x and "hill-decreasing" falls. Both are the
@@ -10,7 +11,6 @@ export type Model =
   | "hill"
   | "hill-decreasing";
 export interface Fit {
-  model: Model;
   /**
    * linear and origin: [slope, intercept]; exponential: [a, b] of a · exp(bx);
    * both Hill models: [bottom, top, K, n], with K the x at half height.
@@ -95,9 +95,9 @@ export function fitCalibration(points: Point[], model: Model): Fit {
     inverse: (y: number) => number,
     equation: string;
   const fmt = (v: number) => Number(v.toPrecision(6));
+  const xm = p.reduce((s, v) => s + v.x, 0) / p.length;
   if (!hill) {
     const ys = p.map((v) => (model === "exponential" ? Math.log(v.y) : v.y)),
-      xm = p.reduce((s, v) => s + v.x, 0) / p.length,
       ym = ys.reduce((s, v) => s + v, 0) / p.length;
     const xx = p.reduce(
       (s, v) => s + (model === "origin" ? v.x : v.x - xm) ** 2,
@@ -140,13 +140,7 @@ export function fitCalibration(points: Point[], model: Model): Fit {
     // the falling model only mirrors the x axis going in and K coming out.
     const direction = model === "hill" ? 1 : -1;
     if (
-      direction *
-        p.reduce(
-          (sum, v) =>
-            sum +
-            (v.x - p.reduce((s, q) => s + q.x, 0) / p.length) * (v.y - mean),
-          0
-        ) <=
+      direction * p.reduce((sum, v) => sum + (v.x - xm) * (v.y - mean), 0) <=
       0
     )
       throw Error(
@@ -161,10 +155,14 @@ export function fitCalibration(points: Point[], model: Model): Fit {
       y: (v.y - lo) / range,
     }));
     const mid = normalized[Math.floor(p.length / 2)].x;
-    const f = (q: number[], x: number) =>
-      q[0] + Math.exp(q[1]) * logistic(Math.exp(q[3]) * (x - q[2]));
-    const loss = (q: number[]) =>
-      normalized.reduce((s, v) => s + (f(q, v.x) - v.y) ** 2, 0);
+    const loss = (q: number[]) => {
+      const span = Math.exp(q[1]),
+        n = Math.exp(q[3]);
+      return normalized.reduce(
+        (s, v) => s + (q[0] + span * logistic(n * (v.x - q[2])) - v.y) ** 2,
+        0
+      );
+    };
     let best: number[] | null = null,
       bestLoss = Infinity;
     for (const slope of [0.3, 1, 3])
@@ -174,22 +172,24 @@ export function fitCalibration(points: Point[], model: Model): Fit {
         Math.max(...normalized.map((v) => v.x)),
       ]) {
         let q = [-0.05, Math.log(1.1), k, Math.log(slope)],
+          // Always the loss at `q`.
+          current = loss(q),
           lambda = 0.001,
           converged = false;
         for (let iter = 0; iter < 300; iter++) {
           const a = Array.from({ length: 4 }, () => [0, 0, 0, 0]),
-            b = [0, 0, 0, 0];
+            b = [0, 0, 0, 0],
+            span = Math.exp(q[1]),
+            n = Math.exp(q[3]);
           for (const v of normalized) {
-            const sig = logistic(Math.exp(q[3]) * (v.x - q[2])),
-              span = Math.exp(q[1]),
-              n = Math.exp(q[3]),
+            const sig = logistic(n * (v.x - q[2])),
               d = [
                 1,
                 span * sig,
                 -span * sig * (1 - sig) * n,
                 span * sig * (1 - sig) * n * (v.x - q[2]),
               ],
-              r = v.y - f(q, v.x);
+              r = v.y - (q[0] + span * sig);
             for (let i = 0; i < 4; i++) {
               b[i] += d[i] * r;
               for (let j = 0; j < 4; j++) a[i][j] += d[i] * d[j];
@@ -209,22 +209,22 @@ export function fitCalibration(points: Point[], model: Model): Fit {
           const next = q.map((v, i) => v + step[i]);
           next[1] = Math.max(-10, Math.min(10, next[1]));
           next[3] = Math.max(Math.log(0.01), Math.min(Math.log(100), next[3]));
-          const old = loss(q),
-            fresh = loss(next);
-          if (fresh < old) {
+          const fresh = loss(next);
+          if (fresh < current) {
+            const gain = current - fresh;
             q = next;
+            current = fresh;
             lambda = Math.max(1e-12, lambda / 3);
-            if (old - fresh < 1e-13 || Math.max(...step.map(Math.abs)) < 1e-8) {
+            if (gain < 1e-13 || Math.max(...step.map(Math.abs)) < 1e-8) {
               converged = true;
               break;
             }
           } else lambda *= 10;
           if (lambda > 1e14) break;
         }
-        const l = loss(q);
-        if (converged && Number.isFinite(l) && l < bestLoss) {
+        if (converged && Number.isFinite(current) && current < bestLoss) {
           best = q;
-          bestLoss = l;
+          bestLoss = current;
         }
       }
     if (!best) throw Error("Hill fit did not converge");
@@ -268,7 +268,6 @@ export function fitCalibration(points: Point[], model: Model): Fit {
   if (!Number.isFinite(sse)) throw Error("Non-finite fit");
   const parameters = parameterCount[model];
   return {
-    model,
     params,
     predict,
     inverse,
@@ -307,20 +306,8 @@ export function replicateGroups(points: Point[]): ReplicateGroup[] {
   }
   return [...groups]
     .sort((a, b) => a[0] - b[0])
-    .map(([x, ys]) => {
-      const mean = ys.reduce((s, y) => s + y, 0) / ys.length;
-      return {
-        x,
-        n: ys.length,
-        mean,
-        sd:
-          ys.length > 1
-            ? Math.sqrt(
-                ys.reduce((s, y) => s + (y - mean) ** 2, 0) / (ys.length - 1)
-              )
-            : null,
-      };
-    });
+    // Never null: a level exists only because it holds a finite value.
+    .map(([x, ys]) => ({ x, ...summarize(ys)! }));
 }
 
 /* ---- Pasted tables ---- */

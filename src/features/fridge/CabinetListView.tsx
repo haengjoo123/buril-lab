@@ -35,11 +35,9 @@ type CabinetListStats = {
     historyCount: number;
 };
 
-type CabinetActivityAction = ActivityActionType | 'update';
-
 type CabinetActivityFeedItem = {
     id: string;
-    actionType: CabinetActivityAction;
+    actionType: ActivityActionType;
     itemName: string;
     reason?: string;
     memo?: string;
@@ -75,12 +73,10 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     // Dialog State
     const [dialogConfig, setDialogConfig] = useState<{
         isOpen: boolean;
-        type: 'alert' | 'confirm' | 'prompt';
+        type: 'alert' | 'confirm';
         title: string;
         description?: string;
-        inputValue?: string;
-        inputPlaceholder?: string;
-        onConfirm?: (val?: string) => void;
+        onConfirm?: () => void;
         confirmText?: string;
         isDestructive?: boolean;
     }>({
@@ -110,6 +106,14 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     const activityRequestRef = useRef(0);
     const inventoryRequestRef = useRef(0);
 
+    const beginRequest = (counter: React.RefObject<number>) => {
+        const token: LabRequestToken = { generation: ++counter.current, labId: currentLabId };
+        return {
+            labId: token.labId,
+            isCurrent: () => canCommitLabRequest(token, counter.current, useLabStore.getState().currentLabId),
+        };
+    };
+
     const closeDialog = () => setDialogConfig(prev => ({ ...prev, isOpen: false }));
     const closeFormDialog = () => setFormDialogConfig(prev => ({ ...prev, isOpen: false }));
     const closeImageMenu = () => setImageMenu(prev => ({ ...prev, isOpen: false }));
@@ -119,21 +123,13 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     const [inventoryModal, setInventoryModal] = useState<{
         isOpen: boolean;
         cabinetName: string;
-        items: { name: string; shelfLevel: number; template: string; capacity?: string; expiryDate?: string; manufacturerDateType?: 'expiry' | 'minimum_shelf_life' | 'unlabeled' }[];
+        items: { name: string; shelfLevel: number; capacity?: string; expiryDate?: string; manufacturerDateType?: 'expiry' | 'minimum_shelf_life' | 'unlabeled' }[];
         isLoading: boolean;
     }>({ isOpen: false, cabinetName: '', items: [], isLoading: false });
 
     const handleInventory = async (e: React.MouseEvent, cabinet: Cabinet) => {
         e.stopPropagation();
-        const token: LabRequestToken = {
-            generation: ++inventoryRequestRef.current,
-            labId: currentLabId,
-        };
-        const isCurrentRequest = () => canCommitLabRequest(
-            token,
-            inventoryRequestRef.current,
-            useLabStore.getState().currentLabId,
-        );
+        const { isCurrent: isCurrentRequest } = beginRequest(inventoryRequestRef);
         setInventoryModal({ isOpen: true, cabinetName: cabinet.name, items: [], isLoading: true });
         try {
             const { shelves } = await cabinetService.getCabinetDetails(cabinet.id);
@@ -142,7 +138,6 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
                 shelf.items.map(item => ({
                     name: item.name,
                     shelfLevel: shelf.level,
-                    template: item.template,
                     capacity: item.capacity,
                     expiryDate: item.expiryDate,
                     manufacturerDateType: item.manufacturerDateType,
@@ -194,7 +189,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
         const afterActionType = getTextField(log.after_data, ['action_type']);
         const beforeName = getTextField(log.before_data, ['name', 'item_name']);
         const afterName = getTextField(log.after_data, ['name', 'item_name']);
-        const actionType: CabinetActivityAction = afterActionType === 'clear_all'
+        const actionType: ActivityActionType = afterActionType === 'clear_all'
             ? 'clear_all'
             : log.action === 'create'
                 ? 'add'
@@ -224,15 +219,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     };
 
     const loadCabinetActivityFeed = async (cabinetId: string) => {
-        const token: LabRequestToken = {
-            generation: ++activityRequestRef.current,
-            labId: currentLabId,
-        };
-        const isCurrentRequest = () => canCommitLabRequest(
-            token,
-            activityRequestRef.current,
-            useLabStore.getState().currentLabId,
-        );
+        const { isCurrent: isCurrentRequest } = beginRequest(activityRequestRef);
         setIsActivityFeedLoading(true);
         try {
             const [activityRes, auditRes] = await Promise.allSettled([
@@ -277,12 +264,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
         }
     };
 
-    const loadCabinetStats = async (cabinetIds: string[], token: LabRequestToken) => {
-        const isCurrentRequest = () => canCommitLabRequest(
-            token,
-            listRequestRef.current,
-            useLabStore.getState().currentLabId,
-        );
+    const loadCabinetStats = async (cabinetIds: string[], isCurrentRequest: () => boolean) => {
         if (cabinetIds.length === 0) {
             if (isCurrentRequest()) setCabinetStats({});
             return;
@@ -293,21 +275,19 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
             return acc;
         }, {});
 
+        // Counted by the database: a response never holds more than 1,000 rows, too few to count them here.
+        const countPerCabinet = async (table: 'cabinet_items' | 'cabinet_activity_logs') => {
+            const query = supabase.from('cabinets').select(`id, rows:${table}(count)`);
+            const { data, error } = await (currentLabId ? query.eq('lab_id', currentLabId) : query.is('lab_id', null));
+            if (error) throw error;
+            return data as unknown as { id: string; rows: { count: number }[] }[];
+        };
+
         // The two counts are independent: load them together, each with its own failure handling.
         const loadInventoryCounts = async () => {
             try {
-                const { data, error } = await supabase
-                    .from('cabinet_items')
-                    .select('cabinet_id')
-                    .in('cabinet_id', cabinetIds);
-
-                if (error) throw error;
-
-                (data || []).forEach((row) => {
-                    const cabinetId = row.cabinet_id;
-                    if (cabinetId && nextStats[cabinetId]) {
-                        nextStats[cabinetId].inventoryCount += 1;
-                    }
+                (await countPerCabinet('cabinet_items')).forEach(({ id, rows }) => {
+                    if (nextStats[id]) nextStats[id].inventoryCount = rows[0].count;
                 });
             } catch (err) {
                 console.error('Failed to load cabinet inventory counts:', err);
@@ -316,18 +296,8 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
 
         const loadHistoryCounts = async () => {
             try {
-                const { data, error } = await supabase
-                    .from('cabinet_activity_logs')
-                    .select('cabinet_id')
-                    .in('cabinet_id', cabinetIds);
-
-                if (error) throw error;
-
-                (data || []).forEach((row) => {
-                    const cabinetId = row.cabinet_id;
-                    if (cabinetId && nextStats[cabinetId]) {
-                        nextStats[cabinetId].historyCount += 1;
-                    }
+                (await countPerCabinet('cabinet_activity_logs')).forEach(({ id, rows }) => {
+                    if (nextStats[id]) nextStats[id].historyCount = rows[0].count;
                 });
             } catch (err) {
                 console.error('Failed to load cabinet history counts:', err);
@@ -340,32 +310,24 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
     };
 
     const loadCabinets = async () => {
-        const token: LabRequestToken = {
-            generation: ++listRequestRef.current,
-            labId: currentLabId,
-        };
-        const isCurrentRequest = () => canCommitLabRequest(
-            token,
-            listRequestRef.current,
-            useLabStore.getState().currentLabId,
-        );
+        const { labId, isCurrent: isCurrentRequest } = beginRequest(listRequestRef);
         try {
             setIsLoading(true);
             setError(null);
             const data = await cabinetService.getCabinets();
             if (!isCurrentRequest()) return;
             setCabinets(data);
-            setLoadedLabId(token.labId);
+            setLoadedLabId(labId);
             setIsLoading(false);
             // The list is usable now; counts fill in when they arrive.
-            void loadCabinetStats(data.map((cabinet) => cabinet.id), token);
+            void loadCabinetStats(data.map((cabinet) => cabinet.id), isCurrentRequest);
         } catch (err) {
             if (!isCurrentRequest()) return;
             console.error(err);
             setCabinets([]);
             setError(t('cabinet_list_load_error'));
             setCabinetStats({});
-            setLoadedLabId(token.labId);
+            setLoadedLabId(labId);
         } finally {
             if (isCurrentRequest()) setIsLoading(false);
         }
@@ -964,15 +926,10 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
                 title={dialogConfig.title}
                 description={dialogConfig.description}
                 type={dialogConfig.type}
-                inputValue={dialogConfig.inputValue}
-                onInputChange={(val) => setDialogConfig(prev => ({ ...prev, inputValue: val }))}
-                inputPlaceholder={dialogConfig.inputPlaceholder}
                 isDestructive={dialogConfig.isDestructive}
                 confirmText={dialogConfig.confirmText}
                 // Alerts have no onConfirm: their only button must close them.
-                onConfirm={dialogConfig.onConfirm
-                    ? () => dialogConfig.onConfirm?.(dialogConfig.inputValue)
-                    : closeDialog}
+                onConfirm={dialogConfig.onConfirm ?? closeDialog}
             />
 
             <CabinetFormDialog

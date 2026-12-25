@@ -6,15 +6,13 @@ interface SparklineProps {
   label: string
   width?: number
   height?: number
-  /** Tailwind text color class; the line uses currentColor. */
-  className?: string
 }
 
 /** Tiny trend line without a chart library. */
-export function Sparkline({ values, label, width = 96, height = 28, className = 'text-blue-600' }: SparklineProps) {
+export function Sparkline({ values, label, width = 96, height = 28 }: SparklineProps) {
   const points = sparklinePoints(values, width, height)
   return (
-    <span role="img" aria-label={label} className={`inline-flex ${className}`}>
+    <span role="img" aria-label={label} className="inline-flex text-blue-600">
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
         {points && (
           <polyline

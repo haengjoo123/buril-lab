@@ -1,6 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Menu, Settings, ShoppingBag } from 'lucide-react';
-import logo from '../assets/burillab_app_icon.png';
 import { useTranslation } from 'react-i18next';
 import { LabContextSwitcher } from './LabContextSwitcher';
 import { DesktopSideNav } from './DesktopSideNav';
@@ -22,14 +21,14 @@ interface MainLayoutProps {
     onLoginClick?: () => void;
     activeTab?: AppTab;
     isAdmin?: boolean;
-    onTabClick?: (tab: AppTab) => void;
+    onTabClick: (tab: AppTab) => void;
     cartCount?: number;
-    onCartClick?: () => void;
+    onCartClick: () => void;
     /** Red "확인할 일" count in desktop navigation and the mobile menu. */
     adminAttentionCount?: number;
     recentSearches?: string[];
-    onRecentSearchClick?: (term: string) => void;
-    onRemoveRecentSearch?: (term: string) => void;
+    onRecentSearchClick: (term: string) => void;
+    onRemoveRecentSearch: (term: string) => void;
 }
 
 export const MainLayout: React.FC<MainLayoutProps> = ({
@@ -69,7 +68,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     const region = intersectRegion(layoutRegion, visibleViewport);
     const mode = navigationMode(layoutRegion.width);
     const isDesktopSearch = activeTab === 'search' && viewport.width >= 1024 && segments.length <= 1;
-    const showHeaderSettings = mode !== 'bottom' && (!isDesktopSearch || mode !== 'sidebar' || !onTabClick);
+    const showHeaderSettings = mode !== 'bottom' && (!isDesktopSearch || mode !== 'sidebar');
     const firstSegment = segments[0];
     const headerWidth = segments.length > 1 && canSpan
         ? firstSegment.width - navWidth : undefined;
@@ -77,25 +76,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     return (
         <div className="adaptive-shell fixed bg-gray-100 font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100"
             data-navigation={mode} style={{ left: region.x, top: region.y, width: region.width || '100%', height: region.height || '100dvh' }}>
-            {onTabClick && <DesktopSideNav activeTab={activeTab} isAdmin={isAdmin} onTabClick={onTabClick}
+            <DesktopSideNav activeTab={activeTab} isAdmin={isAdmin} onTabClick={onTabClick}
                 userEmail={userEmail} onSettingsClick={() => setIsSettingsOpen(true)} onLogoClick={onLogoClick}
-                adminAttentionCount={adminAttentionCount} />}
+                adminAttentionCount={adminAttentionCount} />
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-slate-900">
                 <div style={{ width: headerWidth }} className="shrink-0 min-w-0">
                     <header className="adaptive-header flex min-h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 dark:border-slate-800 dark:bg-slate-950">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
-                            {mode === 'bottom' && (onTabClick ? (
+                            {mode === 'bottom' && (
                                 <button ref={menuButtonRef} type="button" onClick={() => setIsMenuOpen(true)} aria-label={menuLabel}
                                     aria-expanded={isMenuOpen} aria-controls="mobile-navigation"
                                     className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
                                     <Menu className="h-6 w-6" />
                                     {isAdmin && adminAttentionCount > 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />}
                                 </button>
-                            ) : <button onClick={onLogoClick} aria-label={t('app_title')} className="shrink-0 min-h-11 min-w-11"><img src={logo} alt={t('app_logo_alt')} className="h-9 w-9 rounded-lg" /></button>)}
+                            )}
                             {!hideLabSwitcher && <LabContextSwitcher />}
                         </div>
                         <div className="flex shrink-0 items-center gap-2 pl-2">
-                            {(hasCartItems || isDesktopSearch || mode === 'bottom') && onCartClick && (
+                            {(hasCartItems || isDesktopSearch || mode === 'bottom') && (
                                 <button
                                     type="button"
                                     onClick={onCartClick}
@@ -157,7 +156,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                     </AdaptiveContentContext.Provider>
                 </div>
             </div>
-            {isMenuOpen && mode === 'bottom' && onTabClick && <MobileSideNav activeTab={activeTab} isAdmin={isAdmin} adminAttentionCount={adminAttentionCount} userEmail={userEmail} recentSearches={recentSearches} onTabClick={onTabClick} onRecentSearchClick={onRecentSearchClick} onRemoveRecentSearch={onRemoveRecentSearch} onSettingsClick={() => setIsSettingsOpen(true)} onClose={closeMenu} triggerRef={menuButtonRef} />}
+            {isMenuOpen && mode === 'bottom' && <MobileSideNav activeTab={activeTab} isAdmin={isAdmin} adminAttentionCount={adminAttentionCount} userEmail={userEmail} recentSearches={recentSearches} onTabClick={onTabClick} onRecentSearchClick={onRecentSearchClick} onRemoveRecentSearch={onRemoveRecentSearch} onSettingsClick={() => setIsSettingsOpen(true)} onClose={closeMenu} triggerRef={menuButtonRef} />}
             {isSettingsOpen && (
                 <Suspense fallback={null}>
                     <SettingsModal
@@ -165,7 +164,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                         userEmail={userEmail}
                         onSignOut={onSignOut}
                         onClose={() => setIsSettingsOpen(false)}
-                        feedbackSourceScreen={onTabClick ? activeTab : undefined}
+                        feedbackSourceScreen={activeTab}
                     />
                 </Suspense>
             )}

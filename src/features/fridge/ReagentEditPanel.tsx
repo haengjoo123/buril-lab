@@ -16,7 +16,7 @@ import {
 } from '../../services/inventoryService';
 import { auditService, type AuditLog } from '../../services/auditService';
 import type { ReagentTemplateType } from '../../types/fridge';
-import { CONTAINER_BASE_WIDTHS } from './ReagentItem';
+import { CONTAINER_BASE_WIDTHS } from '../../utils/reagentPlacementMetrics';
 import { getExpiryStatus, getExpiryBadgeClasses } from '../../utils/expiryStatus';
 import { classifyStoragePlacement, checkShelfCompatibility, getStorageGroupLabels, requiresLockedStorage } from '../../utils/storageCompatibilityChecker';
 import { isCabinetLockRulesEnabled, isRegulationBatchEnabled } from '../../config/featureFlags';
@@ -26,6 +26,7 @@ import { searchChemical } from '../../services/searchService';
 import { ReagentDateFields } from '../../components/ReagentDateFields';
 import { hasManufacturerDate, type ManufacturerDateType } from '../../utils/manufacturerDate';
 import { analyzeChemical, needsAiClassification } from '../../utils/chemicalAnalyzer';
+import { wrapTabFocus } from '../../utils/focusTrap';
 import { classifyChemicalWithAI } from '../../services/aiClassificationService';
 import { ResultCard } from '../../components/ResultCard';
 import type { AnalysisResult } from '../../types';
@@ -57,9 +58,9 @@ const REMOVE_FROM_CABINET_OPTION: { key: DisposalChoice; i18n: string; icon: Luc
 };
 
 const STORAGE_WARNING_PREVIEW_LIMIT = 3;
+const REAGENT_FOCUSABLE_SELECTOR = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface ReagentEditPanelProps {
-    variant?: 'floating' | 'desktop-aside';
     onStartWasteBatch?: (
         item: InventoryItem,
         options?: { reason?: WasteBatchDisposalReason },
@@ -67,7 +68,6 @@ interface ReagentEditPanelProps {
 }
 
 export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
-    variant = 'floating',
     onStartWasteBatch,
 }) => {
     const { t, i18n } = useTranslation();
@@ -138,6 +138,18 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
         }
         return null;
     }, [selectedReagentId, shelves]);
+    const storageCheck = React.useMemo(() => {
+        if (!selectedItem) return null;
+        const classification = classifyStoragePlacement(selectedItem);
+        const shelf = shelves.find(s => s.items.some(i => i.id === selectedItem.id));
+        return {
+            classification,
+            groupLabels: getStorageGroupLabels(classification.groups),
+            shelfWarnings: shelf
+                ? checkShelfCompatibility(shelf.items, shelf.dividers).filter(w => w.itemIds.includes(selectedItem.id))
+                : [],
+        };
+    }, [selectedItem, shelves]);
     // Same rule as the cabinet banner: only a cabinet recorded as having no lock is checked.
     const cabinetLocked = useFridgeStore(s => s.cabinetLocked);
     const checkLock = isCabinetLockRulesEnabled && cabinetLocked === false;
@@ -145,8 +157,8 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
         React.useMemo(() => [selectedItem?.casNo], [selectedItem?.casNo]),
         checkLock && isRegulationBatchEnabled,
     );
-    const needsLockedCabinet = Boolean(selectedItem && checkLock && requiresLockedStorage({
-        groups: classifyStoragePlacement(selectedItem).groups,
+    const needsLockedCabinet = Boolean(selectedItem && storageCheck && checkLock && requiresLockedStorage({
+        groups: storageCheck.classification.groups,
         hCodes: selectedItem.hCodes,
         regulatedLockRequired: isRegulatedLockRequired(selectedItem.casNo),
     }));
@@ -238,33 +250,12 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                 } else {
                     setSelectedReagentId(null);
                 }
-                return;
-            }
-
-            if (event.key !== 'Tab' || !panel || variant === 'desktop-aside') return;
-            const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
-                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-            ));
-            if (focusable.length === 0) {
-                event.preventDefault();
-                panel.focus();
-                return;
-            }
-
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
             }
         };
 
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [analysisResult, selectedReagentId, setSelectedReagentId, showDisposalView, showModalContent, variant]);
+    }, [analysisResult, selectedReagentId, setSelectedReagentId, showDisposalView, showModalContent]);
 
     useEffect(() => {
         if (!analysisResult) return;
@@ -282,25 +273,7 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                 return;
             }
             if (event.key !== 'Tab' || !dialog) return;
-
-            const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
-                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-            ));
-            if (focusable.length === 0) {
-                event.preventDefault();
-                dialog.focus();
-                return;
-            }
-
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
+            wrapTabFocus(event, dialog, REAGENT_FOCUSABLE_SELECTOR);
         };
 
         document.addEventListener('keydown', handleKeyDown);
@@ -510,11 +483,11 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
         setIsCopying(true);
         setCopyToastMessage(null);
 
-        let createdInventoryId: string | null = null;
+        let createdInventory: InventoryItem | null = null;
         let placedItemId: string | null = null;
 
         try {
-            const createdInventory = await inventoryService.createItem({
+            createdInventory = await inventoryService.createItem({
                 name: sourceItem.name,
                 brand: sourceItem.brand || undefined,
                 product_number: sourceItem.productNumber || undefined,
@@ -534,8 +507,6 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
             if (!createdInventory) {
                 throw new Error(t('cabinet_copy_failed'));
             }
-
-            createdInventoryId = createdInventory.id;
 
             const placed = placeReagentNear(sourcePlacementId, {
                 reagentId: createdInventory.id,
@@ -590,32 +561,9 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                 }
             }
 
-            if (createdInventoryId) {
+            if (createdInventory) {
                 try {
-                    await inventoryService.deleteItem({
-                        id: createdInventoryId,
-                        lab_id: null,
-                        user_id: null,
-                        name: sourceItem.name,
-                        brand: sourceItem.brand ?? null,
-                        product_number: sourceItem.productNumber ?? null,
-                        cas_number: sourceItem.casNo ?? null,
-                        quantity: 1,
-                        capacity: sourceItem.capacity ?? null,
-                        storage_type: 'cabinet',
-                        cabinet_id: cabinetId,
-                        storage_location_id: null,
-                        product_id: null,
-                        expiry_date: sourceItem.expiryDate ?? null,
-                        manufacturer_date_type: sourceItem.manufacturerDateType || 'unlabeled',
-                        received_date: sourceItem.receivedDate ?? null,
-                        opened_date: sourceItem.openedDate ?? null,
-                        memo: sourceItem.notes ?? null,
-                        remaining_percent: sourceItem.remaining_percent ?? null,
-                        created_at: '',
-                        updated_at: '',
-                        _source: 'inventory',
-                    });
+                    await inventoryService.deleteItem({ ...createdInventory, _source: 'inventory' });
                 } catch (rollbackError) {
                     console.error('Failed to rollback copied inventory row:', rollbackError);
                 }
@@ -670,9 +618,7 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
     };
 
 
-    const panelClassName = variant === 'desktop-aside'
-        ? 'relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none border-0 bg-white shadow-none dark:bg-slate-900'
-        : 'absolute left-1/2 top-2 z-30 flex max-h-[calc(100%-4.5rem)] w-[calc(100%-32px)] max-w-[320px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur animate-in slide-in-from-bottom duration-200 dark:border-slate-700 dark:bg-slate-900/95 dark:shadow-black/40';
+    const panelClassName = 'relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-none border-0 bg-white shadow-none dark:bg-slate-900';
     const labelClassName = 'text-xs font-medium text-slate-600 dark:text-slate-300';
     const iconLabelClassName = `${labelClassName} flex items-center gap-1`;
     const inputClassName = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500';
@@ -683,8 +629,7 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
             <div
                 ref={panelRef}
                 className={panelClassName}
-                role={variant === 'desktop-aside' ? 'region' : 'dialog'}
-                aria-modal={variant === 'desktop-aside' ? undefined : true}
+                role="region"
                 aria-labelledby="reagent-edit-panel-title"
                 tabIndex={-1}
             >
@@ -913,17 +858,9 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                         />
                                     </div>
                                 </div>
-                                {casSuggestion.shouldRenderCard && (
+                                {casSuggestion.cardState && (
                                     <CasSuggestionCard
-                                        state={
-                                            casSuggestion.state === 'checking'
-                                                ? 'checking'
-                                                : casSuggestion.state === 'suggestion'
-                                                    ? 'suggestion'
-                                                    : casSuggestion.state === 'applied'
-                                                        ? 'applied'
-                                                        : 'unavailable'
-                                        }
+                                        state={casSuggestion.cardState}
                                         suggestion={casSuggestion.state === 'applied' ? casSuggestion.appliedSuggestion : casSuggestion.suggestion}
                                         inputName={name}
                                         onApply={casSuggestion.applySuggestion}
@@ -962,10 +899,10 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                 </label>
                                 <div className="flex gap-1.5">
                                     {[
-                                        { level: 1, stage: 1, percent: 5, color: 'bg-red-500' },
-                                        { level: 1, stage: 2, percent: 30, color: 'bg-orange-500' },
-                                        { level: 2, stage: 3, percent: 60, color: 'bg-blue-500' },
-                                        { level: 2, stage: 4, percent: 100, color: 'bg-emerald-500' }
+                                        { stage: 1, percent: 5, color: 'bg-red-500' },
+                                        { stage: 2, percent: 30, color: 'bg-orange-500' },
+                                        { stage: 3, percent: 60, color: 'bg-blue-500' },
+                                        { stage: 4, percent: 100, color: 'bg-emerald-500' }
                                     ].map((item) => {
                                         const isSelected = (item.stage === 1 && remainingPercent <= 10) ||
                                             (item.stage === 2 && remainingPercent > 10 && remainingPercent <= 30) ||
@@ -984,11 +921,7 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                             >
                                                 <div className="relative w-full h-1 rounded-full bg-gray-300 dark:bg-gray-600 mb-0.5">
                                                     <div
-                                                        className={`absolute left-0 top-0 h-full rounded-full transition-all duration-300 ${isSelected ? 'bg-white' :
-                                                                item.stage === 1 ? 'bg-red-500' :
-                                                                    item.stage === 2 ? 'bg-orange-500' :
-                                                                        item.stage === 3 ? 'bg-blue-500' : 'bg-emerald-500'
-                                                            }`}
+                                                        className={`absolute left-0 top-0 h-full rounded-full transition-all duration-300 ${isSelected ? 'bg-white' : item.color}`}
                                                         style={{ width: `${item.percent}%` }}
                                                     />
                                                 </div>
@@ -1000,14 +933,10 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
                                     })}
                                 </div>
                                 <p className="text-3xs text-slate-500 dark:text-slate-400 h-3">
-                                    {(remainingPercent !== undefined) && (
-                                        <>
-                                            {remainingPercent <= 10 && t('inventory_remaining_stage_1_desc')}
-                                            {remainingPercent > 10 && remainingPercent <= 30 && t('inventory_remaining_stage_2_desc')}
-                                            {remainingPercent > 30 && remainingPercent <= 70 && t('inventory_remaining_stage_3_desc')}
-                                            {remainingPercent > 70 && t('inventory_remaining_stage_4_desc')}
-                                        </>
-                                    )}
+                                    {remainingPercent <= 10 && t('inventory_remaining_stage_1_desc')}
+                                    {remainingPercent > 10 && remainingPercent <= 30 && t('inventory_remaining_stage_2_desc')}
+                                    {remainingPercent > 30 && remainingPercent <= 70 && t('inventory_remaining_stage_3_desc')}
+                                    {remainingPercent > 70 && t('inventory_remaining_stage_4_desc')}
                                 </p>
                             </div>
 
@@ -1098,13 +1027,8 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
 
                             {/* Storage Compatibility Section */}
                             {(() => {
-                                const storageClassification = classifyStoragePlacement(selectedItem);
-                                const storageGroups = storageClassification.groups;
-                                const groupLabels = getStorageGroupLabels(storageGroups);
-                                const currentShelf = shelves.find(s => s.items.some(i => i.id === selectedReagentId));
-                                const shelfWarnings = currentShelf ? checkShelfCompatibility(currentShelf.items, currentShelf.dividers).filter(
-                                    w => w.itemIds.includes(selectedItem.id)
-                                ) : [];
+                                if (!storageCheck) return null;
+                                const { classification: storageClassification, groupLabels, shelfWarnings } = storageCheck;
                                 const visibleShelfWarnings = isStorageWarningsExpanded
                                     ? shelfWarnings
                                     : shelfWarnings.slice(0, STORAGE_WARNING_PREVIEW_LIMIT);

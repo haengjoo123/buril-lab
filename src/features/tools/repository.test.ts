@@ -13,6 +13,9 @@ const cloud = vi.hoisted(() => ({
   pulls: 0,
   purgeAvailable: true,
   removed: [] as string[],
+  fetched: [] as string[],
+  downloads: [] as (Blob | undefined)[],
+  downloadCalls: 0,
 }));
 vi.mock("../../services/supabaseClient", () => ({
   supabase: {
@@ -27,6 +30,13 @@ vi.mock("../../services/supabaseClient", () => ({
         remove: async (paths: string[]) => {
           cloud.removed.push(...paths);
           return { data: null, error: null };
+        },
+        download: async () => {
+          const data = cloud.downloads[cloud.downloadCalls++];
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return data
+            ? { data, error: null }
+            : { data: null, error: { message: "transfer failed" } };
         },
       }),
     },
@@ -65,17 +75,36 @@ vi.mock("../../services/supabaseClient", () => ({
       return { data: doc, error: null };
     },
     from: () => ({
-      select: () => ({
-        order: async () => ({
-          data: [...((cloud.pulls += 1), cloud.docs.values())].filter(
-            (d) => d.owner_id === cloud.owner
-          ),
-          error: null,
-        }),
-        eq: (_key: string, id: string) => ({
-          single: async () => ({ data: cloud.docs.get(id), error: null }),
-        }),
-      }),
+      select: (columns: string) => {
+        const rows = () =>
+          [...cloud.docs.values()].filter((d) => d.owner_id === cloud.owner);
+        return {
+          order: async () => {
+            cloud.pulls += 1;
+            return {
+              data:
+                columns === "*"
+                  ? rows()
+                  : rows().map(({ id, revision, updated_at }) => ({
+                      id,
+                      revision,
+                      updated_at,
+                    })),
+              error: null,
+            };
+          },
+          in: async (_key: string, ids: string[]) => {
+            cloud.fetched.push(...ids);
+            return {
+              data: rows().filter((d) => ids.includes(d.id)),
+              error: null,
+            };
+          },
+          eq: (_key: string, id: string) => ({
+            single: async () => ({ data: cloud.docs.get(id), error: null }),
+          }),
+        };
+      },
     }),
   },
 }));
@@ -120,6 +149,9 @@ beforeEach(async () => {
   cloud.pulls = 0;
   cloud.purgeAvailable = true;
   cloud.removed = [];
+  cloud.fetched = [];
+  cloud.downloads = [];
+  cloud.downloadCalls = 0;
   vi.stubGlobal("navigator", {
     get onLine() {
       return cloud.online;
@@ -504,6 +536,87 @@ describe("batched writes", () => {
     repo.close();
   });
 });
+describe("periodic pull", () => {
+  it("downloads only the documents that changed", async () => {
+    cloud.docs.set("a", serverDoc("a", "notes", { body: "a1" }, 1));
+    cloud.docs.set("b", serverDoc("b", "notes", { body: "b1" }, 1));
+    const repo = new ToolRepository("u1");
+    await repo.init();
+    expect(cloud.fetched).toEqual([]);
+    cloud.docs.set("b", serverDoc("b", "notes", { body: "b2" }, 2));
+    cloud.docs.set("c", serverDoc("c", "notes", { body: "c1" }, 1));
+    await repo.sync();
+    expect(cloud.fetched).toEqual(["b", "c"]);
+    expect(repo.items.map((row) => row.doc.data.body)).toEqual([
+      "a1",
+      "b2",
+      "c1",
+    ]);
+    await repo.sync();
+    expect(cloud.fetched).toEqual(["b", "c"]);
+    repo.close();
+    cloud.online = false;
+    const reopened = new ToolRepository("u1");
+    await reopened.init();
+    expect(reopened.items.map((row) => row.doc.data.body)).toEqual([
+      "a1",
+      "b2",
+      "c1",
+    ]);
+    reopened.close();
+  });
+  it("does not rewrite unchanged documents to the device", async () => {
+    cloud.docs.set("a", serverDoc("a", "notes", { body: "a" }, 1));
+    const repo = new ToolRepository("u1");
+    await repo.init();
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+    await repo.sync();
+    expect(put).not.toHaveBeenCalled();
+    cloud.docs.set("a", serverDoc("a", "notes", { body: "b" }, 2));
+    await repo.sync();
+    expect(put).toHaveBeenCalledTimes(1);
+    put.mockRestore();
+    repo.close();
+  });
+  it("fills the device again after its storage was cleared while the app is open", async () => {
+    cloud.docs.set("a", serverDoc("a", "notes", { body: "a" }, 1));
+    const repo = new ToolRepository("u1");
+    await repo.init();
+    await clearToolCache("u1");
+    await repo.sync();
+    repo.close();
+    cloud.online = false;
+    const reopened = new ToolRepository("u1");
+    await reopened.init();
+    expect(reopened.items.map((row) => row.doc.data.body)).toEqual(["a"]);
+    reopened.close();
+  });
+});
+describe("images from the server", () => {
+  const image = new Blob(["image"], { type: "image/png" });
+  it("shares one transfer between requests for the same image", async () => {
+    cloud.downloads = [image];
+    const repo = new ToolRepository("u1");
+    const both = await Promise.all([repo.getImage("i"), repo.getImage("i")]);
+    expect(both.map((blob) => blob.size)).toEqual([image.size, image.size]);
+    expect(cloud.downloadCalls).toBe(1);
+    repo.close();
+  });
+  it("lets a waiting request try again when the shared transfer fails", async () => {
+    cloud.downloads = [undefined, image];
+    const repo = new ToolRepository("u1");
+    const both = await Promise.allSettled([
+      repo.getImage("j"),
+      repo.getImage("j"),
+    ]);
+    expect(both.map((result) => result.status)).toEqual([
+      "rejected",
+      "fulfilled",
+    ]);
+    expect(cloud.downloadCalls).toBe(2);
+    repo.close();
+  });
+});
 describe("permanent delete", () => {
   const trashed = async (repo: ToolRepository, data = {}) => {
     // A second document made right after another waits for the follow-up
@@ -568,6 +681,9 @@ describe("permanent delete", () => {
         expect(repo.items.every((row) => row.status === "synced")).toBe(true),
       { timeout: 4000 }
     );
+    // The last save may still be finishing; a sync asked for meanwhile would
+    // join it instead of asking the server for the list.
+    await repo.sync({ pull: false });
     cloud.docs.delete(gone.id);
     await repo.sync();
     expect(repo.items.map((row) => row.doc.id)).toEqual([kept.id]);

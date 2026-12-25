@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bot, Loader2, Mic, Square, Volume2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -19,13 +19,21 @@ function createIdleDotTrail(): number[] {
   return Array.from({ length: VOICE_ACTIVITY_DOT_COUNT }, () => 0)
 }
 
-const IDLE_DOT_TRAIL = createIdleDotTrail()
+/** Loudness of the current input sample (0 to 1), with more weight on the first bands. */
+function currentInputLevel(): number {
+  const { recordingLevels } = useVoiceAgentStore.getState()
+  const totalLevel = recordingLevels.reduce((sum, level, index) => {
+    const weight = index < 6 ? 1.2 : 0.85
+    return sum + level * weight
+  }, 0)
+
+  return Math.min(1, totalLevel / Math.max(1, recordingLevels.length))
+}
 
 export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetProps) {
   const { t } = useTranslation()
   const isOpen = useVoiceAgentStore((state) => state.isOpen)
   const status = useVoiceAgentStore((state) => state.status)
-  const recordingLevels = useVoiceAgentStore((state) => state.recordingLevels)
   const transcriptText = useVoiceAgentStore((state) => state.transcriptText)
   const resolvedText = useVoiceAgentStore((state) => state.resolvedText)
   const answerText = useVoiceAgentStore((state) => state.answerText)
@@ -33,14 +41,12 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
   const clarification = useVoiceAgentStore((state) => state.clarification)
   const isRecordingSupported = useVoiceAgentStore((state) => state.isRecordingSupported)
   const closeSheet = useVoiceAgentStore((state) => state.closeSheet)
-  const setContext = useVoiceAgentStore((state) => state.setContext)
   const startRecording = useVoiceAgentStore((state) => state.startRecording)
   const stopRecordingAndSubmit = useVoiceAgentStore((state) => state.stopRecordingAndSubmit)
   const stopSpeaking = useVoiceAgentStore((state) => state.stopSpeaking)
   const submitCorrection = useVoiceAgentStore((state) => state.submitCorrection)
   const cancelCurrentTurn = useVoiceAgentStore((state) => state.cancelCurrentTurn)
   const [dotTrail, setDotTrail] = useState<number[]>(() => createIdleDotTrail())
-  const latestLevelRef = useRef(0)
 
   const submitOptions: VoiceAgentSubmitOptions = {
     context: currentContext,
@@ -49,7 +55,6 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
   const isBusy = status === 'transcribing' || status === 'querying'
   const isRecording = status === 'recording'
   const isPlaying = status === 'playing'
-  const visibleDotTrail = isRecording ? dotTrail : IDLE_DOT_TRAIL
   const recordingAutoStopSeconds = Math.round(VOICE_RECORDING_MAX_DURATION_MS / 1000)
   const helperMessage = (() => {
     if (status === 'recording') {
@@ -67,10 +72,6 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
   })()
 
   useEffect(() => {
-    setContext(currentContext)
-  }, [currentContext, setContext])
-
-  useEffect(() => {
     if (!isOpen) return
 
     const handleEscape = (event: KeyboardEvent) => {
@@ -84,22 +85,10 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
   }, [closeSheet, isOpen])
 
   useEffect(() => {
-    const totalLevel = recordingLevels.reduce((sum, level, index) => {
-      const weight = index < 6 ? 1.2 : 0.85
-      return sum + level * weight
-    }, 0)
-
-    latestLevelRef.current = Math.min(1, totalLevel / Math.max(1, recordingLevels.length))
-  }, [recordingLevels])
-
-  useEffect(() => {
-    if (!isRecording) {
-      latestLevelRef.current = 0
-      return
-    }
+    if (!isRecording) return
 
     const timer = window.setInterval(() => {
-      const nextLevel = latestLevelRef.current
+      const nextLevel = currentInputLevel()
 
       setDotTrail((previousTrail) => [
         nextLevel,
@@ -173,9 +162,9 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
                     className="mt-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 shadow-sm"
                   >
                     <div className="flex items-center gap-1.5" aria-hidden="true">
-                      {visibleDotTrail.map((level, index) => {
-                        const previousLevel = visibleDotTrail[index - 1] ?? level
-                        const nextLevel = visibleDotTrail[index + 1] ?? 0
+                      {dotTrail.map((level, index) => {
+                        const previousLevel = dotTrail[index - 1] ?? level
+                        const nextLevel = dotTrail[index + 1] ?? 0
                         const smoothedLevel = Math.min(1, level * 0.62 + previousLevel * 0.24 + nextLevel * 0.14)
                         const ageFade = Math.max(0.58, 1 - index * 0.03)
 
@@ -209,7 +198,6 @@ export function VoiceAgentSheet({ currentContext, onUiAction }: VoiceAgentSheetP
                 }
 
                 setDotTrail(createIdleDotTrail())
-                latestLevelRef.current = 0
                 void startRecording(submitOptions)
               }}
               disabled={!isRecordingSupported || isBusy}

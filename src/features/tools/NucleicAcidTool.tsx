@@ -6,6 +6,7 @@ import {
   Select,
   CopyButton,
   ErrorMessage,
+  ToggleGroup,
   calculate,
   need,
   format,
@@ -13,6 +14,7 @@ import {
 } from "./ui";
 import {
   A260_FACTOR,
+  AVOGADRO,
   concentrationFromA260,
   copyNumber,
   ligationInsertMass,
@@ -76,7 +78,7 @@ export default function NucleicAcidTool() {
       return {
         pmol: amount,
         ng: nanograms(d.kind, length, amount),
-        copies: amount * 1e-12 * 6.02214076e23,
+        copies: amount * 1e-12 * AVOGADRO,
       };
     const ng = d.amountUnit === "µg" ? amount * 1000 : amount;
     return {
@@ -103,27 +105,17 @@ export default function NucleicAcidTool() {
   });
   return (
     <>
-      <div
+      <ToggleGroup
         className="tool-choice-grid"
-        role="group"
-        aria-label={t("계산 종류", "Calculation")}
-      >
-        {(
-          [
-            ["absorbance", t("흡광도 → 농도", "Absorbance → concentration")],
-            ["moles", t("질량 ↔ 몰", "Mass ↔ moles")],
-            ["ligation", t("라이게이션", "Ligation")],
-          ] as const
-        ).map(([mode, label]) => (
-          <button
-            key={mode}
-            aria-pressed={d.mode === mode}
-            onClick={() => set({ ...d, mode })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+        label={t("계산 종류", "Calculation")}
+        value={d.mode}
+        options={[
+          ["absorbance", t("흡광도 → 농도", "Absorbance → concentration")],
+          ["moles", t("질량 ↔ 몰", "Mass ↔ moles")],
+          ["ligation", t("라이게이션", "Ligation")],
+        ]}
+        onChange={(mode) => set({ ...d, mode })}
+      />
       {d.mode === "absorbance" && (
         <Panel>
           <div className="tool-grid">

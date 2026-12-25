@@ -18,6 +18,8 @@ import {
   csv,
   download,
   report,
+  svgCanvas,
+  canvasPng,
   ColorField,
   StoredNumberField,
   useExportName,
@@ -96,6 +98,24 @@ function anglePath(points: XY[]) {
     armB
   )}`;
 }
+/** The picture shrunk to at most 512 px, as colour matching reads it. */
+function samplePixels(image: HTMLImageElement, width: number, height: number) {
+  const ratio = Math.min(1, 512 / Math.max(width, height)),
+    canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const c = canvas.getContext("2d")!;
+  c.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return {
+    image,
+    width,
+    height,
+    ratio,
+    columns: canvas.width,
+    rows: canvas.height,
+    rgba: c.getImageData(0, 0, canvas.width, canvas.height).data,
+  };
+}
 export default function ImageTool({ gel = false }: { gel?: boolean }) {
   const ctx = useContext(ToolContext)!,
     t = useText(),
@@ -138,6 +158,8 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
     groupRef = useRef<SVGGElement>(null),
     drag = useRef<Drag | null>(null),
     imageRef = useRef<HTMLImageElement | null>(null),
+    // The pixels last read for a colour region, kept while the picture is the same.
+    sampled = useRef<ReturnType<typeof samplePixels> | null>(null),
     // What the last history entry was for: typing in one field adds to that
     // entry instead of making a new one for every character.
     group = useRef("");
@@ -182,6 +204,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
     return () => {
       alive = false;
       imageRef.current = null;
+      sampled.current = null;
       if (originalUrl) URL.revokeObjectURL(originalUrl);
     };
   }, [d.asset, ctx.repo]);
@@ -341,24 +364,27 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
       y: Math.max(0, Math.min(d.height, p.y)),
     };
   };
+  const readPixels = () => {
+    const image = imageRef.current;
+    if (!image) return null;
+    const last = sampled.current;
+    return last &&
+      last.image === image &&
+      last.width === d.width &&
+      last.height === d.height
+      ? last
+      : (sampled.current = samplePixels(image, d.width, d.height));
+  };
   const addColor = (p: XY) => {
-    const img = imageRef.current;
-    if (!img) return;
-    const ratio = Math.min(1, 512 / Math.max(d.width, d.height)),
-      canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(d.width * ratio));
-    canvas.height = Math.max(1, Math.round(d.height * ratio));
-    const c = canvas.getContext("2d")!;
-    c.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const rgba = c.getImageData(0, 0, canvas.width, canvas.height),
-      sample = c.getImageData(
-        Math.min(canvas.width - 1, Math.floor(p.x * ratio)),
-        Math.min(canvas.height - 1, Math.floor(p.y * ratio)),
-        1,
-        1
-      ).data,
-      rgb = [sample[0], sample[1], sample[2]],
-      coverage = colorCoverage(rgba.data, rgb, d.tolerance);
+    const read = readPixels();
+    if (!read) return;
+    const { ratio, columns, rows, rgba } = read,
+      at =
+        4 *
+        (Math.min(rows - 1, Math.floor(p.y * ratio)) * columns +
+          Math.min(columns - 1, Math.floor(p.x * ratio))),
+      rgb = [rgba[at], rgba[at + 1], rgba[at + 2]],
+      coverage = colorCoverage(rgba, rgb, d.tolerance);
     const shape: Shape = {
       id: crypto.randomUUID(),
       kind: "color",
@@ -651,12 +677,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
       : s.kind === "line"
       ? `${format(info.length)} ${unit}`
       : s.kind === "color"
-      ? `${format((s.fraction ?? 0) * 100)}% · ${format(
-          (s.areaFraction ?? s.fraction ?? 0) *
-            d.width *
-            d.height *
-            actualScale ** 2
-        )} ${unit}²`
+      ? `${format((s.fraction ?? 0) * 100)}% · ${format(colorArea(s))} ${unit}²`
       : s.kind === "text"
       ? s.text
       : s.kind === "angle"
@@ -778,22 +799,13 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
       entry && `${entry}:${selected}`
     );
   const updateColor = (color: string, tolerance: number, entry = "") => {
-    const image = imageRef.current;
-    if (!image || !selectedShape) return;
-    const ratio = Math.min(1, 512 / Math.max(d.width, d.height)),
-      canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(d.width * ratio));
-    canvas.height = Math.max(1, Math.round(d.height * ratio));
-    const c = canvas.getContext("2d")!;
-    c.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (!selectedShape) return;
+    const read = readPixels();
+    if (!read) return;
     const rgb = [1, 3, 5].map((start) =>
         parseInt(color.slice(start, start + 2), 16)
       ),
-      coverage = colorCoverage(
-        c.getImageData(0, 0, canvas.width, canvas.height).data,
-        rgb,
-        tolerance
-      );
+      coverage = colorCoverage(read.rgba, rgb, tolerance);
     editShape({ color, tolerance, ...coverage }, entry);
   };
   const splitSelected = () => {
@@ -949,26 +961,8 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
       clone
         .querySelectorAll("[data-handle], [data-preview]")
         .forEach((el) => el.remove());
-      const blob = new Blob([new XMLSerializer().serializeToString(clone)], {
-          type: "image/svg+xml",
-        }),
-        u = URL.createObjectURL(blob);
-      try {
-        const img = new Image();
-        img.src = u;
-        await img.decode();
-        const c = document.createElement("canvas");
-        c.width = sw;
-        c.height = sh;
-        const g = c.getContext("2d")!;
-        g.fillStyle = "white";
-        g.fillRect(0, 0, sw, sh);
-        g.drawImage(img, 0, 0, sw, sh);
-        const out = await new Promise<Blob | null>((r) => c.toBlob(r));
-        if (out) await download(out, exportName("png"), "image/png");
-      } finally {
-        URL.revokeObjectURL(u);
-      }
+      const out = await canvasPng(await svgCanvas(clone, sw, sh));
+      if (out) await download(out, exportName("png"), "image/png");
     } catch (e) {
       setError(String(e));
     }
@@ -1164,9 +1158,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
                   c.fillStyle = "#0f172a";
                   c.fillText("10 × 5 mm = 50 mm²", 80, 410);
                   c.fillText("r = 5 mm", 480, 440);
-                  const blob = await new Promise<Blob | null>((resolve) =>
-                    canvas.toBlob(resolve)
-                  );
+                  const blob = await canvasPng(canvas);
                   if (!blob) return;
                   const asset = await ctx.repo.putImage(ctx.doc.id, blob);
                   commit({
@@ -1947,10 +1939,10 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
             <MeasureStats groups={groups} />
           </Panel>
           <div className="tool-actions">
-            <button disabled={!url} onClick={exportPNG}>
+            <button onClick={exportPNG}>
               PNG
             </button>
-            <button disabled={!url} onClick={exportPDF}>
+            <button onClick={exportPDF}>
               PDF
             </button>
             <button onClick={exportCSV}>CSV</button>

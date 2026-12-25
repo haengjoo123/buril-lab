@@ -105,5 +105,3 @@ export const PH_CATALOG_SOURCE_MANIFEST = Object.freeze({
         manualReviewIsSupplementary: true,
     }),
 });
-
-export type PhCatalogSourceManifest = typeof PH_CATALOG_SOURCE_MANIFEST;

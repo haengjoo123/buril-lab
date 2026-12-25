@@ -15,7 +15,6 @@ interface DialogProps {
     inputPlaceholder?: string;
     // Buttons
     confirmText?: string;
-    cancelText?: string;
     onConfirm?: () => void;
     // Styling
     isDestructive?: boolean;
@@ -37,7 +36,6 @@ export function CustomDialog({
     onInputChange,
     inputPlaceholder,
     confirmText,
-    cancelText,
     onConfirm,
     isDestructive = false,
     isConfirmLoading = false,
@@ -47,10 +45,13 @@ export function CustomDialog({
 }: DialogProps) {
     const { t } = useTranslation();
     const dialogRef = useRef<HTMLDivElement>(null);
-    useAdaptiveDialog(dialogRef, () => { if (!(preventCloseWhileLoading && isConfirmLoading)) onClose(); }, isOpen);
+    const handleClose = () => {
+        if (preventCloseWhileLoading && isConfirmLoading) return;
+        onClose();
+    };
+    useAdaptiveDialog(dialogRef, handleClose, isOpen);
     const inputRef = useRef<HTMLInputElement>(null);
     const resolvedConfirmText = confirmText ?? t('btn_confirm');
-    const resolvedCancelText = cancelText ?? t('btn_cancel');
 
     useEffect(() => {
         if (isOpen && type === 'prompt') {
@@ -74,11 +75,6 @@ export function CustomDialog({
         }
         if (onConfirm) onConfirm();
         else onClose();
-    };
-
-    const handleClose = () => {
-        if (preventCloseWhileLoading && isConfirmLoading) return;
-        onClose();
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -157,7 +153,7 @@ export function CustomDialog({
                             className="flex-1 px-4 py-2.5 rounded-xl font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center justify-center gap-2"
                         >
                             <X className="w-4 h-4" />
-                            {resolvedCancelText}
+                            {t('btn_cancel')}
                         </button>
                     )}
                     <button

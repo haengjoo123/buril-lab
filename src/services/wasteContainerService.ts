@@ -10,6 +10,7 @@ import { supabase } from './supabaseClient';
 import { useLabStore } from '../store/useLabStore';
 import { isContainerPickupRequestsEnabled } from '../config/featureFlags';
 import type { WasteHazardFlag, WasteStreamCode } from '../types';
+import { asNumberOrNull, errorMessageOf } from '../utils/rowValues';
 
 export type WasteContainerStatus = 'active' | 'sealed' | 'collected';
 
@@ -118,24 +119,13 @@ const ERROR_PATTERNS: Array<[string, WasteContainerErrorCode]> = [
 /** Maps database errors raised by the container RPCs to a stable UI code. Other errors stay 'unknown'. */
 export function toWasteContainerError(error: unknown): WasteContainerError {
     if (error instanceof WasteContainerError) return error;
-    const message = error && typeof error === 'object' && 'message' in error
-        ? String((error as { message?: unknown }).message ?? '')
-        : String(error ?? '');
+    const message = errorMessageOf(error);
     const match = ERROR_PATTERNS.find(([pattern]) => message.includes(pattern));
     return new WasteContainerError(match ? match[1] : 'unknown', message || 'Waste container request failed.');
 }
 
 function asString(value: unknown): string | null {
     return typeof value === 'string' && value.length > 0 ? value : null;
-}
-
-function asNumber(value: unknown): number | null {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-    return null;
 }
 
 function asStatus(value: unknown): WasteContainerStatus {
@@ -156,7 +146,7 @@ export function normalizeWasteContainerRow(row: unknown): WasteContainer {
         streamCode: streamCode as WasteStreamCode,
         label,
         location: asString(record.location),
-        capacityMl: asNumber(record.capacity_ml),
+        capacityMl: asNumberOrNull(record.capacity_ml),
         status: asStatus(record.status),
         startedAt: asString(record.started_at) ?? '',
         sealedAt: asString(record.sealed_at),
@@ -306,7 +296,7 @@ function normalizeDepositRow(row: unknown): WasteContainerDeposit {
         createdAt: String(record.created_at || ''),
         handlerName: asString(record.handler_name),
         memo: asString(record.memo),
-        amountValue: asNumber(record.normalized_amount_value),
+        amountValue: asNumberOrNull(record.normalized_amount_value),
         amountUnit: unit,
         amountIsApproximate: Boolean(record.amount_is_approximate),
         amountIsUnknown: Boolean(record.amount_is_unknown),
@@ -315,13 +305,13 @@ function normalizeDepositRow(row: unknown): WasteContainerDeposit {
             .map((item) => {
                 const value = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
                 return {
-                    lineNumber: asNumber(value.line_number) ?? 0,
+                    lineNumber: asNumberOrNull(value.line_number) ?? 0,
                     chemicalName: String(value.chemical_name || ''),
                     casNumber: asString(value.cas_number),
                     hazardFlags: Array.isArray(value.hazard_flags)
                         ? value.hazard_flags.filter((flag): flag is WasteHazardFlag => typeof flag === 'string')
                         : [],
-                    solutionVolumeMl: asNumber(value.solution_volume_normalized_ml),
+                    solutionVolumeMl: asNumberOrNull(value.solution_volume_normalized_ml),
                 };
             })
             .sort((a, b) => a.lineNumber - b.lineNumber),
@@ -394,8 +384,8 @@ export async function fetchWasteContainerTotals(containerIds: string[]): Promise
         const id = asString(row.container_id);
         if (!id || !totals[id]) continue;
         totals[id] = {
-            depositCount: asNumber(row.deposit_count) ?? 0,
-            totalMl: asNumber(row.total_ml) ?? 0,
+            depositCount: asNumberOrNull(row.deposit_count) ?? 0,
+            totalMl: asNumberOrNull(row.total_ml) ?? 0,
             hasUnknownAmounts: Boolean(row.has_unknown_amounts),
         };
     }

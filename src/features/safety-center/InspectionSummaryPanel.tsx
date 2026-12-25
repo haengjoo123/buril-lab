@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { safetyCenterService } from '../../services/safetyCenterService';
 import { inspectionCopy } from '../dailyInspection/copy';
-import type { SafetyCenterInspectionSummary } from './types';
+import { useCenterRows } from './useCenterRows';
 
 interface InspectionSummaryPanelProps {
     centerId: string;
@@ -11,32 +11,12 @@ interface InspectionSummaryPanelProps {
 
 const PERIOD_DAYS = 30;
 
-type PanelState =
-    | { status: 'loading' }
-    | { status: 'failed' }
-    | { status: 'ready'; rows: SafetyCenterInspectionSummary[] };
+const loadSummary = (centerId: string) => safetyCenterService.getInspectionSummary(centerId, PERIOD_DAYS);
 
 /** Per-lab daily inspection counts for the labs a center may summarize. Item results stay in the lab. */
 export const InspectionSummaryPanel: React.FC<InspectionSummaryPanelProps> = ({ centerId, language }) => {
     const copy = inspectionCopy(language);
-    const [loaded, setLoaded] = useState<{ centerId: string; state: PanelState } | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        safetyCenterService.getInspectionSummary(centerId, PERIOD_DAYS)
-            .then((rows) => {
-                if (!cancelled) setLoaded({ centerId, state: { status: 'ready', rows } });
-            })
-            .catch((error) => {
-                console.error('Failed to load the inspection summary:', error);
-                if (!cancelled) setLoaded({ centerId, state: { status: 'failed' } });
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [centerId]);
-
-    const state: PanelState = loaded?.centerId === centerId ? loaded.state : { status: 'loading' };
+    const state = useCenterRows(centerId, loadSummary, 'Failed to load the inspection summary:');
 
     return (
         <section className="mb-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">

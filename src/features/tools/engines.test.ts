@@ -9,7 +9,6 @@ import { fitCalibration } from "./calibration";
 import {
   measure,
   ladderPositions,
-  colorFraction,
   colorCoverage,
 } from "./geometry";
 import {
@@ -22,7 +21,7 @@ import {
 } from "./format";
 import {
   exportICS,
-  importICS,
+  readICS,
   mergeImported,
   shiftAnchor,
   occurrences,
@@ -261,13 +260,6 @@ describe("image geometry", () => {
         0
       )
     ).toEqual({ fraction: 0.5, areaFraction: 1 / 3 });
-    expect(
-      colorFraction(
-        new Uint8ClampedArray([0, 255, 0, 255, 0, 255, 0, 0, 255, 0, 0, 255]),
-        [0, 255, 0],
-        0
-      )
-    ).toBe(0.5);
   });
 });
 describe("measurement and ladder geometry", () => {
@@ -357,7 +349,7 @@ describe("calendar interoperability", () => {
     reminderMinutes: 0,
   };
   it("round-trips supported ICS and recurrence exceptions", async () => {
-    const [back] = importICS(await exportICS([event]));
+    const [back] = readICS(await exportICS([event])).events;
     expect(back.title).toBe(event.title);
     expect(back.repeat).toBe("weekly");
     expect(
@@ -370,9 +362,9 @@ describe("calendar interoperability", () => {
   });
   it("rejects unsupported recurrence without changing the imported schedule", async () => {
     const ics = await exportICS([event]);
-    expect(() =>
-      importICS(ics.replace("FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO"))
-    ).toThrow("Unsupported recurrence");
+    expect(
+      readICS(ics.replace("FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO"))
+    ).toMatchObject({ events: [], skipped: [{ reason: "recurrence" }] });
   });
   it("steps one month at a time from the last day of a month", () => {
     expect(shiftAnchor(new Date(2026, 0, 31), "month", 1).getMonth()).toBe(1);
@@ -391,10 +383,10 @@ describe("calendar interoperability", () => {
       reminderMinutes: 15,
     };
     const ics = await exportICS([own]);
-    expect(importICS(ics)[0].id).toBe(own.id);
+    expect(readICS(ics).events[0].id).toBe(own.id);
     const merged = mergeImported(
       [own],
-      importICS(ics.replace("SUMMARY:", "SUMMARY:Moved "))
+      readICS(ics.replace("SUMMARY:", "SUMMARY:Moved ")).events
     );
     expect(merged).toHaveLength(1);
     expect(merged[0].title.startsWith("Moved ")).toBe(true);
@@ -404,8 +396,8 @@ describe("calendar interoperability", () => {
       `UID:${own.id}@burillab`,
       "UID:abc-123@example.org"
     );
-    const [first] = importICS(foreign),
-      [again] = importICS(foreign);
+    const [first] = readICS(foreign).events,
+      [again] = readICS(foreign).events;
     expect(first.id).toBe(again.id);
     expect(first.id).not.toBe(own.id);
     expect(mergeImported([own], [first])).toHaveLength(2);

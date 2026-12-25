@@ -294,7 +294,7 @@ function requireImmediateNextStep(workflow, firstStep, secondStep) {
   }
 }
 
-function requireFailClosedStep(workflow, stepName, allowedCondition = null) {
+function requireFailClosedStep(workflow, stepName) {
   const block = workflowStepBlock(workflow, stepName)
   if (/^\s*continue-on-error\s*:/m.test(block)) {
     throw new Error(`${stepName} must not allow continue-on-error.`)
@@ -313,14 +313,8 @@ function requireFailClosedStep(workflow, stepName, allowedCondition = null) {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.startsWith('if:'))
-  if (allowedCondition === null && conditions.length > 0) {
+  if (conditions.length > 0) {
     throw new Error(`${stepName} must be unconditional and must not define an if guard.`)
-  }
-  if (
-    allowedCondition !== null
-    && (conditions.length !== 1 || conditions[0] !== `if: ${allowedCondition}`)
-  ) {
-    throw new Error(`${stepName} must use only the exact condition: ${allowedCondition}`)
   }
   return block
 }
@@ -348,15 +342,6 @@ function runCommandsFromStep(block, stepName) {
 
 function requireExactRunCommands(workflow, stepName, expectedCommands) {
   const block = requireFailClosedStep(workflow, stepName)
-  const actual = runCommandsFromStep(block, stepName)
-  if (JSON.stringify(actual) !== JSON.stringify(expectedCommands)) {
-    throw new Error(`${stepName} must use only the exact approved commands in the approved order.`)
-  }
-  return block
-}
-
-function requireExactRunCommandsWithCondition(workflow, stepName, condition, expectedCommands) {
-  const block = requireFailClosedStep(workflow, stepName, condition)
   const actual = runCommandsFromStep(block, stepName)
   if (JSON.stringify(actual) !== JSON.stringify(expectedCommands)) {
     throw new Error(`${stepName} must use only the exact approved commands in the approved order.`)
@@ -1030,7 +1015,6 @@ export function verifyReleaseConfiguration({ productionRaw, stagingRaw, workflow
     'Recheck the signed Worker lease with ten minutes remaining for mutation',
     'CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_WORKER_EPHEMERAL_TOKEN }}',
     'Verify Staging storage backup remains exactly OFF before Worker deployment',
-    'Recheck Staging storage backup is exactly OFF at the mutation boundary',
     '"$GITHUB_WORKSPACE/node_modules/.bin/wrangler" kv key get runtime_config',
     '--config workers/storage-backup/wrangler.staging.jsonc',
     '--namespace-id "$BURILLAB_RUNTIME_CONFIG_KV_ID"',
@@ -1376,19 +1360,6 @@ export function verifyReleaseConfiguration({ productionRaw, stagingRaw, workflow
     'Create isolated temporary Worker secret file',
     ['node scripts/storage-backup-secret-file.mjs create'],
   )
-  for (const stepName of [
-    'Verify the explicitly requested Worker ephemeral token',
-    'Recheck that Staging still targets the current main tip before backup Worker deployment',
-    'Recheck trusted main quality before backup Worker deployment',
-    'Verify Staging storage backup remains exactly OFF before Worker deployment',
-    'Verify no unapproved Staging Worker secrets exist before deployment',
-    'Create isolated temporary Worker secret file',
-    'Deploy the OFF-only Staging storage backup Worker',
-    'Verify the active Staging storage backup Worker deployment',
-    'Verify Staging storage backup remains exactly OFF after Worker deployment',
-  ]) {
-    requireFailClosedStep(stagingWorkflow, stepName)
-  }
   for (const stepName of [
     'Verify the signed current ephemeral lease',
     'Verify the signed cumulative credential cleanup receipt',

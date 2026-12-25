@@ -104,22 +104,19 @@ const percent = (share: number) =>
   `${share >= 0.0995 || share === 0 ? Math.round(share * 100) : (share * 100).toFixed(1)}%`;
 
 /**
- * One whole split into parts, widths in proportion. The tall form prints each
- * part's share on its block where it fits and names the parts in a legend with
- * their amounts; the thin form carries no text and sits beside a list that
- * already gives the figures. More than six parts should be folded by the
- * caller (`foldParts`).
+ * One whole split into parts, widths in proportion. Each part's share is
+ * printed on its block where it fits, and a legend names the parts with their
+ * amounts. With more parts than there are colours the caller shows a `BarList`
+ * instead.
  */
 export function SegmentedBar({
   parts,
   text = format,
-  thin = false,
   label,
 }: {
   parts: Part[];
   /** Formats an amount for the legend and tooltip, including its unit. */
   text?: (value: number) => string;
-  thin?: boolean;
   /** What the whole is, for assistive technology. */
   label: string;
 }) {
@@ -133,12 +130,10 @@ export function SegmentedBar({
       .filter((part) => Number.isFinite(part.value) && part.value > 0),
     share = shares(shown.map((part) => part.value));
   if (!shown.length) return null;
-  const slotOf = (part: Part & { slot: Slot }) => part.slot;
   return (
     <>
       <div
         className="tool-chart-segments"
-        data-thin={thin ? "" : undefined}
         role="list"
         aria-label={label}
       >
@@ -147,7 +142,7 @@ export function SegmentedBar({
             key={`${part.label}-${index}`}
             role="listitem"
             tabIndex={0}
-            className={`tool-chart-seg tool-chart-fill-${slotOf(part)}`}
+            className={`tool-chart-seg tool-chart-fill-${part.slot}`}
             style={{ flex: `${share[index]} 1 0` }}
             aria-label={`${part.label} ${text(part.value)}, ${percent(
               share[index]
@@ -164,21 +159,19 @@ export function SegmentedBar({
             }
           >
             {/* Printed only where a short figure fits with room to spare. */}
-            {!thin && share[index] >= 0.14 && percent(share[index])}
+            {share[index] >= 0.14 && percent(share[index])}
           </span>
         ))}
       </div>
-      {!thin && (
-        <ul className="tool-chart-legend">
-          {shown.map((part, index) => (
-            <li key={`${part.label}-${index}`}>
-              <i className={`tool-chart-fill-${slotOf(part)}`} />
-              {part.label} <b>{text(part.value)}</b>
-              {share[index] < 0.14 && ` (${percent(share[index])})`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="tool-chart-legend">
+        {shown.map((part, index) => (
+          <li key={`${part.label}-${index}`}>
+            <i className={`tool-chart-fill-${part.slot}`} />
+            {part.label} <b>{text(part.value)}</b>
+            {share[index] < 0.14 && ` (${percent(share[index])})`}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
@@ -199,7 +192,7 @@ export function Meter({
   min?: number;
   /** The figure shown beside the label ("3 / 5", "02:15 left"). */
   text: string;
-  tone?: "accent" | "good" | "warning" | "critical";
+  tone?: "accent" | "good" | "critical";
   marks?: number[];
 }) {
   const position = (v: number) =>
@@ -235,20 +228,16 @@ export function Meter({
 export function BarList({
   rows,
   text = format,
-  max,
   label,
 }: {
   rows: { label: string; value: number; muted?: boolean; figure?: string }[];
   text?: (value: number) => string;
-  /** Scale end; defaults to the largest magnitude in the rows. */
-  max?: number;
   label: string;
 }) {
   const finite = rows.filter((row) => Number.isFinite(row.value));
   if (!finite.length) return null;
   const diverging = finite.some((row) => row.value < 0),
-    limit =
-      max ?? Math.max(...finite.map((row) => Math.abs(row.value)), 1e-12);
+    limit = Math.max(...finite.map((row) => Math.abs(row.value)), 1e-12);
   return (
     <div
       className="tool-chart-bars"
@@ -299,8 +288,6 @@ export type Series = {
   points: { x: number; y: number }[];
   /** "line" (default), "dots", or "both". */
   mark?: "line" | "dots" | "both";
-  /** A light wash under a single line. */
-  area?: boolean;
 };
 function useWidth(fallback: number) {
   const ref = useRef<HTMLDivElement>(null),
@@ -335,7 +322,6 @@ export function Plot({
   rules = [],
   marks = [],
   yDomain,
-  xDomain,
   yTicks: givenYTicks,
   xTicks: givenXTicks,
   zeroBased = false,
@@ -348,10 +334,9 @@ export function Plot({
   xText?: (value: number) => string;
   yText?: (value: number) => string;
   height?: number;
-  rules?: { axis: "x" | "y"; at: number; label?: string }[];
+  rules?: { at: number; label?: string }[];
   marks?: { x: number; y: number; label: string; slot?: Slot }[];
   yDomain?: [number, number];
-  xDomain?: [number, number];
   /**
    * Tick positions to use instead of round ones: for an axis that plots a
    * transformed value (a logarithm), where round positions are not round
@@ -371,12 +356,11 @@ export function Plot({
   const xs = [
       ...all.map((p) => p.x),
       ...marks.map((m) => m.x),
-      ...rules.filter((r) => r.axis === "x").map((r) => r.at),
     ],
     ys = [
       ...all.map((p) => p.y),
       ...marks.map((m) => m.y),
-      ...rules.filter((r) => r.axis === "y").map((r) => r.at),
+      ...rules.map((r) => r.at),
       ...(zeroBased ? [0] : []),
     ];
   const yTicks =
@@ -389,13 +373,9 @@ export function Plot({
     xTicks =
       givenXTicks && givenXTicks.length >= 2
         ? givenXTicks
-        : niceTicks(
-            xDomain?.[0] ?? Math.min(...xs),
-            xDomain?.[1] ?? Math.max(...xs),
-            width < 420 ? 4 : 6
-          );
-  const x0 = xDomain?.[0] ?? Math.min(...xs, xTicks[0]),
-    x1 = xDomain?.[1] ?? Math.max(...xs, xTicks[xTicks.length - 1]),
+        : niceTicks(Math.min(...xs), Math.max(...xs), width < 420 ? 4 : 6);
+  const x0 = Math.min(...xs, xTicks[0]),
+    x1 = Math.max(...xs, xTicks[xTicks.length - 1]),
     // Round ticks enclose the data by construction; given ones might not.
     explicit = !!givenYTicks && givenYTicks.length >= 2,
     y0 = explicit ? Math.min(yTicks[0], ...ys) : yTicks[0],
@@ -411,7 +391,6 @@ export function Plot({
     },
     px = scale(x0, x1, margin.left, width - margin.right),
     py = scale(y0, y1, height - margin.bottom, margin.top);
-  const visibleX = xTicks.filter((tick) => tick >= x0 && tick <= x1);
   // Every distinct x that has data, for the crosshair and the arrow keys.
   const stops = [...new Set(all.map((p) => p.x))].sort((a, b) => a - b);
   const readout =
@@ -489,7 +468,7 @@ export function Plot({
             </text>
           </g>
         ))}
-        {visibleX.map((tick) => (
+        {xTicks.map((tick) => (
           <text
             key={`x-${tick}`}
             x={px(tick)}
@@ -514,57 +493,32 @@ export function Plot({
             {yTitle}
           </text>
         )}
-        {rules.map((rule, index) =>
-          rule.axis === "y" ? (
-            <g key={`rule-${index}`}>
-              <line
-                className="tool-chart-rule"
-                x1={margin.left}
-                x2={width - margin.right}
-                y1={py(rule.at)}
-                y2={py(rule.at)}
-              />
-              {rule.label && (
-                <text
-                  className="tool-chart-label"
-                  x={width - margin.right}
-                  y={py(rule.at) - 5}
-                  textAnchor="end"
-                >
-                  {rule.label}
-                </text>
-              )}
-            </g>
-          ) : (
-            <g key={`rule-${index}`}>
-              <line
-                className="tool-chart-rule"
-                x1={px(rule.at)}
-                x2={px(rule.at)}
-                y1={margin.top}
-                y2={height - margin.bottom}
-              />
-              {rule.label && (
-                <text
-                  className="tool-chart-label"
-                  x={px(rule.at) + (px(rule.at) > width * 0.7 ? -5 : 5)}
-                  y={margin.top + 10}
-                  textAnchor={px(rule.at) > width * 0.7 ? "end" : "start"}
-                >
-                  {rule.label}
-                </text>
-              )}
-            </g>
-          )
-        )}
+        {rules.map((rule, index) => (
+          <g key={`rule-${index}`}>
+            <line
+              className="tool-chart-rule"
+              x1={margin.left}
+              x2={width - margin.right}
+              y1={py(rule.at)}
+              y2={py(rule.at)}
+            />
+            {rule.label && (
+              <text
+                className="tool-chart-label"
+                x={width - margin.right}
+                y={py(rule.at) - 5}
+                textAnchor="end"
+              >
+                {rule.label}
+              </text>
+            )}
+          </g>
+        ))}
         {series.map((s, index) => {
           const slot = slotOf(s, index),
             points = s.points.filter(
               (p) => Number.isFinite(p.x) && Number.isFinite(p.y)
             ),
-            outline = points
-              .map((p, i) => `${i ? "L" : "M"}${px(p.x)},${py(p.y)}`)
-              .join(" "),
             // The drawn line lifts its pen over points that have no value,
             // so a gap in the data is a gap in the line.
             path = s.points
@@ -581,14 +535,6 @@ export function Plot({
               .join(" ");
           return (
             <g key={s.name}>
-              {s.area && points.length > 1 && (
-                <path
-                  className={`tool-chart-area tool-chart-fill-${slot}`}
-                  d={`${outline} L${px(points[points.length - 1].x)},${py(
-                    y0
-                  )} L${px(points[0].x)},${py(y0)} Z`}
-                />
-              )}
               {s.mark !== "dots" && points.length > 1 && (
                 <path
                   className={`tool-chart-line tool-chart-stroke-${slot}`}

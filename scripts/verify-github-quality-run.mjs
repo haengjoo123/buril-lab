@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url'
+import { readBoundedJson } from './read-bounded-json.mjs'
 
 const MAX_RESPONSE_BYTES = 1024 * 1024
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/
@@ -81,39 +82,6 @@ export function findTrustedQualityRun(runs, {
   return run
 }
 
-async function readBoundedJson(response) {
-  const contentLength = Number(response.headers.get('content-length') || 0)
-  if (contentLength > MAX_RESPONSE_BYTES) throw new Error('GitHub quality-run response is too large.')
-  if (!response.body) throw new Error('GitHub quality-run response is empty.')
-
-  const reader = response.body.getReader()
-  const chunks = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) throw new Error('GitHub quality-run response is too large.')
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new Error('GitHub quality-run response is not JSON.')
-  }
-}
-
 export async function fetchTrustedQualityRun(environment = process.env, { now = Date.now() } = {}) {
   const token = environment.GITHUB_TOKEN?.trim()
   const repository = environment.GITHUB_REPOSITORY?.trim()
@@ -144,7 +112,7 @@ export async function fetchTrustedQualityRun(environment = process.env, { now = 
     signal: AbortSignal.timeout(10_000),
   })
   if (!response.ok) throw new Error(`GitHub quality-run lookup failed with HTTP ${response.status}.`)
-  const payload = await readBoundedJson(response)
+  const payload = await readBoundedJson(response, { label: 'GitHub quality-run', maxBytes: MAX_RESPONSE_BYTES })
   return findTrustedQualityRun(payload.workflow_runs, { repository, commitSha, now })
 }
 

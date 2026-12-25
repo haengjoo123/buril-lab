@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useDeferredValue, useMemo, useState } from 'react'
 import { CheckCircle2, Inbox, Loader2, Play, RefreshCw, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -7,8 +7,9 @@ import { EmptyState } from '../../components/EmptyState'
 import { useActionToast } from '../../components/admin/ActionToast'
 import { listFeedbackInbox, updateFeedbackStatus } from '../../services/feedbackAdminService'
 import type { FeedbackInboxItem, FeedbackSourceScreen, FeedbackStatus, FeedbackType } from '../../types/feedback'
+import { formatMediumDateTime } from '../../utils/dateText'
 import { OpsAccessNotice } from '../ops/OpsAccessNotice'
-import { getOpsAccessProblem, type OpsAccessProblem } from '../ops/opsAccess'
+import { useOperatorList } from '../ops/useOperatorList'
 import {
   DEFAULT_FEEDBACK_STATUS_FILTER,
   getFeedbackQuickActions,
@@ -37,21 +38,6 @@ function sourceScreenLabel(item: FeedbackInboxItem, t: (key: string) => string):
 /** Operator roles each request needs (functions/api/admin/feedback/_shared.ts OPERATOR_ACTIONS). */
 const LIST_ROLE = 'reader'
 const STATUS_ROLE = 'approver'
-
-interface ActionNotice {
-  problem: OpsAccessProblem
-  requiredRole?: string
-  /** Re-runs the refused action. Without it, retry reloads the list. */
-  retry?: () => void
-}
-
-/**
- * Sign-in and MFA hold for every call, so they replace the screen. A missing role or an overdue
- * monthly review of the approver role belongs to the status change: the list (reader) stays.
- */
-function replacesScreen(problem: OpsAccessProblem): boolean {
-  return problem.issue === 'signed_out' || problem.issue === 'mfa_required'
-}
 
 interface FeedbackInboxViewProps {
   /**
@@ -98,91 +84,20 @@ function getStatusBadgeClass(status: FeedbackStatus): string {
 export const FeedbackInboxView: React.FC<FeedbackInboxViewProps> = ({ onItemsChange }) => {
   const { t, i18n } = useTranslation()
   const { showToast, toastElement } = useActionToast({ appearance: 'light' })
-  const [items, setItems] = useState<FeedbackInboxItem[]>([])
-  /** The list after the latest change, ahead of the re-render, so changes that finish together build on each other. */
-  const itemsRef = useRef<FeedbackInboxItem[]>([])
-  const loadedAtRef = useRef(0)
-  /** Finished status changes so far, and the count at each item's latest one. */
-  const changeCountRef = useRef(0)
-  const changedAtRef = useRef(new Map<string, number>())
-  const onItemsChangeRef = useRef(onItemsChange)
-  const [isInitialLoading, setIsInitialLoading] = useState(true)
-  const [isRefreshing, setIsRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [screenProblem, setScreenProblem] = useState<OpsAccessProblem | null>(null)
-  const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null)
+  const {
+    items, isInitialLoading, isRefreshing, error, screenProblem, actionNotice, updatingById,
+    loadItems, changeStatus: sendStatusChange, reportActionError,
+  } = useOperatorList<FeedbackInboxItem, FeedbackStatus>({
+    fetchItems: listFeedbackInbox,
+    loadErrorMessage: t('cmp_feedback_admin_load_error', '개선 제안 목록을 불러오지 못했습니다.'),
+    onItemsChange,
+  })
   const [statusFilter, setStatusFilter] = useState<FeedbackStatusFilter>(DEFAULT_FEEDBACK_STATUS_FILTER)
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [keyword, setKeyword] = useState('')
-  /** Status each in-flight request is moving to, keyed by feedback id, so rows update independently. */
-  const [updatingById, setUpdatingById] = useState<Record<string, FeedbackStatus>>({})
-  const hasLoadedRef = useRef(false)
 
   const deferredKeyword = useDeferredValue(keyword)
   const locale = i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US'
-
-  useEffect(() => {
-    onItemsChangeRef.current = onItemsChange
-  }, [onItemsChange])
-
-  const commitItems = useCallback((next: FeedbackInboxItem[], share: boolean) => {
-    itemsRef.current = next
-    setItems(next)
-    // Also after the screen is gone: a change that finishes later must still reach the badges.
-    if (share) onItemsChangeRef.current?.(next, loadedAtRef.current)
-  }, [])
-
-  const loadItems = useCallback(async (mode: 'initial' | 'refresh' = 'refresh') => {
-    if (mode === 'initial') {
-      setIsInitialLoading(true)
-    } else {
-      setIsRefreshing(true)
-    }
-
-    setError(null)
-    const changesBefore = changeCountRef.current
-
-    try {
-      const listed = await listFeedbackInbox()
-      // A status change that finished while the list was on its way is newer than the list's copy of that item.
-      const current = new Map(itemsRef.current.map((item) => [item.id, item]))
-      const nextItems = changeCountRef.current === changesBefore
-        ? listed
-        : listed.map((item) => ((changedAtRef.current.get(item.id) ?? 0) > changesBefore ? current.get(item.id) ?? item : item))
-      loadedAtRef.current = Date.now()
-      commitItems(nextItems, true)
-      setScreenProblem(null)
-      setActionNotice(null)
-      hasLoadedRef.current = true
-    } catch (loadError) {
-      const problem = getOpsAccessProblem(loadError)
-      if (problem?.issue === 'rate_limited' && hasLoadedRef.current) {
-        // Keep the list the operator is working on; only this refresh was refused.
-        // A full-screen notice that is already showing switches to the wait message.
-        setScreenProblem((current) => (current ? problem : current))
-        setActionNotice({ problem })
-        return
-      }
-      if (problem) {
-        setScreenProblem(problem)
-        commitItems([], false)
-        return
-      }
-
-      setScreenProblem(null)
-      setError(t('cmp_feedback_admin_load_error', '개선 제안 목록을 불러오지 못했습니다.'))
-    } finally {
-      if (mode === 'initial') {
-        setIsInitialLoading(false)
-      } else {
-        setIsRefreshing(false)
-      }
-    }
-  }, [commitItems, t])
-
-  useEffect(() => {
-    void loadItems('initial')
-  }, [loadItems])
 
   const filteredItems = useMemo(() => {
     const normalizedKeyword = deferredKeyword.trim().toLowerCase()
@@ -239,52 +154,15 @@ export const FeedbackInboxView: React.FC<FeedbackInboxViewProps> = ({ onItemsCha
     { value: 'general', label: t('feedback_type_general') },
   ]), [t])
 
-  const formatDateTime = useCallback((value: string | null) => {
-    if (!value) return null
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(value))
-  }, [locale])
-
-  function reportActionError(actionError: unknown, retry: () => void) {
-    const problem = getOpsAccessProblem(actionError)
-    if (!problem) {
-      showToast(t('cmp_feedback_admin_update_error', '상태를 변경하지 못했습니다.'), { tone: 'error' })
-      return
-    }
-    if (replacesScreen(problem)) {
-      setScreenProblem(problem)
-      return
-    }
-    setActionNotice({
-      problem,
-      requiredRole: problem.issue === 'role_required' || problem.issue === 'review_required' ? STATUS_ROLE : undefined,
-      retry,
-    })
-  }
-
-  async function changeStatus(feedbackId: string, nextStatus: FeedbackStatus, retry: () => void): Promise<boolean> {
-    setUpdatingById((prev) => ({ ...prev, [feedbackId]: nextStatus }))
-
-    try {
-      const updatedItem = await updateFeedbackStatus(feedbackId, nextStatus)
-      changeCountRef.current += 1
-      changedAtRef.current.set(feedbackId, changeCountRef.current)
-      // Merge: the status API returns the table row, which has no list-only lab_name.
-      commitItems(itemsRef.current.map((item) => item.id === feedbackId ? { ...item, ...updatedItem } : item), true)
-      setActionNotice(null)
-      return true
-    } catch (updateError) {
-      reportActionError(updateError, retry)
-      return false
-    } finally {
-      setUpdatingById((prev) => {
-        const next = { ...prev }
-        delete next[feedbackId]
-        return next
-      })
-    }
+  function changeStatus(feedbackId: string, nextStatus: FeedbackStatus, retry: () => void) {
+    return sendStatusChange(
+      feedbackId,
+      nextStatus,
+      () => updateFeedbackStatus(feedbackId, nextStatus),
+      (updateError) => reportActionError(updateError, STATUS_ROLE, retry, () => {
+        showToast(t('cmp_feedback_admin_update_error', '상태를 변경하지 못했습니다.'), { tone: 'error' })
+      }),
+    )
   }
 
   async function undoStatusChange(feedbackId: string, previousStatus: FeedbackStatus) {
@@ -418,8 +296,8 @@ export const FeedbackInboxView: React.FC<FeedbackInboxViewProps> = ({ onItemsCha
       <div className="space-y-3">
         {filteredItems.map((item) => {
           const updatingStatus = updatingById[item.id]
-          const createdAt = formatDateTime(item.created_at)
-          const resolvedAt = formatDateTime(item.resolved_at)
+          const createdAt = formatMediumDateTime(item.created_at, locale)
+          const resolvedAt = item.resolved_at ? formatMediumDateTime(item.resolved_at, locale) : null
           const reporter = item.user_email || item.contact || t('cmp_feedback_admin_unknown_reporter', '알 수 없음')
           const screenLabel = sourceScreenLabel(item, t)
 
@@ -534,5 +412,3 @@ export const FeedbackInboxView: React.FC<FeedbackInboxViewProps> = ({ onItemsCha
     </div>
   )
 }
-
-export default FeedbackInboxView

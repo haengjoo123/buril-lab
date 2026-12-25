@@ -7,7 +7,6 @@ import type { ReagentHandlingDraft, ReagentHandlingDraftLookup } from '../utils/
 interface ReagentHandlingDraftPanelProps {
     casNumber?: string | null;
     name?: string | null;
-    className?: string;
 }
 
 function List({ items }: { items: string[] }) {
@@ -32,7 +31,7 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
  * (PubChem/KOSHA) section and always labelled as a draft. Text a reviewer
  * disputed is removed on the server. Renders nothing when no single draft matches.
  */
-export const ReagentHandlingDraftPanel: React.FC<ReagentHandlingDraftPanelProps> = ({ casNumber, name, className = '' }) => {
+export const ReagentHandlingDraftPanel: React.FC<ReagentHandlingDraftPanelProps> = ({ casNumber, name }) => {
     const { t } = useTranslation();
     const identity = `${casNumber || ''}|${name || ''}`;
     const [lookup, setLookup] = useState<{ identity: string; result: ReagentHandlingDraftLookup } | null>(null);
@@ -64,7 +63,7 @@ export const ReagentHandlingDraftPanel: React.FC<ReagentHandlingDraftPanelProps>
     return (
         <section
             aria-labelledby="ai-handling-draft-title"
-            className={`rounded-lg border border-dashed border-violet-300 bg-violet-50/40 p-3 text-left dark:border-violet-800 dark:bg-violet-950/20 ${className}`}
+            className="rounded-lg border border-dashed border-violet-300 bg-violet-50/40 p-3 text-left dark:border-violet-800 dark:bg-violet-950/20"
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 id="ai-handling-draft-title" className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
