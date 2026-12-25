@@ -56,10 +56,8 @@ const versionStatusTone: Record<SafetyCenterWastePolicyVersion['status'], string
 
 const formatDateTime = (value?: string | null): string => formatMediumDateTime(value, i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US');
 
-const linesToArray = (value: string): string[] => value
-  .split('\n')
-  .map((line) => line.trim())
-  .filter(Boolean);
+/** Kept as typed, so a new line or a space survives while editing; saving trims and drops blanks. */
+const linesToArray = (value: string): string[] => value.split('\n');
 
 const getLoadError = (): string =>
   i18n.t('wl_err_load');

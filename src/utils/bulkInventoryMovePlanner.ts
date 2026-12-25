@@ -1,5 +1,5 @@
 import type { ReagentPlacement, ReagentTemplateType, ShelfData } from '../types/fridge';
-import { createSlotOverlapTest } from './reagentPlacementMetrics';
+import { hasPlacementCollision } from './cabinetPlacementValidation';
 
 export interface BulkMovePlacementCandidate {
     itemId: string;
@@ -30,6 +30,7 @@ export interface BulkMovePlacementPlanItem {
 export function planBulkInventoryCabinetMove(input: {
     shelves: ShelfData[];
     cabinetWidth: number;
+    cabinetHeight: number;
     cabinetDepth: number;
     candidates: BulkMovePlacementCandidate[];
 }): BulkMovePlacementPlanItem[] | null {
@@ -59,12 +60,13 @@ export function planBulkInventoryCabinetMove(input: {
 
         let placement: BulkMovePlacement | null = null;
         for (const shelf of sortedShelves) {
-            const overlaps = createSlotOverlapTest(candidate, shelf.items, input.cabinetWidth, input.cabinetDepth);
             const startPosition = 2;
             const endPosition = 100 - candidate.width - 2;
             for (let position = startPosition; position <= endPosition; position += 2) {
                 for (const depthPosition of [50, 80, 20]) {
-                    if (!overlaps(position, depthPosition)) {
+                    if (!hasPlacementCollision(plannedShelves, input, {
+                        shelfId: shelf.id, position, width: candidate.width, depthPosition, template: candidate.template,
+                    })) {
                         placement = {
                             shelf_id: shelf.id,
                             template: candidate.template,

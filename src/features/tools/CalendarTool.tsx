@@ -551,7 +551,18 @@ export default function CalendarTool() {
                         `일정 ${events.length}개를 가져왔습니다.`,
                         `Events imported: ${events.length}.`
                       ),
-                      () => set((old) => ({ ...old, events: before }))
+                      () =>
+                        set((old) => {
+                          // Only what this import touched; later edits to other events stay.
+                          const imported = new Set(events.map((event) => event.id)),
+                            previous = new Map(before.map((event) => [event.id, event]));
+                          return {
+                            ...old,
+                            events: old.events
+                              .filter((event) => !imported.has(event.id) || previous.has(event.id))
+                              .map((event) => (imported.has(event.id) ? previous.get(event.id)! : event)),
+                          };
+                        })
                     );
                   }
                   setReport({
@@ -878,12 +889,19 @@ export default function CalendarTool() {
             ))}
             <button
               onClick={() => {
-                const before = d.events;
-                set({ ...d, events: before.filter((e) => e.id !== selected) });
+                const index = d.events.findIndex((e) => e.id === selected),
+                  removed = d.events[index];
+                set({ ...d, events: d.events.filter((e) => e.id !== selected) });
                 setSelected("");
                 offerUndo(
                   t("일정을 삭제했습니다.", "Event deleted."),
-                  () => set((old) => ({ ...old, events: before }))
+                  () =>
+                    set((old) => {
+                      if (!removed || old.events.some((e) => e.id === removed.id)) return old;
+                      const events = [...old.events];
+                      events.splice(Math.min(index, events.length), 0, removed);
+                      return { ...old, events };
+                    })
                 );
               }}
             >

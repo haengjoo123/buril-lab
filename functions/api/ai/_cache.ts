@@ -70,11 +70,11 @@ export async function writeAICache<T>(
   if (!supabase) return
 
   try {
-    const { error } = await supabase.from('ai_api_cache').insert({
+    const { error } = await supabase.from('ai_api_cache').upsert({
       api_type: apiType,
       cache_key: cacheKey,
       response_data: responseData,
-    })
+    }, { onConflict: 'api_type,cache_key' })
 
     if (error) {
       console.warn(`[AI Cache] Failed to write ${apiType}:`, error.message)

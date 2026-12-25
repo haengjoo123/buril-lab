@@ -62,7 +62,8 @@ export function getCategoryColor(category: string): string {
     if (lower.includes('비할로겐') || lower.includes('non-halogen') || lower.includes('non_halogen')) return 'bg-orange-500';
     if (lower.includes('할로겐') || lower.includes('halogen')) return 'bg-purple-500';
     if (lower.includes('유기') || lower.includes('organic')) return 'bg-orange-500';
-    if (lower.includes('산') || lower.includes('acid')) return 'bg-red-500';
+    // The "산" of "산화성" (oxidizing) is not an acid.
+    if (lower.replaceAll('산화', '').includes('산') || lower.includes('acid')) return 'bg-red-500';
     if (lower.includes('알칼리') || lower.includes('alkali')) return 'bg-blue-500';
     if (lower.includes('주의') || lower.includes('warn')) return 'bg-yellow-500';
     return 'bg-gray-400';

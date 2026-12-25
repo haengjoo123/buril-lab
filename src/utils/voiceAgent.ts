@@ -172,6 +172,12 @@ export function describeRemainingPercent(
       : 'Roughly 30 percent remains.'
   }
 
+  if (percent < 50) {
+    return language === 'ko'
+      ? '절반보다 조금 적게 남아 있어요.'
+      : 'A little less than half is left.'
+  }
+
   if (percent <= 70) {
     return language === 'ko'
       ? '아직 절반 이상 남아 있어요.'

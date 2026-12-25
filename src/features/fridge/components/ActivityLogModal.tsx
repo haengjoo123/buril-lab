@@ -41,11 +41,13 @@ export function ActivityLogModal({ isOpen, cabinetId, cabinetName, onClose }: Ac
 
     useEffect(() => {
         if (isOpen && cabinetId) {
+            let isCurrent = true;
             setIsLoading(true);
             Promise.allSettled([
                 cabinetService.getActivityLogs(cabinetId),
                 auditService.getCabinetAuditLogs(cabinetId)
             ]).then(([activityRes, auditRes]) => {
+                if (!isCurrent) return;
                 const unified: UnifiedLog[] = [];
 
                 if (activityRes.status === 'fulfilled') {
@@ -86,7 +88,10 @@ export function ActivityLogModal({ isOpen, cabinetId, cabinetName, onClose }: Ac
                 // Sort descending
                 unified.sort((a, b) => new Date(b.performed_at).getTime() - new Date(a.performed_at).getTime());
                 setLogs(unified);
-            }).finally(() => setIsLoading(false));
+            }).finally(() => {
+                if (isCurrent) setIsLoading(false);
+            });
+            return () => { isCurrent = false; };
         }
     }, [isOpen, cabinetId]);
 

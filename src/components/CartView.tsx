@@ -475,9 +475,9 @@ export const CartView: React.FC<CartViewProps> = ({
     );
     const hasInvalidNumericInput = hasInvalidConcentration || hasInvalidSolutionVolume;
     const requestClose = useCallback(() => {
-        if (hasInvalidConcentration && !window.confirm(t('waste_discard_invalid_concentration_confirm'))) return;
+        if (hasInvalidNumericInput && !window.confirm(t('waste_discard_invalid_concentration_confirm'))) return;
         onClose();
-    }, [hasInvalidConcentration, onClose, t]);
+    }, [hasInvalidNumericInput, onClose, t]);
     useEffect(() => {
         const back = (event: Event) => {
             if (event.defaultPrevented || (dialogRef.current && !isTopmostDialog(dialogRef.current))) return;
@@ -1081,8 +1081,8 @@ export const CartView: React.FC<CartViewProps> = ({
                         decisionStatus: decision.decisionStatus,
                         streamCode: decision.streamCode,
                         allowedActions: decision.allowedActions,
-                        blockingReasons: decision.blockingReasons.map(({ messageKey }) => messageKey),
-                        missingFields: decision.missingFields,
+                        blockingReasons: decision.blockingReasons.map(({ messageKey }) => t(messageKey as never)),
+                        missingFields: decision.missingFields.map((field) => t(MISSING_FIELD_KEYS[field] as never)),
                         policyVersion: decision.policyVersion,
                         ruleVersion: decision.ruleVersion,
                     },
@@ -1129,7 +1129,7 @@ export const CartView: React.FC<CartViewProps> = ({
     };
 
     const recordAction = async (handlingAction: HandlingAction) => {
-        if (!isOnline || isSaving || hasInvalidConcentration) return;
+        if (!isOnline || isSaving || hasInvalidNumericInput) return;
         const batchSnapshot = batch;
         const policySnapshot = policy;
         setIsSaving(true);
@@ -1247,7 +1247,8 @@ export const CartView: React.FC<CartViewProps> = ({
                 setSaveError(containerErrorMessage(containerError.code, i18n.language));
                 containerSelection.refresh();
             } else {
-                setSaveError(error instanceof Error ? error.message : t('waste_record_failed'));
+                console.error('Failed to record the waste batch:', error);
+                setSaveError(t('waste_record_failed'));
             }
         } finally {
             setIsSaving(false);
@@ -3073,7 +3074,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     )}
                     {saveError && (
                         <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-900 dark:bg-red-950/50 dark:text-red-100" role="alert">
-                            <span>{t('waste_record_failed')}</span>
+                            <span>{saveError}</span>
                             <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                         </div>
                     )}

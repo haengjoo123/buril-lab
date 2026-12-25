@@ -323,8 +323,12 @@ export class ToolRepository {
     this.items = this.items.map((i) => (i.doc.id === id ? item : i));
     this.emit();
     this.unwritten.add(id);
-    await this.scheduleWrite(immediate);
-    if (item.status !== "conflict" && !item.draft) this.requestSync(immediate);
+    try {
+      await this.scheduleWrite(immediate);
+    } finally {
+      // A full device must not also keep the change from the server.
+      if (item.status !== "conflict" && !item.draft) this.requestSync(immediate);
+    }
   }
   private scheduleWrite(immediate: boolean): Promise<void> {
     if (!this.pendingWrite) {
@@ -362,15 +366,17 @@ export class ToolRepository {
     clearTimeout(pending.timer);
     const ids = [...this.unwritten];
     this.unwritten.clear();
-    try {
-      for (const id of ids) {
-        const item = this.items.find((i) => i.doc.id === id);
+    let failure: { reason: unknown } | undefined;
+    for (const id of ids) {
+      const item = this.items.find((i) => i.doc.id === id);
+      try {
         if (item) await this.persist(item);
+      } catch (reason) {
+        failure ??= { reason };
       }
-      pending.resolve();
-    } catch (e) {
-      pending.reject(e);
     }
+    if (failure) pending.reject(failure.reason);
+    else pending.resolve();
   }
   /** Sends pending edits after a pause in editing. Edits only push. */
   private requestSync(immediate: boolean) {
@@ -444,7 +450,10 @@ export class ToolRepository {
     if (item.doc.revision === 0) return forget();
     if (!navigator.onLine) throw Error("Connect to delete permanently");
     // The server must know the document is in the trash before it will purge it.
-    if (item.dirty) await this.sync({ pull: false });
+    // A sync already running may have passed this document by, so ask again after it.
+    for (let pass = 0; pass < 2; pass += 1)
+      if (this.items.find((i) => i.doc.id === id)?.dirty)
+        await this.sync({ pull: false });
     if (this.items.find((i) => i.doc.id === id)?.dirty)
       throw Error("Connect to delete permanently");
     const image = item.doc.data.asset;
@@ -598,7 +607,10 @@ export class ToolRepository {
     try {
       const {
         data: { user },
+        error: authError,
       } = await supabase.auth.getUser();
+      if (this.closed) return;
+      if (authError && authError.name !== "AuthSessionMissingError") throw authError;
       if (this.closed || user?.id !== this.owner) return;
       for (const item of [...this.items]) {
         if (!item.dirty || item.draft) continue;

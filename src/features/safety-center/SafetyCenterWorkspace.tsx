@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -260,6 +260,7 @@ export function SafetyCenterWorkspace() {
   const [centers, setCenters] = useState<SafetyCenter[]>([]);
   const [activeCenterId, setActiveCenterId] = useState<string>('');
   const [candidates, setCandidates] = useState<SafetyCenterLabCandidate[]>([]);
+  const [labSearchResults, setLabSearchResults] = useState<SafetyCenterLabCandidate[] | null>(null);
   const [riskItems, setRiskItems] = useState<SafetyCenterRiskItem[]>([]);
   const [wasteLogs, setWasteLogs] = useState<SafetyCenterWasteLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<SafetyCenterAuditLog[]>([]);
@@ -293,7 +294,12 @@ export function SafetyCenterWorkspace() {
     }
   }, []);
 
+  const centerLoadSequence = useRef(0);
   const loadCenterData = useCallback(async (center: SafetyCenter | null) => {
+    const sequence = ++centerLoadSequence.current;
+    // An answer that arrives after another center was chosen must not replace its data.
+    const isCurrent = () => sequence === centerLoadSequence.current;
+    setLabSearchResults(null);
     if (!center) {
       setCandidates([]);
       setRiskItems([]);
@@ -319,7 +325,12 @@ export function SafetyCenterWorkspace() {
     // If the first group fails, its error is the one reported; do not leave this one unhandled.
     void approvedData?.catch(() => undefined);
 
-    const [nextMembers, nextExportLogs] = await basics;
+    const nextBasics = await basics.catch((err) => {
+      if (isCurrent()) throw err;
+      return null;
+    });
+    if (!nextBasics || !isCurrent()) return;
+    const [nextMembers, nextExportLogs] = nextBasics;
     setMembers(nextMembers);
     setExportLogs(nextExportLogs);
 
@@ -332,7 +343,12 @@ export function SafetyCenterWorkspace() {
       return;
     }
 
-    const [nextCandidates, nextRiskItems, nextWasteLogs, nextAuditLogs, nextRequests] = await approvedData;
+    const nextData = await approvedData.catch((err) => {
+      if (isCurrent()) throw err;
+      return null;
+    });
+    if (!nextData || !isCurrent()) return;
+    const [nextCandidates, nextRiskItems, nextWasteLogs, nextAuditLogs, nextRequests] = nextData;
 
     setCandidates(nextCandidates);
     setRiskItems(nextRiskItems);
@@ -613,11 +629,20 @@ export function SafetyCenterWorkspace() {
           />
         ) : activeSection === 'labs' ? (
           <LabsPage
-            candidates={candidates}
+            candidates={labSearchResults ?? candidates}
             canManage={canManageCenter}
             isActionLoading={isActionLoading}
             onSearch={async (query) => {
-              setCandidates(await safetyCenterService.getLabCandidates(activeCenter.id, query));
+              const sequence = centerLoadSequence.current;
+              setError(null);
+              try {
+                const found = await safetyCenterService.getLabCandidates(activeCenter.id, query);
+                // Kept apart from `candidates`, which the summary, exports and request form also use.
+                if (sequence === centerLoadSequence.current) setLabSearchResults(query.trim() ? found : null);
+              } catch (err) {
+                console.error(err);
+                if (sequence === centerLoadSequence.current) setError(t('sc_err_load_data'));
+              }
             }}
             onRequestLink={async (labId) => {
               setIsActionLoading(true);

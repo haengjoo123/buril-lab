@@ -576,7 +576,8 @@ export const InventoryFormModal: React.FC<Props> = ({
         if (sourceItem.storage_type === 'cabinet' && sourceItem.cabinet_id) {
             const store = useFridgeStore.getState();
             await store.loadCabinet(sourceItem.cabinet_id);
-            const placement = findSourcePlacement(store.shelves, sourceItem);
+            // `store` is the state from before the load; the loaded shelves are in the current one.
+            const placement = findSourcePlacement(useFridgeStore.getState().shelves, sourceItem);
             if (placement) {
                 return {
                     template: placement.template as ReagentTemplateType,
@@ -613,8 +614,11 @@ export const InventoryFormModal: React.FC<Props> = ({
 
         const store = useFridgeStore.getState();
         await store.loadCabinet(sourceCabinetId);
-        const placement = findSourcePlacement(store.shelves, sourceItem);
-        if (!placement) return false;
+        const placement = findSourcePlacement(useFridgeStore.getState().shelves, sourceItem);
+        if (!placement) {
+            // Registered for this cabinet but never placed (no room): there is no bottle to take out.
+            return sourceItem._source === 'inventory' && useFridgeStore.getState().loadedCabinetId === sourceCabinetId;
+        }
 
         store.removeReagent(placement.id);
         await persistLoadedCabinetStateStrict(sourceCabinetId);
@@ -626,7 +630,7 @@ export const InventoryFormModal: React.FC<Props> = ({
     async function rollbackPlacementInCabinet(cabinetId: string, itemId: string): Promise<void> {
         const store = useFridgeStore.getState();
         await store.loadCabinet(cabinetId);
-        const rollbackTarget = store.shelves.flatMap(shelf => shelf.items).find(item => item.id === itemId);
+        const rollbackTarget = useFridgeStore.getState().shelves.flatMap(shelf => shelf.items).find(item => item.id === itemId);
         if (!rollbackTarget) return;
         store.removeReagent(itemId);
         await persistLoadedCabinetStateStrict(cabinetId);
@@ -645,18 +649,19 @@ export const InventoryFormModal: React.FC<Props> = ({
     }
 
     function findSourcePlacement(shelves: ShelfData[], sourceItem: InventoryItem) {
-        return shelves.flatMap((shelf) => shelf.items).find((placed) => (
+        const placedItems = shelves.flatMap((shelf) => shelf.items);
+        // The item itself comes first; an unlinked bottle with the same details is only a fallback.
+        return placedItems.find((placed) => (
             (sourceItem._source === 'cabinet_item' && placed.id === sourceItem.id)
             || (sourceItem._source === 'inventory' && placed.linkedInventoryItemId === sourceItem.id)
             || (sourceItem._source === 'inventory' && placed.reagentId === sourceItem.id)
-            || (
+        )) ?? placedItems.find((placed) => (
                 normalizeText(placed.name) === normalizeText(sourceItem.name)
                 && normalizeText(placed.brand) === normalizeText(sourceItem.brand)
                 && normalizeText(placed.productNumber) === normalizeText(sourceItem.product_number)
                 && normalizeText(placed.capacity) === normalizeText(sourceItem.capacity)
                 && normalizeText(placed.casNo) === normalizeText(sourceItem.cas_number)
                 && !placed.linkedInventoryItemId
-            )
         ));
     }
 

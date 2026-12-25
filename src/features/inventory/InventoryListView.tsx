@@ -1714,6 +1714,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 const plan = planBulkInventoryCabinetMove({
                     shelves: targetState.shelves,
                     cabinetWidth: targetState.cabinetWidth,
+                    cabinetHeight: targetState.cabinetHeight,
                     cabinetDepth: targetState.cabinetDepth,
                     candidates: eligibleItems.map((item) => {
                         const fallbackTemplate = guessTemplateFromCapacity(item.capacity || '');

@@ -20,7 +20,7 @@ const ordinals: Record<string, number> = {
   네: 4,
   다섯: 5,
 }
-const escapeLabel = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+const escapeLabel = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function mentionsLabel(query: string, name: string) {
   if (!name || !query.includes(name)) return false

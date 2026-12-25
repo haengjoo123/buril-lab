@@ -37,6 +37,7 @@ import {
   resolveCandidateWithOpenAI,
   type ReagentAliasRow,
 } from './_reagentAliases'
+import { readAllPages } from '../../../src/utils/readAllPages'
 import { VOICE_CANDIDATE_MIN_CONFIDENCE } from '../ai/_choiceResponses'
 import {
   createSafetyIdentifier,
@@ -110,7 +111,17 @@ interface ScoredMatch {
 
 const MAX_QUERY_LENGTH = 200
 export const VOICE_INTENT_MAX_OUTPUT_TOKENS = 600
-const MATCH_LIMIT = 200
+
+/** All pages of a query, in the shape of a single Supabase answer. */
+async function readEveryRow<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<{ data: T[] | null; error: { message: string } | null }> {
+  try {
+    return { data: await readAllPages(fetchPage, 1000), error: null }
+  } catch (error) {
+    return { data: null, error: error as { message: string } }
+  }
+}
 const AMBIGUITY_SCORE_WINDOW = 15
 const MAX_QUERY_ALIASES = 6
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -703,8 +714,9 @@ export const onRequestPost = async (context: {
 
     let queryVariants = buildQueryVariants(extracted, rawText)
 
+    // Every row: a reagent left out here would be reported as not in the lab.
     const [cabinetItemsResult, inventoryResult, aliasRowsResult] = await Promise.all([
-      supabase
+      readEveryRow((from, to) => supabase
         .from('cabinet_items')
         .select(`
           id,
@@ -722,8 +734,9 @@ export const onRequestPost = async (context: {
           cabinet_shelves ( level )
         `)
         .eq('cabinets.lab_id', labId)
-        .limit(MATCH_LIMIT),
-      supabase
+        .order('id')
+        .range(from, to)),
+      readEveryRow((from, to) => supabase
         .from('inventory')
         .select(`
           id,
@@ -743,8 +756,9 @@ export const onRequestPost = async (context: {
           storage_locations ( name, icon )
         `)
         .eq('lab_id', labId)
-        .limit(MATCH_LIMIT),
-      supabase
+        .order('id')
+        .range(from, to)),
+      readEveryRow((from, to) => supabase
         .from('reagent_aliases')
         .select(`
           source_item_type,
@@ -755,7 +769,8 @@ export const onRequestPost = async (context: {
           cas_number
         `)
         .eq('lab_id', labId)
-        .limit(MATCH_LIMIT * 20),
+        .order('id')
+        .range(from, to)),
     ])
 
     if (cabinetItemsResult.error) {

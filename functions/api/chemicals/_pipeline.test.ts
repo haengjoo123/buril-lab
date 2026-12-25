@@ -141,7 +141,7 @@ describe('chemical enrichment PubChem equivalent-CID pipeline', () => {
         '<response><body><items><item><chemId>123</chemId><chemNameKor>아세톤</chemNameKor><casNo>67-64-1</casNo></item></items></body></response>',
       )
       if (url.includes('/chemdetail02?')) return new Response(
-        '<response><body><items><item><msdsItemNameKor>유해·위험문구</msdsItemNameKor><itemDetail>H225 고인화성 액체 및 증기</itemDetail></item></items></body></response>',
+        '<response><body><items><item><msdsItemNameKor>유해·위험문구</msdsItemNameKor><itemDetail>H225 고인화성 액체 및 증기</itemDetail></item><item><msdsItemNameKor>유해성·위험성 분류</msdsItemNameKor><itemDetail>인화성 액체</itemDetail></item><item><msdsItemNameKor>신호어</msdsItemNameKor><itemDetail>경고</itemDetail></item></items></body></response>',
       )
       return new Response('', { status: 404 })
     }) as typeof fetch
@@ -155,6 +155,7 @@ describe('chemical enrichment PubChem equivalent-CID pipeline', () => {
       status: 'classified',
       hCodes: ['H225'],
       hazardFlags: ['FLAMMABLE'],
+      signalWord: 'Warning',
       sources: [{ source: 'kosha', sourceId: '000123' }],
     })
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('chemdetail')).map(([url]) => String(url)))

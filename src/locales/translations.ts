@@ -324,7 +324,7 @@ export const translations = {
         waste_amount_invalid: "0보다 큰 숫자를 입력하세요.",
         waste_concentration_positive: "농도는 0보다 큰 숫자로 입력하세요.",
         waste_invalid_concentration_block: "입력한 농도가 올바르지 않습니다. 0보다 큰 값으로 고치거나 농도 입력을 비운 뒤 기록해 주세요.",
-        waste_discard_invalid_concentration_confirm: "올바르지 않은 농도 입력을 버리고 폐액 배치를 닫으시겠습니까? 성분과 다른 배치 정보는 유지됩니다.",
+        waste_discard_invalid_concentration_confirm: "올바르지 않은 농도나 부피 입력을 버리고 폐액 배치를 닫으시겠습니까? 성분과 다른 배치 정보는 유지됩니다.",
         waste_inventory_amount_suggestion: "재고의 명목 용량·예상 잔량 기준 {{value}} {{unit}} 제안 — 눌러서 적용",
         waste_inventory_disposal_quantity: "실제로 폐기하는 용기 수",
         waste_inventory_available_quantity: "현재 재고 {{count}}개",
@@ -784,6 +784,7 @@ export const translations = {
         inventory_registering: "등록 중...",
         inventory_success: "재고가 등록되었습니다.",
         inventory_error: "재고 등록에 실패했습니다.",
+        inventory_registered_not_placed: "재고는 등록됐지만 시약장 안에 놓지 못했습니다. 시약장에서 위치를 확인해 주세요.",
         inventory_go_to_cabinet: "시약장 확인하러 가기",
 
         // Inventory Form Modal Added Translations
@@ -3423,7 +3424,7 @@ export const translations = {
         waste_amount_invalid: "Enter a number greater than zero.",
         waste_concentration_positive: "Enter a concentration greater than zero.",
         waste_invalid_concentration_block: "The entered concentration is invalid. Enter a value above zero or clear the optional concentration before recording.",
-        waste_discard_invalid_concentration_confirm: "Discard the invalid concentration input and close this batch? Components and other batch details will remain saved.",
+        waste_discard_invalid_concentration_confirm: "Discard the invalid concentration or volume input and close this batch? Components and other batch details will remain saved.",
         waste_inventory_amount_suggestion: "Suggested from nominal capacity and estimated remainder: {{value}} {{unit}} — tap to use",
         waste_inventory_disposal_quantity: "Containers actually being discarded",
         waste_inventory_available_quantity: "{{count}} currently in stock",
@@ -3883,6 +3884,7 @@ export const translations = {
         inventory_registering: "Registering...",
         inventory_success: "Inventory registered successfully.",
         inventory_error: "Failed to register inventory.",
+        inventory_registered_not_placed: "The item was registered but could not be placed in the cabinet. Check its position in the cabinet.",
         inventory_go_to_cabinet: "Go to Cabinet",
 
         // Inventory Form Modal Added Translations

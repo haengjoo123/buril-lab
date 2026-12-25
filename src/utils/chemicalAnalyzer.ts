@@ -267,7 +267,7 @@ const SOLID_NAME_PATTERNS = [
 export const extractHCodes = (statements: string[] = []): string[] => {
     const codes = new Set<string>();
     for (const statement of statements) {
-        const matches = statement.match(/H\d{3}/g) || [];
+        const matches = statement.toUpperCase().match(/H\d{3}/g) || [];
         matches.forEach(code => codes.add(code));
     }
     return [...codes];

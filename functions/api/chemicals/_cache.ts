@@ -46,7 +46,10 @@ export function getChemicalCacheExpiry(result: ChemicalEnrichmentResult): Date |
     : result.identity.status === 'not_found'
       ? 5 * 60 * 1000
       : 60 * 60 * 1000
-  return new Date(Date.now() + ttl)
+  // A row is written again whenever it is read, so its age counts from the lookup, not from now.
+  // Otherwise a substance searched every week would never be fetched again.
+  const fetchedAt = Date.parse(result.hazard.fetchedAt ?? '')
+  return new Date((Number.isFinite(fetchedAt) ? Math.min(fetchedAt, Date.now()) : Date.now()) + ttl)
 }
 
 /**
