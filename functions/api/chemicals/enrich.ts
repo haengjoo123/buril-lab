@@ -8,7 +8,6 @@ import type {
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import { readLimitedJson, RequestBodyError, requestBodyErrorResponse } from '../_shared/requestBody'
 import {
-  getChemicalLookupKeys,
   createChemicalCacheAdminClient,
   projectLegacyGhsCache,
   readChemicalEnrichmentCache,
@@ -16,6 +15,8 @@ import {
   writeChemicalEnrichmentCache,
   type ChemicalCacheEnv,
 } from './_cache'
+import { limitSharedCaches } from './_cacheLimits'
+import { chemicalCacheWriteKeys, chemicalIdentityKey, chemicalLookupItem, withCallerDetails } from './_identity'
 import { enrichChemicalItem, type ChemicalEnrichmentEnv } from './_pipeline'
 import {
   resolveKoshaIdentityByCas,
@@ -163,17 +164,20 @@ interface CoreEnrichmentResolution {
   result: ChemicalEnrichmentResult
   delivery: ChemicalEnrichmentDelivery
   revalidation?: Promise<ChemicalEnrichmentResult>
+  /** Set when `result` was read from this cache row and is not being looked up again. */
+  cacheKey?: string
 }
 
 function resolveUpstreamEnrichment(
   item: ChemicalEnrichmentRequestItem,
   env: Env,
 ): Promise<ChemicalEnrichmentResult> {
-  const key = getChemicalLookupKeys(item).sort().join('|') || `request:${item.requestId}`
+  const key = chemicalIdentityKey(item) || `request:${item.requestId}`
   const existing = coreInFlight.get(key)
   if (existing) return existing.then((result) => ({ ...result, requestId: item.requestId }))
 
-  const created = enrichChemicalItem(item, env)
+  // Only the identity goes in: the result is shared with other callers, here and in the cache.
+  const created = enrichChemicalItem(chemicalLookupItem(item), env)
   coreInFlight.set(key, created)
   return created.then((result) => ({ ...result, requestId: item.requestId })).finally(() => {
     if (coreInFlight.get(key) === created) coreInFlight.delete(key)
@@ -190,6 +194,7 @@ async function resolveCoreEnrichment(
     return {
       result: cached.result,
       delivery: { freshness: 'fresh', source: 'server_cache' },
+      cacheKey: cached.lookupKey,
     }
   }
   if (cached?.freshness === 'stale' && allowStale) {
@@ -335,11 +340,13 @@ export const onRequestPost = async (context: FunctionContext): Promise<Response>
   const enriched = await mapWithConcurrency(resolvedItems, 3, async (item) => {
     const profile = requestBody.profile || 'full'
     const resolution = await resolveCoreEnrichment(item, context.env, profile === 'inventory_hazard')
+    const { cacheKey } = resolution
     const coreCompletion = resolution.revalidation || Promise.resolve(resolution.result)
     if (profile === 'inventory_hazard') {
       return {
-        result: inventoryHazardResult(resolution.result, resolution.delivery),
+        result: inventoryHazardResult(withCallerDetails(resolution.result, item), resolution.delivery),
         completion: coreCompletion.catch(() => null),
+        cacheKey,
       }
     }
     const completion = coreCompletion.then((core) => hydrateKoshaSupplement(core, context.env)).catch(() => ({
@@ -349,21 +356,24 @@ export const onRequestPost = async (context: FunctionContext): Promise<Response>
     }))
     return {
       result: {
-        ...(await foregroundSupplement(resolution.result, completion)),
+        ...withCallerDetails(await foregroundSupplement(resolution.result, completion), item),
         delivery: resolution.delivery,
       },
       completion,
+      cacheKey,
     }
   })
   const results = enriched.map((value) => value.result)
 
   const backgroundWrites = resolvedItems.map(async (item, index) => {
-    const result = await enriched[index].completion
+    const { completion, cacheKey } = enriched[index]
+    const result = await completion
     if (!result) return
-    await writeChemicalEnrichmentCache(context.env, item, result)
-    if (userId) await projectLegacyGhsCache(context.env, userId, labId, result)
+    const keys = cacheKey ? [cacheKey] : chemicalCacheWriteKeys(item, result)
+    await writeChemicalEnrichmentCache(context.env, item, result, keys)
+    if (userId) await projectLegacyGhsCache(context.env, userId, labId, withCallerDetails(result, item))
   })
-  context.waitUntil(Promise.all(backgroundWrites).then(() => undefined))
+  context.waitUntil(Promise.all(backgroundWrites).then(() => limitSharedCaches(context.env)))
 
   return jsonResponse({ results })
 }

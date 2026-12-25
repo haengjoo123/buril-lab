@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import type { ChemicalEnrichmentResult } from '../src/types';
 import { enrichChemicalItem } from '../functions/api/chemicals/_pipeline';
-import { CHEMICAL_ENRICHMENT_RESULT_VERSION, writeChemicalEnrichmentCache } from '../functions/api/chemicals/_cache';
+import { CHEMICAL_CACHE_ROW_VERSION, writeChemicalEnrichmentCache } from '../functions/api/chemicals/_cache';
 import {
     classifyResult,
     isFinalOutcome,
@@ -169,7 +169,7 @@ runDescribe('Staging enrichment backfill run', () => {
         const progress = existsSync(progressPath) ? readProgress(readFileSync(progressPath, 'utf8')) : new Map();
         const alreadyDone = new Set([...progress.values()].filter((record) => isFinalOutcome(record.outcome)).map((record) => record.cas));
         const selection = selectBackfillTargets({
-            draftCasNumbers, goldenCasNumbers, cached, currentVersion: CHEMICAL_ENRICHMENT_RESULT_VERSION, alreadyDone,
+            draftCasNumbers, goldenCasNumbers, cached, currentVersion: CHEMICAL_CACHE_ROW_VERSION, alreadyDone,
         });
         const targets = selection.targets.slice(0, limit);
         writeFileSync(path.join(outputDirectory, 'targets.json'), `${JSON.stringify({ ...selection, targets }, null, 2)}\n`);

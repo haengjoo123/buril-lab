@@ -17,7 +17,6 @@ vi.mock('./_pipeline', () => ({
 }))
 
 vi.mock('./_cache', () => ({
-  getChemicalLookupKeys: (item: { casNumber?: string; name?: string }) => [item.casNumber || item.name || 'unknown'],
   readChemicalEnrichmentCache: mocks.readChemicalEnrichmentCache,
   writeChemicalEnrichmentCache: mocks.writeChemicalEnrichmentCache,
   verifyLabMembership: mocks.verifyLabMembership,
@@ -35,7 +34,7 @@ import { hydrateKoshaSupplement, onRequestPost } from './enrich'
 const completeResult: ChemicalEnrichmentResult = {
   requestId: 'one',
   overallStatus: 'complete',
-  identity: { status: 'verified', casNumber: '127-09-3', pubchemCid: 31372, equivalentPubchemCids: [31372, 517045], evidence: [] },
+  identity: { status: 'verified', canonicalName: 'Sodium acetate', casNumber: '127-09-3', pubchemCid: 31372, equivalentPubchemCids: [31372, 517045], evidence: [] },
   hazard: { status: 'not_classified', hCodes: [], hazardStatements: [], pictograms: [], hazardFlags: [], sources: [], fetchedAt: '2026-08-17T00:00:00.000Z' },
   referencePh: { status: 'source_absent', source: 'kosha' },
   phCatalog: { status: 'matched', id: 'sodium-acetate', candidateIds: ['sodium-acetate'], catalogVersion: 'test' },
@@ -164,7 +163,7 @@ describe('POST /api/chemicals/enrich', () => {
     const request = context({ items: [{ requestId: 'one', name: '빙초산' }] })
     expect((await onRequestPost(request.value)).status).toBe(200)
     expect(mocks.enrichChemicalItem).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Acetic acid', casNumber: '64-19-7' }),
+      { requestId: 'one', casNumber: '64-19-7' },
       expect.anything(),
     )
   })
@@ -195,7 +194,8 @@ describe('POST /api/chemicals/enrich', () => {
     mocks.readChemicalEnrichmentCache.mockResolvedValue({
       result: completeResult,
       freshness: 'fresh',
-      resultVersion: 3,
+      resultVersion: 4,
+      lookupKey: 'cas:127-09-3',
     })
     const request = context({
       profile: 'inventory_hazard',
@@ -226,6 +226,7 @@ describe('POST /api/chemicals/enrich', () => {
       result: stale,
       freshness: 'stale',
       resultVersion: 2,
+      lookupKey: 'cas:127-09-3',
     })
     mocks.enrichChemicalItem.mockResolvedValue(completeResult)
     const request = context({
@@ -249,7 +250,25 @@ describe('POST /api/chemicals/enrich', () => {
       expect.anything(),
       expect.objectContaining({ requestId: 'stale' }),
       expect.objectContaining({ enrichmentVersion: 3 }),
+      ['cas:127-09-3'],
     )
+  })
+
+  it('writes a cached answer back only to the row it was read from', async () => {
+    mocks.readChemicalEnrichmentCache.mockResolvedValue({
+      result: completeResult,
+      freshness: 'fresh',
+      resultVersion: 4,
+      lookupKey: 'cas:127-09-3',
+    })
+    const request = context({
+      items: [{ requestId: 'cart', name: 'My salt', casNumber: '127-09-3', pubchemCid: 31372 }],
+    })
+    expect((await onRequestPost(request.value)).status).toBe(200)
+    await Promise.all(request.background)
+    const [, , stored, keys] = mocks.writeChemicalEnrichmentCache.mock.calls[0]
+    expect(keys).toEqual(['cas:127-09-3'])
+    expect(JSON.stringify(stored)).not.toContain('My salt')
   })
 
   it('does not hydrate KOSHA reference pH for the inventory hazard profile', async () => {

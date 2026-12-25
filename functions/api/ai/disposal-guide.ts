@@ -215,10 +215,11 @@ interface ResolvedDecision {
   ruleVersion: string
 }
 
-const CACHE_VERSION = 'disposal_guide:v4'
+const CACHE_VERSION = 'disposal_guide:v5'
 export const DISPOSAL_GUIDE_MAX_OUTPUT_TOKENS = 2_000
 const MAX_CHEMICALS = 100
 const MAX_LIST_ITEMS = 8
+const MAX_HAZARD_FLAGS = 64
 
 const DEFAULT_STREAM_NAMES: Record<string, string> = {
   ACID_AQUEOUS: '산성 수계 폐액통',
@@ -248,14 +249,14 @@ function cleanText(value: unknown, maxLength = 500): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, maxLength)
 }
 
-function cleanStringArray(value: unknown, maxLength = 300): string[] {
+function cleanStringArray(value: unknown, maxLength = 300, maxItems = MAX_LIST_ITEMS): string[] {
   if (!Array.isArray(value)) return []
 
   return Array.from(new Set(
     value
       .map((item) => cleanText(item, maxLength))
       .filter(Boolean),
-  )).slice(0, MAX_LIST_ITEMS)
+  )).slice(0, maxItems)
 }
 
 function cleanStreamCode(value: unknown): string | null {
@@ -757,7 +758,7 @@ function normalizeRequestForCache(input: DisposalGuideRequestInput) {
     solutionVolume: chemical.solutionVolume || null,
     phCatalogId: cleanText(chemical.phCatalogId),
     category: cleanText(chemical.category),
-    hazardFlags: cleanStringArray(chemical.hazardFlags, 80).sort(),
+    hazardFlags: cleanStringArray(chemical.hazardFlags, 80, MAX_HAZARD_FLAGS).sort(),
     ghs: chemical.ghs || null,
     source: cleanText(chemical.source),
     evidence: chemical.evidence || [],
@@ -777,9 +778,31 @@ export function generateDisposalGuideCacheKey(input: DisposalGuideRequestInput) 
   return stableCacheKey(CACHE_VERSION, normalizeRequestForCache(input))
 }
 
-function buildPrompt(input: DisposalGuideRequestInput, deterministic: StructuredDisposalGuide) {
+/**
+ * The request as the cache key describes it. A cached answer is served to everyone who sends the same
+ * key, so the prompt is built from this and nothing else: text that reached the model without changing
+ * the key would end up in another person's guide.
+ */
+function requestForPrompt(input: DisposalGuideRequestInput): DisposalGuideRequestInput {
+  const { chemicals, batch, decision, policy, ruleVersion } = normalizeRequestForCache(input)
+  return {
+    chemicals: chemicals.map((chemical) => Object.fromEntries(
+      Object.entries(chemical).filter(([, value]) => (
+        value !== null && value !== '' && !(Array.isArray(value) && value.length === 0)
+      )),
+    ) as DisposalGuideChemicalInput),
+    ...(batch ? { batch } : {}),
+    ...(decision ? { decision } : {}),
+    ...(policy ? { policy } : {}),
+    ...(ruleVersion ? { ruleVersion } : {}),
+  }
+}
+
+export function buildDisposalGuidePrompt(request: DisposalGuideRequestInput) {
+  const input = requestForPrompt(request)
+  const deterministic = buildStructuredDisposalGuide(input)
   const promptData = {
-    components: input.chemicals || input.components || [],
+    components: input.chemicals || [],
     batch: input.batch || null,
     informationalPrediction: input.batch?.predictedPh || null,
     predictionSafetyRule: 'The predicted pH is informational only. Never present it as measured, alter immutableDecision with it, or suggest mixing separate chemicals.',
@@ -869,7 +892,7 @@ export const onRequestPost = async (context: {
       getRequestUserId(context.data),
     )
     const result = await parseOpenAIResponse(context.env, {
-      input: buildPrompt(input, deterministic),
+      input: buildDisposalGuidePrompt(input),
       maxOutputTokens: DISPOSAL_GUIDE_MAX_OUTPUT_TOKENS,
       safetyIdentifier,
       schema: disposalGuideAISchema,

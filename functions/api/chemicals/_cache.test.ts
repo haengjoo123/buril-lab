@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChemicalEnrichmentResult } from '../../../src/types'
 import {
+  CHEMICAL_CACHE_ROW_VERSION,
   CHEMICAL_ENRICHMENT_RESULT_VERSION,
   getChemicalCacheExpiry,
-  getChemicalLookupKeys,
-  getChemicalResultAliasKeys,
 } from './_cache'
+import { chemicalCacheReadKeys, chemicalCacheWriteKeys, chemicalIdentityKey, chemicalLookupItem } from './_identity'
 
 const result = (overrides: Partial<ChemicalEnrichmentResult> = {}): ChemicalEnrichmentResult => ({
   requestId: 'cache-test',
@@ -44,26 +44,57 @@ const result = (overrides: Partial<ChemicalEnrichmentResult> = {}): ChemicalEnri
 describe('chemical enrichment cache policy', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('uses result version 3 for the corrected identity semantics', () => {
+  it('keeps the result format version and raises only the version of the shared rows', () => {
     expect(CHEMICAL_ENRICHMENT_RESULT_VERSION).toBe(3)
+    expect(CHEMICAL_CACHE_ROW_VERSION).toBe(4)
   })
 
-  it('writes and reads aliases for CAS, InChIKey, and all equivalent CIDs', () => {
-    expect(getChemicalLookupKeys({
+  it('files a request under the identity that is looked up, not under everything it claims', () => {
+    const everything = {
       requestId: 'one',
       name: ' Sodium   Acetate ',
       molecularFormula: 'C2H3NaO2',
+      molecularWeight: 82.03,
       casNumber: '127-09-3',
-    })).toEqual([
-      'cas:127-09-3',
-      'name:sodium acetate|formula:C2H3NaO2',
-    ])
-    expect(getChemicalResultAliasKeys(result())).toEqual([
-      'cas:127-09-3',
-      'inchikey:VMHLLURERBWHNL-UHFFFAOYSA-M',
-      'cid:31372',
-      'cid:517045',
-    ])
+      pubchemCid: 31372,
+      standardInchiKey: 'VMHLLURERBWHNL-UHFFFAOYSA-M',
+    }
+    expect(chemicalIdentityKey(everything)).toBe('cid:31372|cas:127-09-3')
+    expect(chemicalLookupItem(everything)).toEqual({ requestId: 'one', pubchemCid: 31372, casNumber: '127-09-3' })
+
+    const withoutCid = { ...everything, pubchemCid: undefined }
+    expect(chemicalIdentityKey(withoutCid)).toBe('inchikey:VMHLLURERBWHNL-UHFFFAOYSA-M|cas:127-09-3')
+    expect(chemicalLookupItem(withoutCid)).toEqual({
+      requestId: 'one', standardInchiKey: 'VMHLLURERBWHNL-UHFFFAOYSA-M', casNumber: '127-09-3',
+    })
+
+    const named = { requestId: 'one', name: everything.name, molecularFormula: 'C2H3NaO2' }
+    expect(chemicalIdentityKey({ ...named, casNumber: '127-09-3' })).toBe('cas:127-09-3')
+    expect(chemicalIdentityKey(named)).toBe('name:sodium acetate')
+    expect(chemicalLookupItem(named)).toEqual({ requestId: 'one', name: 'Sodium Acetate' })
+  })
+
+  it('keeps letter case only for names that KOSHA resolves, because KOSHA tells them apart', () => {
+    expect(chemicalIdentityKey({ requestId: 'one', name: 'N,N-디메틸포름아미드' })).toBe('name:N,N-디메틸포름아미드')
+    expect(chemicalIdentityKey({ requestId: 'one', name: 'N,N-Dimethylformamide' })).toBe('name:n,n-dimethylformamide')
+  })
+
+  it('reads by structure and CAS number but writes only what the lookup itself proved', () => {
+    const cart = { requestId: 'one', pubchemCid: 31372, casNumber: '127-09-3' }
+    expect(chemicalCacheReadKeys(cart)).toEqual(['cid:31372|cas:127-09-3', 'cas:127-09-3', 'cid:31372'])
+    expect(chemicalCacheReadKeys({ requestId: 'one', casNumber: '127-09-3' })).toEqual(['cas:127-09-3'])
+
+    const found = (method: 'exact_cas' | 'primary_cid' | 'exact_name', status: 'verified' | 'ambiguous' = 'verified') => result({
+      identity: { ...result().identity, status, evidence: [{ source: 'pubchem', sourceId: '31372', method }] },
+    })
+    expect(chemicalCacheWriteKeys(cart, found('primary_cid'))).toEqual(['cid:31372|cas:127-09-3'])
+    expect(chemicalCacheWriteKeys({ requestId: 'one', casNumber: '127-09-3' }, found('exact_cas'))).toEqual(['cas:127-09-3'])
+    expect(chemicalCacheWriteKeys({ requestId: 'one', name: 'Sodium acetate' }, found('exact_name')))
+      .toEqual(['name:sodium acetate', 'cid:31372'])
+    expect(chemicalCacheWriteKeys({ requestId: 'one', name: 'Sodium acetate' }, found('exact_name', 'ambiguous')))
+      .toEqual(['name:sodium acetate'])
+    expect(chemicalCacheWriteKeys({ requestId: 'one', name: '아세트산 나트륨' }, found('exact_cas')))
+      .toEqual(['name:아세트산 나트륨', 'cas:127-09-3'])
   })
 
   it('applies status-specific TTLs and never caches transient errors', () => {

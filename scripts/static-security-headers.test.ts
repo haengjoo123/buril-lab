@@ -12,8 +12,8 @@ describe('static response security headers', () => {
     expect(headers).not.toContain('Access-Control-Allow-Origin: *')
   })
 
-  it('starts production HSTS at exactly one day without subdomains or preload', () => {
-    expect(headers).toContain('https://burillab.com/*\n  Strict-Transport-Security: max-age=86400')
+  it('keeps production on HTTPS for one year without subdomains or preload', () => {
+    expect(headers).toContain('https://burillab.com/*\n  Strict-Transport-Security: max-age=31536000\n')
     expect(headers).not.toMatch(/includeSubDomains|preload/)
   })
 

@@ -22,12 +22,12 @@ const archivedVersions = snapshot.migrations
   .map((row: { local?: string }) => row.local || '')
   .filter((version: string) => version && !EXPECTED_LOCAL_ONLY_WITHOUT_SQL.includes(version))
 
-describe('database release safety manifest through lab and cabinet access controls', () => {
-  it('locks the release to one baseline, thirty-nine incrementals, and the reviewed production history', () => {
+describe('database release safety manifest through the December 2026 access hardening', () => {
+  it('locks the release to one baseline, forty incrementals, and the reviewed production history', () => {
     expect(verifyDatabaseReleaseSafety()).toEqual({
-      activeMigrations: 40,
+      activeMigrations: 41,
       legacySqlFiles: 50,
-      activePgTapTests: 28,
+      activePgTapTests: 29,
       legacySqlTests: 10,
       baseline: {
         publicTables: 49,

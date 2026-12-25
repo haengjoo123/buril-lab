@@ -75,6 +75,26 @@ describe('KOSHA MSDS content mode', () => {
     expect((put.mock.calls[0][1] as Response).headers.get('Cache-Control')).toBe('public, s-maxage=86400')
   })
 
+  it('uses one edge cache entry per chemical however the URL is written', async () => {
+    const match = vi.fn().mockResolvedValue(new Response('{"mode":"full"}', { status: 200 }))
+    vi.stubGlobal('caches', { default: { match, put: vi.fn() } })
+    const upstream = vi.fn()
+    vi.stubGlobal('fetch', upstream)
+
+    for (const query of ['chemId=000123&policy=20260824.2', 'chemId=123', 'chemId=000123&nocache=1', 'x=1&chemId=0123&policy=other']) {
+      const response = await onRequestGet({
+        request: new Request(`https://example.test/api/kosha/msds?${query}`),
+        env: { KOSHA_API_KEY: 'fixture', BURILLAB_RUNTIME_CONFIG: runtimeConfig('full') },
+      })
+      expect(response.status).toBe(200)
+    }
+
+    // The URL the app itself sends, so documents cached before this change stay usable.
+    expect(new Set(match.mock.calls.map(([request]) => (request as Request).url)))
+      .toEqual(new Set(['https://example.test/api/kosha/msds?chemId=000123&policy=20260824.2']))
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
   it('answers before the edge cache write finishes when the runtime offers waitUntil', async () => {
     const sectionXml = '<response><body><items><item><msdsItemNameKor>항목</msdsItemNameKor><itemDetail>값</itemDetail></item></items></body></response>'
     const match = vi.fn().mockResolvedValue(undefined)

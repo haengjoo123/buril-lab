@@ -8,7 +8,7 @@
 - 운영 CORS는 정식 도메인과 네이티브 앱만 허용합니다. Staging 및 로컬 주소는 각각의 환경에서만 허용합니다.
 - 저장소의 네이티브 설정(`app.buril-lab.local`, Android `https`, iOS 기본 `capacitor`)에 맞는 정확한 두 앱 주소만 허용합니다. 비슷한 외부 주소·다른 네이티브 호스트·HTTP는 거부합니다. iOS 기본 주소 체계는 [Capacitor 공식 설정 문서](https://capacitorjs.com/docs/config)와 설치된 CLI 선언에서 확인했으며, 이 API 호환 검사는 앱스토어 출시나 실제 iOS 기기 시험을 뜻하지 않습니다.
 - 민감 응답에 캐시 금지, 콘텐츠 형식 오인 방지, referrer 제한, 서버가 생성한 요청 ID를 적용합니다. 정적 `_headers`와 Functions 헤더는 분리합니다.
-- 운영 HSTS는 1일만 적용하며 하위 도메인 전체 적용과 preload는 넣지 않습니다.
+- 운영 HSTS는 1일로 시작했고, 2026-12-18에 1년(`max-age=31536000`)으로 늘렸습니다. 하위 도메인 전체 적용과 preload는 넣지 않습니다.
 - 웹의 런타임 설정 판독기도 `storage_backup_enabled`를 포함한 다섯 필드를 모두 검사합니다. 백업 필드가 없거나 Boolean이 아니면 KOSHA도 `link_only`로 제한합니다. 실제 백업 실행은 전용 Worker만 담당하며 웹에서 켜지 않습니다. KV 읽기 실패 로그에는 내부 오류 원문을 남기지 않습니다.
 - 관리자 API는 별도 요청 제한을 사용합니다. 제한 장치의 오류와 `success: true` 형태로 오는 timeout도 민감·유료 API에서 거부합니다.
 - 관리자 상태 변경·서명 URL·내보내기의 UUID, 요청 형식, 감사 실패, 일반화된 오류 응답을 보강합니다. 목록 조회가 DB를 갱신하는 호출은 제거합니다.

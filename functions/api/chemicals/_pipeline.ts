@@ -13,6 +13,7 @@ import {
   type KoshaEnv,
   type KoshaIdentity,
 } from './_kosha'
+import { containsKorean } from './_identity'
 import { mapWithConcurrency } from '../_shared/concurrency'
 
 export type ChemicalEnrichmentEnv = KoshaEnv
@@ -396,10 +397,6 @@ function ambiguousKoshaIdentityResult(
     },
     referencePh: { status: 'identity_ambiguous' },
   }
-}
-
-function containsKorean(value: string | undefined): boolean {
-  return Boolean(value && /[\u3131-\u318e\uac00-\ud7a3]/.test(value))
 }
 
 export async function enrichChemicalItem(

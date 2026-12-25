@@ -90,8 +90,8 @@ select is(
       and c.relkind in ('r', 'p')
       and r.rolname = 'anon'
   ),
-  21::bigint,
-  'anon has no grant on labs or either cabinet history table'
+  20::bigint,
+  'anon has no grant on labs, either cabinet history table or the shared AI answers'
 );
 
 select is(
@@ -105,8 +105,8 @@ select is(
       and c.relkind in ('r', 'p')
       and r.rolname = 'authenticated'
   ),
-  41::bigint,
-  'authenticated has the reviewed table grants with labs limited to column grants'
+  40::bigint,
+  'authenticated has the reviewed table grants, with labs limited to column grants and no shared AI answers'
 );
 
 select is(
