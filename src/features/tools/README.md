@@ -101,6 +101,7 @@
 - 복사: `CopyButton`(성공·실패 표시 포함). `navigator.clipboard`를 직접 부르지 않는다.
 - 삭제: 확인 대화상자 없이 바로 지우고 `useUndo()`로 되돌리기를 제공한다. 되돌릴 수 없는 동작만 `.tool-inline-confirm`으로 확인한다.
 - 빈 상태: `EmptyState`. 내보내기 파일명: `useExportName()`(`buril-<도구>-<제목>-YYYYMMDD-HHmm`). 고정 파일명은 휴대폰에서 이전 파일을 덮어쓴다.
+- 날짜: 바로 저장되는 날짜 칸은 `Field`가 아니라 `DateField`를 쓴다. 브라우저는 연도를 치는 동안 2년·20년·202년도 값으로 알려 주는데, `DateField`는 연도 네 자리가 채워진 값만 넘긴다. 월·일은 치는 도중의 값(12월의 1)도 넘어오므로, 그 값 때문에 다른 칸을 바꿨다면 되돌릴 수 있어야 한다.
 - 오류: 엔진은 영어 문구로 `Error`를 던지고 `ErrorMessage`가 번역한다. 새 문구는 `ui.tsx`의 `errorTranslations`에 추가한다.
 - 문자열은 `const t = useText()`의 `t(한국어, 영어)`. `screens.test.tsx`가 영어 화면에 한글이 남지 않는지 검사한다.
 
