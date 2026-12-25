@@ -540,7 +540,7 @@ export function verifyStagingStorageBackupAcceptanceConfig(raw) {
   requireExactObjectKeys(config.limits, ['subrequests'], 'Staging acceptance limits')
   requireExactObjectKeys(config.secrets, ['required'], 'Staging acceptance required secrets')
   if (
-    config.limits.subrequests !== 4000
+    config.limits.subrequests !== 6500
     || JSON.stringify(config.secrets.required) !== JSON.stringify(['SUPABASE_SERVICE_ROLE_KEY'])
   ) {
     throw new Error('Staging storage-backup acceptance runtime limits or secret contract is invalid.')
@@ -581,7 +581,7 @@ export function verifyStagingStorageBackupAcceptanceConfig(raw) {
     SUPABASE_URL: 'https://qpgnomuqdcucjmxrunnw.supabase.co',
     SOURCE_POINTER_MODE: 'legacy_url',
     SOURCE_STORAGE_BUCKET: 'cabinets',
-    WORKERS_SUBREQUEST_LIMIT: '4000',
+    WORKERS_SUBREQUEST_LIMIT: '6500',
     WORKERS_USAGE_PLAN: 'paid',
   }
   requireExactObjectKeys(config.vars, Object.keys(expectedVars), 'Staging acceptance vars')
