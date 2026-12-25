@@ -7,6 +7,7 @@ import {
   useExportName,
   Panel,
   Field,
+  DateField,
   Select,
   CheckButton,
   EmptyState,
@@ -116,41 +117,6 @@ function TimezoneField({
   );
 }
 /**
- * A date field reports a date for every digit of the year: typing 2026 gives
- * the years 2, 20 and 202 on the way. What is typed is kept here and passed on
- * once the year has four digits, or when the field is emptied. Leaving the
- * field before that brings the saved date back.
- */
-function DateField({
-  label,
-  type,
-  value,
-  onChange,
-}: {
-  label: string;
-  type: "date" | "datetime-local";
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const [typed, setTyped] = useState<string | null>(null);
-  return (
-    <label className="tool-field">
-      <span>{label}</span>
-      <input
-        type={type}
-        value={typed ?? value}
-        onChange={(e) => {
-          const next = e.target.value,
-            complete = /^[1-9]\d{3}-/.test(next);
-          setTyped(complete ? null : next);
-          if (complete || !next) onChange(next);
-        }}
-        onBlur={() => setTyped(null)}
-      />
-    </label>
-  );
-}
-/**
  * A date-time field reports a change for every part typed, so excluding on
  * change added one exclusion per keystroke. The value is collected here and
  * added once, on request. A whole-day event is excluded by its date.
@@ -210,7 +176,9 @@ export default function CalendarTool() {
   const editor = useRef<HTMLDivElement>(null),
     titleInput = useRef<HTMLInputElement>(null),
     // The event that was just made: its title is selected, ready to be named.
-    fresh = useRef("");
+    fresh = useRef(""),
+    // Where the end date being entered has moved the start from, and to.
+    movedStart = useRef<{ from: string; to: string } | null>(null);
   const event = d.events.find((e) => e.id === selected);
   const editing = !!event;
   useEffect(() => {
@@ -721,16 +689,21 @@ export default function CalendarTool() {
                     type="date"
                     label={t("종료일 (포함)", "End date (inclusive)")}
                     value={span.last}
+                    onBlur={() => {
+                      movedStart.current = null;
+                    }}
                     onChange={(last) => {
-                      // An end before the start makes it that one day.
-                      if (last)
-                        update(
-                          allDayRange(
-                            last < span.first ? last : span.first,
-                            last,
-                            event.timezone
-                          )
-                        );
+                      if (!last) return;
+                      // An end before the start makes it that one day. Typing
+                      // passes through such dates (the 1 of 12 is January), so
+                      // the start goes back once the end is after it again.
+                      const moved = movedStart.current,
+                        from =
+                          moved?.to === span.first ? moved.from : span.first,
+                        first = last < from ? last : from;
+                      movedStart.current =
+                        first === from ? null : { from, to: first };
+                      update(allDayRange(first, last, event.timezone));
                     }}
                   />
                 </>

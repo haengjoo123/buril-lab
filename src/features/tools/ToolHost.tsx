@@ -1,4 +1,5 @@
 import { Component, Suspense, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { Tool, ToolDocument } from "./registry";
 import type { ToolRecord, ToolRepository } from "./repository";
@@ -15,19 +16,27 @@ import ToolScreen from "./ToolScreen";
 import { duplicateData } from "./work";
 import { readHandoff } from "./handoff";
 import { recordToolUsage } from "./usage";
+import { reloadPage } from "../../utils/reloadPage";
+import { isScreenLoadError } from "../../utils/screenLoadError";
 
 class ToolBoundary extends Component<
-  { children: ReactNode; fallback: (error: string) => ReactNode },
-  { error: string }
+  {
+    children: ReactNode;
+    /** `missing`: the tool's file did not arrive, so its content is not to blame. */
+    fallback: (error: string, missing: boolean) => ReactNode;
+  },
+  { error: string; missing: boolean }
 > {
-  state = { error: "" };
+  state = { error: "", missing: false };
   static getDerivedStateFromError(error: Error) {
-    return { error: error.message || String(error) };
+    return {
+      error: error.message || String(error),
+      missing: isScreenLoadError(error),
+    };
   }
   render() {
-    return this.state.error
-      ? this.props.fallback(this.state.error)
-      : this.props.children;
+    const { error, missing } = this.state;
+    return error ? this.props.fallback(error, missing) : this.props.children;
   }
 }
 
@@ -55,6 +64,7 @@ export default function ToolHost({
   catalog: string;
 }) {
   const t = useText(),
+    { t: appText } = useTranslation(),
     navigate = useNavigate(),
     location = useLocation();
   // A value another tool sent with the navigation that opened this one.
@@ -269,36 +279,43 @@ export default function ToolHost({
       <ToolGuide id={id} />
       <ToolBoundary
         key={attempt}
-        fallback={(message) => (
+        fallback={(message, missing) => (
           <div className="tool-empty-state" role="alert">
             <strong>
               {t("이 도구를 표시하지 못했습니다", "This tool could not be shown")}
             </strong>
             <p>
-              {t(
-                "다시 시도해 보세요. 계속되면 저장된 내용에 문제가 있을 수 있습니다. 내용을 내보낸 뒤 새로 시작할 수 있습니다.",
-                "Try again. If it keeps happening, the saved content may be the cause: export it, then start over."
-              )}
+              {missing
+                ? appText("screen_error_load_desc")
+                : t(
+                    "다시 시도해 보세요. 계속되면 저장된 내용에 문제가 있을 수 있습니다. 내용을 내보낸 뒤 새로 시작할 수 있습니다.",
+                    "Try again. If it keeps happening, the saved content may be the cause: export it, then start over."
+                  )}
             </p>
             <div className="tool-actions">
               <button
                 className="primary"
-                onClick={() => setAttempt((n) => n + 1)}
+                onClick={() => {
+                  // A file that failed stays failed until the page is loaded
+                  // again. Offline, that would lose the rest of the app too.
+                  if (missing && navigator.onLine) reloadPage();
+                  else setAttempt((n) => n + 1);
+                }}
               >
                 {t("다시 시도", "Try again")}
               </button>
               <Link className="tool-button" to={catalog}>
                 {t("도구 목록으로", "Back to tools")}
               </Link>
-              {record && (
-                <button onClick={() => exportJson(record.doc)}>
-                  {t("내용 내보내기 (JSON)", "Export content (JSON)")}
-                </button>
-              )}
-              {record && (
-                <button onClick={() => setConfirmReset(true)}>
-                  {t("새로 시작", "Start over")}
-                </button>
+              {record && !missing && (
+                <>
+                  <button onClick={() => exportJson(record.doc)}>
+                    {t("내용 내보내기 (JSON)", "Export content (JSON)")}
+                  </button>
+                  <button onClick={() => setConfirmReset(true)}>
+                    {t("새로 시작", "Start over")}
+                  </button>
+                </>
               )}
             </div>
             <details>

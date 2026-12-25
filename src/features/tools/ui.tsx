@@ -82,6 +82,46 @@ export function Field({
     </label>
   );
 }
+/**
+ * A date field reports a date for every digit of the year: typing 2026 gives
+ * the years 2, 20 and 202 on the way. What is typed is kept here and passed on
+ * once the year has four digits, or when the field is emptied. Leaving the
+ * field before that brings the saved date back.
+ */
+export function DateField({
+  label,
+  type,
+  value,
+  onChange,
+  onBlur,
+}: {
+  label: string;
+  type: "date" | "datetime-local";
+  value: string;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <label className="tool-field">
+      <span>{label}</span>
+      <input
+        type={type}
+        value={typed ?? value}
+        onChange={(e) => {
+          const next = e.target.value,
+            complete = /^[1-9]\d{3}-/.test(next);
+          setTyped(complete ? null : next);
+          if (complete || !next) onChange(next);
+        }}
+        onBlur={() => {
+          setTyped(null);
+          onBlur?.();
+        }}
+      />
+    </label>
+  );
+}
 export const toolColors = [
   "#bfdbfe",
   "#ddd6fe",
