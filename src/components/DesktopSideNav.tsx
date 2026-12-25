@@ -1,9 +1,9 @@
-import { Building2, ClipboardList, Moon, Package, Rows3, Search, Settings, Sun, FlaskConical } from 'lucide-react';
+import { Moon, Settings, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import logo from '../assets/burillab_app_icon.png';
 import type { AppTab } from '../hooks/useAppUiState';
 import { useThemeMode } from '../hooks/useThemeMode';
-import { isLabToolsEnabled } from '../config/featureFlags';
+import { getNavItems } from './navItems';
 
 interface DesktopSideNavProps {
   activeTab: AppTab;
@@ -16,12 +16,11 @@ interface DesktopSideNavProps {
   adminAttentionCount?: number;
 }
 
-type NavTone = 'blue' | 'emerald' | 'red';
+type NavTone = 'blue' | 'red';
 
 const navItemClasses = (isActive: boolean, tone: NavTone = 'blue') => {
   const activeTone = {
     blue: 'bg-blue-600 text-white shadow-sm shadow-blue-950/15',
-    emerald: 'bg-emerald-600 text-white shadow-sm shadow-emerald-950/15',
     red: 'bg-red-600 text-white shadow-sm shadow-red-950/15',
   }[tone];
 
@@ -46,22 +45,6 @@ export function DesktopSideNav({
   const { isDarkMode, toggleThemeMode } = useThemeMode();
   const attentionCount = isAdmin && adminAttentionCount > 0 ? adminAttentionCount : 0;
 
-  const navItems: Array<{
-    tab: AppTab;
-    label: string;
-    icon: typeof Search;
-    tone?: NavTone;
-    visible?: boolean;
-  }> = [
-    { tab: 'search', label: t('tab_search'), icon: Search },
-    { tab: 'logs', label: t('tab_logs'), icon: ClipboardList },
-    { tab: 'cabinet', label: t('tab_cabinet'), icon: Rows3 },
-    { tab: 'inventory', label: t('tab_inventory'), icon: Package, tone: 'blue' },
-    { tab: 'tools', label: t('tab_tools'), icon: FlaskConical, visible: isLabToolsEnabled },
-    // Same icon and accent as the admin tab in the mobile bottom nav.
-    { tab: 'admin', label: t('tab_audit'), icon: Building2, tone: 'red', visible: isAdmin },
-  ];
-
   return (
     <aside className="adaptive-side-nav h-full w-56 shrink-0 border-r border-slate-200 bg-white text-slate-950 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 flex flex-col">
       <div className="flex h-16 shrink-0 items-center border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-950">
@@ -76,7 +59,7 @@ export function DesktopSideNav({
       </div>
 
       <nav className="mt-6 flex flex-col gap-1.5 px-3">
-        {navItems.filter((item) => item.visible !== false).map((item) => {
+        {getNavItems(isAdmin).map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.tab;
           const badgeCount = item.tab === 'admin' ? attentionCount : 0;
@@ -86,7 +69,7 @@ export function DesktopSideNav({
               type="button"
               onClick={() => onTabClick(item.tab)}
               data-onboarding-target={`nav-${item.tab}`}
-              className={navItemClasses(isActive, item.tone)}
+              className={navItemClasses(isActive, item.tab === 'admin' ? 'red' : 'blue')}
               aria-current={isActive ? 'page' : undefined}
             >
               {badgeCount > 0 ? (
@@ -106,7 +89,7 @@ export function DesktopSideNav({
               ) : (
                 <Icon className="h-5 w-5 shrink-0" />
               )}
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{t(item.labelKey)}</span>
               {badgeCount > 0 && <span className="sr-only">{t('nav_admin_attention', { count: badgeCount })}</span>}
             </button>
           );

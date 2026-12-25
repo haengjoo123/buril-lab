@@ -18,7 +18,6 @@ function createItem(overrides: Partial<ReagentPlacement> = {}): ReagentPlacement
         hCodes: overrides.hCodes ?? [],
         notes: overrides.notes,
         casNo: overrides.casNo,
-        chemId: overrides.chemId,
         expiryDate: overrides.expiryDate,
         capacity: overrides.capacity,
         productNumber: overrides.productNumber,

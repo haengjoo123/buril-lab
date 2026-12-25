@@ -31,7 +31,6 @@ export interface ForecastItem {
 
 export interface UsageCount {
     usedCount: number;
-    lastUsedAt: string | null;
 }
 
 export type ForecastLevel = 'low' | 'soon';

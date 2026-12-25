@@ -166,19 +166,21 @@ export function groupWasteLogsByAge(
     });
 }
 
+/** Sum of the per-component volume texts; text without a number counts as 0. */
+export function sumChemicalVolumes(chemicals: WasteLogRecord['chemicals']): number {
+    return chemicals.reduce((sum, chemical) => {
+        if (!chemical.volume) return sum;
+        const parsed = parseFloat(chemical.volume.replace(/[^0-9.]/g, ''));
+        return Number.isNaN(parsed) ? sum : sum + parsed;
+    }, 0);
+}
+
 function sumLogVolume(log: WasteLogRecord): number {
     if (typeof log.total_volume_ml === 'number' && !Number.isNaN(log.total_volume_ml)) {
         return log.total_volume_ml;
     }
 
-    return log.chemicals.reduce((sum, chemical) => {
-        if (!chemical.volume) {
-            return sum;
-        }
-
-        const parsed = parseFloat(chemical.volume.replace(/[^0-9.]/g, ''));
-        return Number.isNaN(parsed) ? sum : sum + parsed;
-    }, 0);
+    return sumChemicalVolumes(log.chemicals);
 }
 
 function formatGroupTitle(mode: LogGroupMode, baseDate: Date, lang: string): string {

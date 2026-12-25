@@ -11,8 +11,8 @@
  */
 
 import type { InventoryItem } from '../services/inventoryService';
-import { classifyStoragePlacement, type StorageGroup } from './storageCompatibilityChecker';
-import type { ReagentGhsStatus, ReagentPlacement, StorageClassificationConfidence } from '../types/fridge';
+import { classifyStoragePlacement, getStorageGroupLabels, type StorageGroup } from './storageCompatibilityChecker';
+import type { ReagentGhsStatus, ReagentPlacement } from '../types/fridge';
 
 /**
  * High-risk storage groups that indicate significant hazard.
@@ -42,7 +42,6 @@ export type InventoryHazardFilterCategory =
 export interface HazardClassification {
     level: HazardLevel;
     groups: StorageGroup[];
-    confidence: StorageClassificationConfidence;
     needsReview: boolean;
     filterCategories: InventoryHazardFilterCategory[];
     /** Translation keys for group labels */
@@ -111,29 +110,13 @@ export function classifyInventoryHazard(
         filterCategories.add('other_managed');
     }
 
-    const LABEL_KEYS: Partial<Record<StorageGroup, string>> = {
-        FLAMMABLE: 'storage_group_flammable',
-        OXIDIZER: 'storage_group_oxidizer',
-        INORGANIC_ACID: 'storage_group_inorganic_acid',
-        ORGANIC_ACID: 'storage_group_organic_acid',
-        BASE: 'storage_group_base',
-        TOXIC_CYANIDE: 'storage_group_cyanide',
-        TOXIC_SULFIDE: 'storage_group_sulfide',
-        TOXIC_AZIDE: 'storage_group_azide',
-        ACUTE_TOXIC: 'storage_group_acute_toxic',
-        WATER_REACTIVE: 'storage_group_water_reactive',
-        PYROPHORIC: 'storage_group_pyrophoric',
-        EXPLOSIVE: 'storage_group_explosive',
-        ORGANIC_PEROXIDE: 'storage_group_organic_peroxide',
-        COMPRESSED_GAS: 'storage_group_compressed_gas',
-    };
+    const visibleGroups = groups.filter((group) => group !== 'GENERAL' && group !== 'ORGANIC_SOLVENT');
 
     return {
         level: hazardousGroups.length > 0 ? 'high' : 'none',
-        groups: groups.filter((group) => group !== 'GENERAL' && group !== 'ORGANIC_SOLVENT'),
-        confidence: classification.confidence,
+        groups: visibleGroups,
         needsReview: classification.needsReview,
         filterCategories: [...filterCategories],
-        groupLabelKeys: groups.map(g => LABEL_KEYS[g] || '').filter(Boolean),
+        groupLabelKeys: getStorageGroupLabels(visibleGroups),
     };
 }

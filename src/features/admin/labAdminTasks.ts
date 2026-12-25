@@ -4,7 +4,8 @@ import type { InventoryExpiryFilter } from '../inventory/inventoryExpiryFilter';
 import type { WasteContainerStatus } from '../../services/wasteContainerService';
 import { FILL_WARNING_RATIO } from '../wasteContainers/containerSummary';
 import { hasManufacturerDate } from '../../utils/manufacturerDate';
-import { calendarDateToUtcMs, parseCalendarDate } from '../../utils/dateValidation';
+import { expiryDaysLeft } from '../../utils/expiryStatus';
+import { DAY_MS, KST_OFFSET_MS } from '../../utils/kstDate';
 import { getRequestDueState } from './safetyRequestDue';
 import { isNewLabMember, type SortableLabMember } from './labMemberSort';
 import {
@@ -13,8 +14,7 @@ import {
   type CabinetLockSummary,
 } from '../dailyInspection/labSafetySignals';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+export { expiryDaysLeft };
 
 /** A sealed container still waiting for pickup this long gets a reminder. */
 export const SEALED_PICKUP_REMINDER_DAYS = 14;
@@ -119,7 +119,6 @@ export type LabAdminTask =
     requestId: string;
     title: string;
     centerName: string;
-    dueDate: string;
     daysLeft: number;
   })
   | (LabAdminTaskBase & {
@@ -140,7 +139,6 @@ export type LabAdminTask =
     kind: 'link_request';
     linkId: string;
     centerName: string;
-    institutionName: string;
     scope: string[];
   })
   | (LabAdminTaskBase & {
@@ -186,7 +184,6 @@ export type LabAdminTask =
     reagentCount: number;
   });
 
-export type LabAdminTaskKind = LabAdminTask['kind'];
 export type LabAdminExpiryTask = Extract<LabAdminTask, { kind: 'expiry' }>;
 
 export interface LabAdminTaskList {
@@ -194,18 +191,6 @@ export interface LabAdminTaskList {
   active: LabAdminTask[];
   /** Hidden until next Monday, same order. */
   snoozed: LabAdminTask[];
-}
-
-/**
- * Days from today to an expiry date. Same rule as getExpiryStatus (local calendar day,
- * so the card and the inventory list agree), with `now` passed in.
- */
-export function expiryDaysLeft(expiryDate: string | null | undefined, now: number): number | null {
-  const parsed = parseCalendarDate(expiryDate);
-  if (!parsed) return null;
-  const today = new Date(now);
-  const todayMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.round((calendarDateToUtcMs(parsed) - todayMs) / DAY_MS);
 }
 
 /** expired includes "expires today", like getExpiryStatus. Null beyond 30 days. */
@@ -231,7 +216,7 @@ function buildCenterRequestTasks(requests: readonly LabAdminCenterRequestInput[]
     // Only requests still waiting on the lab: once the lab has submitted, the center acts next.
     if (request.status !== 'open' && request.status !== 'in_progress') return [];
     const due = getRequestDueState(request.due_date, now);
-    if (!due || due.tone === 'later' || !request.due_date) return [];
+    if (!due || due.tone === 'later') return [];
     const isOverdue = due.tone === 'overdue';
     return [{
       kind: 'center_request',
@@ -243,7 +228,6 @@ function buildCenterRequestTasks(requests: readonly LabAdminCenterRequestInput[]
       requestId: request.id,
       title: request.title,
       centerName: request.center_name,
-      dueDate: request.due_date,
       daysLeft: due.daysLeft,
     }];
   });
@@ -312,7 +296,6 @@ function buildLinkTasks(links: readonly LabAdminLinkRequestInput[]): LabAdminTas
       sortDays: null,
       linkId: link.link_id,
       centerName: link.center_name,
-      institutionName: link.institution_name,
       scope: [...link.link_scope],
     }));
 }

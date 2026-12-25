@@ -19,7 +19,6 @@ import { useTranslation } from 'react-i18next';
 import { AppSelect } from '../../components/AppSelect';
 import type { ReagentTemplateType } from '../../types/fridge';
 import { translateLocationName } from '../../utils/i18nUtils';
-import { getWidthForTemplate } from '../../utils/guessReagentTemplate';
 import { getShelfSectionCount, normalizeShelfDividers } from '../../utils/shelfSections';
 import { parseCapacityMeasurement } from '../../utils/capacityParser';
 import { normalizeExpiryDate } from '../../utils/dateValidation';
@@ -40,6 +39,8 @@ import {
     getContainerTypeLabel,
     isAmbiguousVial,
 } from './inventoryImportOptions';
+import { placementFromInventory } from './placementFields';
+import { formatStorageLabel } from './storageLabel';
 
 import ReagentModelPreview from '../fridge/components/ReagentModelPreview';
 
@@ -64,11 +65,9 @@ interface ParsedCsvRow {
     targetSectionIndex?: number;
     status: RowStatus;
     reasons: string[];
-    matchedCabinetId?: string;
 }
 
 interface CabinetImportShelf {
-    id: string;
     level: number;
     sectionCount: number;
 }
@@ -90,8 +89,6 @@ type ColumnMapping = Record<string, string>;
 
 const EXPECTED_HEADERS = [...INVENTORY_IMPORT_HEADER_KEYS];
 
-const TEMPLATE_HEADERS_KO = [...INVENTORY_IMPORT_TEMPLATE_HEADERS_KO];
-
 const REQUIRED_MAPPING_KEYS = ['name', 'quantity', 'storage_type', 'storage_location'] as const;
 const OPTIONAL_MAPPING_KEYS = EXPECTED_HEADERS.filter(
     key => !REQUIRED_MAPPING_KEYS.includes(key as (typeof REQUIRED_MAPPING_KEYS)[number])
@@ -111,16 +108,13 @@ const HEADER_ALIASES: Record<string, string[]> = {
     container_type: ['container_type', 'container type', '시약병', '병종류', '병 종류', '용기종류', '용기 종류', '용기타입', '병 타입'],
     expiry_date: ['expiry_date', 'expiry', '유효기간', '만료일'],
     memo: ['memo', '메모', '비고'],
-};
-
-const normalize = (value: string) => value.trim().toLowerCase();
-
-Object.assign(HEADER_ALIASES, {
     manufacturer_date_type: ['manufacturer_date_type', 'manufacturer date type', 'date type', '제조사 날짜 유형', '날짜 유형', '유효기한 유형'],
     manufacturer_date: ['manufacturer_date', 'manufacturer date', '제조사 날짜', '제조사일자'],
     received_date: ['received_date', 'received date', '입고일', '입고 날짜'],
     opened_date: ['opened_date', 'opened date', '개봉일', '개봉 날짜'],
-});
+};
+
+const normalize = (value: string) => value.trim().toLowerCase();
 
 const STORAGE_TYPE_ALIAS_MAP: Record<string, 'other' | 'cabinet'> = {
     other: 'other',
@@ -149,10 +143,6 @@ const parseOptionalPositiveInteger = (raw: string): number | null => {
 
     const value = Number.parseInt(match[0], 10);
     return Number.isInteger(value) && value > 0 ? value : null;
-};
-
-const toIsoDate = (raw: string): string | null => {
-    return normalizeExpiryDate(raw);
 };
 
 const parseManufacturerDateType = (raw: string): ManufacturerDateType | null => {
@@ -186,12 +176,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
 
     // Export in the import template's column layout so a list can be edited and re-imported.
     const buildRowsForExport = () => items.map((item) => {
-        const shelfLabel = item.storage_type === 'cabinet' && typeof item.shelf_level === 'number'
-            ? ` (${t('inventory_shelf_level', { level: Number(item.shelf_level) + 1 })})`
-            : '';
-        const storageLabel = item.storage_type === 'cabinet'
-            ? `${item.cabinet_name || t('inventory_loc_cabinet')}${shelfLabel}`
-            : (translateLocationName(item.storage_location_name || '', t) || t('inventory_loc_other'));
+        const storageLabel = formatStorageLabel(item, t);
 
         return {
             [t('inventory_product_name')]: item.name || '',
@@ -357,7 +342,6 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             const cabinetId = String(row.cabinet_id || '');
             if (!cabinetId) return;
             const shelf: CabinetImportShelf = {
-                id: String(row.id),
                 level: Number(row.level) || 0,
                 sectionCount: getShelfSectionCount(normalizeShelfDividers(row.dividers)),
             };
@@ -506,7 +490,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         }
 
         const manufacturerDateSource = manufacturerDateRaw || legacyExpiryDateRaw;
-        const manufacturerDate = toIsoDate(manufacturerDateSource);
+        const manufacturerDate = normalizeExpiryDate(manufacturerDateSource);
         if (manufacturerDateSource && !manufacturerDate) {
             reasons.push(t('inventory_csv_reason_manufacturer_date_invalid'));
         }
@@ -514,11 +498,11 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             reasons.push(t('inventory_csv_reason_manufacturer_date_unlabeled'));
         }
 
-        const receivedDate = toIsoDate(receivedDateRaw);
+        const receivedDate = normalizeExpiryDate(receivedDateRaw);
         if (receivedDateRaw && !receivedDate) {
             reasons.push(t('inventory_csv_reason_received_date_invalid'));
         }
-        const openedDate = toIsoDate(openedDateRaw);
+        const openedDate = normalizeExpiryDate(openedDateRaw);
         if (openedDateRaw && !openedDate) {
             reasons.push(t('inventory_csv_reason_opened_date_invalid'));
         }
@@ -552,7 +536,6 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             targetSectionIndex: matchedShelf && requestedSectionIndex ? requestedSectionIndex : undefined,
             status: reasons.length === 0 ? 'valid' : 'invalid',
             reasons,
-            matchedCabinetId: cabinetId || undefined,
         };
     };
 
@@ -564,16 +547,10 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
             const cabinetPlacements = await fetchCabinetPlacements();
             const { downloadInventoryTemplateWorkbook } = await import('./inventoryTemplateWorkbook');
             await downloadInventoryTemplateWorkbook({
-                headers: TEMPLATE_HEADERS_KO,
+                headers: INVENTORY_IMPORT_TEMPLATE_HEADERS_KO,
                 t,
                 cabinetNames: cabinets.map((cabinet) => cabinet.name.trim()).filter(Boolean),
-                cabinetPlacements: cabinetPlacements.map((cabinet) => ({
-                    cabinetName: cabinet.cabinetName,
-                    shelves: cabinet.shelves.map((shelf) => ({
-                        level: shelf.level,
-                        sectionCount: shelf.sectionCount,
-                    })),
-                })),
+                cabinetPlacements,
             });
         } catch (error) {
             console.error('Failed to download inventory template:', error);
@@ -581,38 +558,6 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         } finally {
             setIsTemplateDownloading(false);
         }
-        /*
-        const XLSX = await import('xlsx');
-        // Create headers
-        const headers = TEMPLATE_HEADERS_KO;
-        
-        // Create sample rows with guidance
-        const data = [
-            ['# ' + t('inventory_csv_template_guide_title')],
-            ['# ' + t('inventory_csv_template_guide_1')],
-            ['# ' + t('inventory_csv_template_guide_2')],
-            ['# ' + t('inventory_csv_template_guide_3')],
-            ['# ' + t('inventory_csv_template_guide_4_other')],
-            ['# ' + t('inventory_csv_template_guide_4_cabinet')],
-            ['# ' + t('inventory_csv_template_guide_5')],
-            [''], // Spacer
-            ['# ' + t('inventory_csv_template_input_area')],
-            headers,
-            ['Acetone', 'Sigma', 'A123', '67-64-1', '1', '500mL', '기타', '냉장고', '2026-12-31', '샘플 메모'],
-            ['Ethanol', 'Daejung', 'E100', '64-17-5', '2', '1L', '기타', '냉장고', '', ''],
-            ['HCl', 'Junsei', 'HCL500', '7647-01-0', '1', '500mL', '시약장', 'A421', '', '시약장 테스트'],
-        ];
-
-        // Create worksheet
-        const worksheet = XLSX.utils.aoa_to_sheet(data);
-        
-        // Optional: Add some styling or info columns if needed, but keeping it simple for now
-        const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, worksheet, 'Inventory_Template');
-
-        // Write file
-        XLSX.writeFile(workbook, 'inventory_import_template.xlsx');
-        */
     };
 
     const parseImportFile = async (file: File) => {
@@ -711,13 +656,10 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         }
     };
 
-    // Rename for usage consistency
-    const parseCsvFile = parseImportFile;
-
     const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
-        await parseCsvFile(file);
+        await parseImportFile(file);
         event.target.value = '';
     };
 
@@ -741,14 +683,13 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         const droppedFile = event.dataTransfer.files?.[0];
         if (!droppedFile) return;
 
-        await parseCsvFile(droppedFile);
+        await parseImportFile(droppedFile);
     };
 
     const handleRunValidation = async () => {
         if (!rawCsvData) return;
 
-        const required = ['name', 'quantity', 'storage_type', 'storage_location'];
-        const missingRequired = required.filter((key) => !mapping[key]);
+        const missingRequired = REQUIRED_MAPPING_KEYS.filter((key) => !mapping[key]);
         if (missingRequired.length > 0) {
             setGlobalError(t('inventory_csv_error_missing_required_mapping', { columns: missingRequired.join(', ') }));
             return;
@@ -819,7 +760,6 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
 
                 if (input.storage_type === 'cabinet' && input.cabinet_id && row.selectedTemplate) {
                     const template = row.selectedTemplate;
-                    const width = getWidthForTemplate(template);
                     const store = useFridgeStore.getState();
                     await store.loadCabinet(input.cabinet_id);
                     const targetShelf = typeof row.targetShelfLevel === 'number'
@@ -832,26 +772,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
                             { defaultValue: '지정한 선반을 현재 시약장에서 찾을 수 없습니다. 템플릿을 다시 내려받아 확인해 주세요.' },
                         ));
                     }
-                    const placed = useFridgeStore.getState().autoPlaceReagent({
-                        id: '',
-                        reagentId: created.id,
-                        linkedInventoryItemId: created.id,
-                        name: input.name,
-                        width,
-                        template,
-                        isAcidic: false,
-                        isBasic: false,
-                        hCodes: [],
-                        notes: input.memo || undefined,
-                        casNo: input.cas_number || undefined,
-                        capacity: input.capacity || undefined,
-                        productNumber: input.product_number || undefined,
-                        brand: input.brand || undefined,
-                        expiryDate: input.expiry_date || undefined,
-                        manufacturerDateType: input.manufacturer_date_type || DEFAULT_MANUFACTURER_DATE_TYPE,
-                        receivedDate: input.received_date || undefined,
-                        openedDate: input.opened_date || undefined,
-                    }, targetShelf ? {
+                    const placed = useFridgeStore.getState().autoPlaceReagent(placementFromInventory(created.id, input, template), targetShelf ? {
                         shelfId: targetShelf.id,
                         sectionIndex: row.targetSectionIndex,
                     } : undefined);

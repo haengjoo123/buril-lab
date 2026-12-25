@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   CalculationError,
   evaluateExpression,
-  insertIntoExpression,
+  evaluateNode,
   parseExpression,
 } from "./expression";
+import { useExpressionCaret } from "./useExpressionCaret";
 import { parseNumber } from "./format";
 import {
   useToolData,
@@ -77,12 +78,6 @@ export default function EquationTool() {
     round: "",
     angle: "RAD",
     notes: "",
-  });
-  const inputRef = useRef<HTMLInputElement>(null);
-  // The caret starts after a saved equation, so the first key continues it.
-  const cursor = useRef({
-    start: d.expression.length,
-    end: d.expression.length,
   });
   const [showKeys, setShowKeys] = useState(false);
   // Which variable the "result by variable" plot sweeps. A view setting, not
@@ -158,23 +153,10 @@ export default function EquationTool() {
       steps: kept(old.steps),
     }));
   };
-  const write = (value: string, caret: number) => {
-    expression(value);
-    cursor.current = { start: caret, end: caret };
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(caret, caret);
-    });
-  };
-  const insert = (text: string) => {
-    const next = insertIntoExpression(
-      d.expression,
-      cursor.current.start,
-      cursor.current.end,
-      text
-    );
-    write(next.expression, next.caret);
-  };
+  const { inputRef, insert, backspace, onSelect } = useExpressionCaret(
+    d.expression,
+    expression
+  );
   /** The step − and + use: 1 when blank, null when it is not a positive number. */
   const stepOf = (name: string) => {
     const text = String(own(d.steps, name) ?? "");
@@ -200,8 +182,9 @@ export default function EquationTool() {
   // How the result moves when one variable changes and the rest stay put:
   // ten of that variable's − / + steps to either side of its present value.
   const sweep = (() => {
-    const variables = parsed.value?.variables ?? [];
-    if (!result || !variables.length) return null;
+    const equation = parsed.value;
+    if (!result || !equation?.variables.length) return null;
+    const { node, variables } = equation;
     const name = variables.includes(swept) ? swept : variables[0],
       at = parseNumber(valueOf(name)),
       step = stepOf(name) ?? 1;
@@ -213,11 +196,7 @@ export default function EquationTool() {
       // Half steps, written without floating-point residue.
       const x = Number(plainNumber(at + ((index - 20) * step) / 2));
       try {
-        const y = evaluateExpression(
-          d.expression,
-          { ...numbers, [name]: x },
-          d.angle
-        ).result;
+        const y = evaluateNode(node, { ...numbers, [name]: x }, d.angle);
         return { x, y: Number.isFinite(y) ? y : NaN };
       } catch {
         // Outside the equation's domain (a square root of a negative, a
@@ -238,12 +217,7 @@ export default function EquationTool() {
             ref={inputRef}
             inputMode={showKeys ? "none" : "text"}
             autoComplete="off"
-            onSelect={(e) => {
-              cursor.current = {
-                start: e.currentTarget.selectionStart ?? d.expression.length,
-                end: e.currentTarget.selectionEnd ?? d.expression.length,
-              };
-            }}
+            onSelect={onSelect}
             aria-label={t("수식", "Equation")}
             value={d.expression}
             placeholder="a * b + c"
@@ -276,15 +250,7 @@ export default function EquationTool() {
               ))}
               <button
                 aria-label={t("한 글자 지우기", "Backspace")}
-                onClick={() => {
-                  // Deletes at the caret (or the selection), like the keys insert.
-                  const { start, end } = cursor.current,
-                    from = start === end ? Math.max(0, start - 1) : start;
-                  write(
-                    d.expression.slice(0, from) + d.expression.slice(end),
-                    from
-                  );
-                }}
+                onClick={backspace}
               >
                 ⌫
               </button>

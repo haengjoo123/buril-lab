@@ -8,6 +8,7 @@
  * of expiry reminders is capped (see NOTIFICATION_BUDGET) and the soonest win.
  */
 import { NOTIFICATION_BUDGET } from './deviceNotifications';
+import { DAY_MS, KST_OFFSET_MS } from '../../utils/kstDate';
 
 export interface ReminderSettings {
     expiry: boolean;
@@ -23,8 +24,6 @@ export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
 };
 
 export const MAX_EXPIRY_REMINDERS = NOTIFICATION_BUDGET.expiryReminders;
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const REMIND_HOUR_KST = 9;
 
 export interface ExpiringItem {

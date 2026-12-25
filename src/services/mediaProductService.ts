@@ -21,7 +21,6 @@ export interface SearchOptions {
     limit?: number;
     brandFilter?: string;
     sortBy?: SortOption;
-    exactProductNumber?: boolean;
 }
 
 export interface SearchResult {
@@ -34,7 +33,7 @@ export interface SearchResult {
  * Enhanced search with filtering and sorting
  */
 export async function searchMediaProductsAdvanced(options: SearchOptions): Promise<SearchResult> {
-    const { query, limit = 20, brandFilter, sortBy = 'relevance', exactProductNumber = false } = options;
+    const { query, limit = 20, brandFilter, sortBy = 'relevance' } = options;
 
     if (!query.trim()) {
         return { products: [], brands: [], totalCount: 0 };
@@ -46,7 +45,7 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
         // A term that could be a product number is looked up as one. Most such
         // terms are ordinary names or CAS numbers that match no product number,
         // so this runs alongside the name search below instead of ahead of it.
-        const numberQuery = exactProductNumber || /^[A-Za-z0-9-]+$/.test(searchTerm)
+        const numberQuery = /^[A-Za-z0-9-]+$/.test(searchTerm)
             ? supabase
                 .from('products')
                 .select('*')

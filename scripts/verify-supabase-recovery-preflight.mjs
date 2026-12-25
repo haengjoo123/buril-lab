@@ -152,8 +152,6 @@ const LOCAL_PROBE_PASSTHROUGH_ENVIRONMENT_NAMES = new Set([
   'onedrive',
   'onedrivecommercial',
   'onedriveconsumer',
-  'temp',
-  'tmp',
   'userprofile',
 ])
 
@@ -1731,7 +1729,6 @@ async function executeReadOnlyProbe(executable, args, standardInput = '') {
       LOCAL_PROBE_PASSTHROUGH_ENVIRONMENT_NAMES.has(name.toLowerCase())
       && typeof value === 'string'
       && value.length > 0
-      && !['temp', 'tmp'].includes(name.toLowerCase())
     ) {
       localEnvironment[name] = value
     }
@@ -2137,33 +2134,6 @@ export async function probeReadOnlyToolPrerequisites({
     supabase: supabaseVersion,
     ...postgresVersions,
   }, targetPostgresMajor)
-}
-
-export async function probeReadOnlyPrerequisites({
-  targetPostgresMajor,
-  volumeRoot,
-  workDirectory,
-  encryptionProvider,
-  efsProbeFile,
-  postgresTools,
-  repositoryRoot,
-  runner = executeReadOnlyProbe,
-}) {
-  const protection = await probeRecoveryWorkDirectoryProtection({
-    volumeRoot,
-    workDirectory,
-    encryptionProvider,
-    efsProbeFile,
-    runner,
-  })
-  const versions = await probeReadOnlyToolPrerequisites({
-    targetPostgresMajor,
-    postgresTools,
-    repositoryRoot,
-    windowsPowerShellVersion: protection.windowsPowerShellVersion,
-    runner,
-  })
-  return { versions, ...protection }
 }
 
 function readBoundedFile(filePath, label, maxBytes) {
@@ -2596,7 +2566,6 @@ export async function runRecoveryPreflight({
     postgresTools,
     repositoryRoot,
     windowsPowerShellVersion: protection.windowsPowerShellVersion,
-    runner,
   })
 
   return {

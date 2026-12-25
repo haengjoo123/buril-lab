@@ -13,7 +13,7 @@ const i18nMock = vi.hoisted(() => ({
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => i18nMock }))
 vi.mock('../../services/supabaseClient', () => ({
-  supabase: { auth: { getUser: () => Promise.resolve({ data: { user: { id: 'admin-user' } } }) } },
+  supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: 'admin-user' } } } }) } },
 }))
 vi.mock('../../services/labService', () => ({
   labService: { getLabMembers: vi.fn(), updateMemberRole: vi.fn(), transferAdmin: vi.fn(), removeMember: vi.fn(), getMyLabs: vi.fn() },

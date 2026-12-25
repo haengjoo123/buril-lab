@@ -8,14 +8,13 @@ import { useTranslation } from 'react-i18next';
 
 export type UnifiedLog = {
     id: string;
-    action_type: ActivityActionType | 'update';
+    action_type: ActivityActionType;
     item_name: string;
     reason?: string;
     memo?: string;
     performed_by_name?: string;
     performed_at: string;
     diff_data?: Record<string, { from: unknown, to: unknown }> | null;
-    is_audit?: boolean;
 };
 
 interface ActivityLogModalProps {
@@ -63,7 +62,7 @@ export function ActivityLogModal({ isOpen, cabinetId, cabinetName, onClose }: Ac
 
                 if (auditRes.status === 'fulfilled') {
                     unified.push(...auditRes.value.map(a => {
-                        let aType: ActivityActionType | 'update' = 'update';
+                        let aType: ActivityActionType = 'update';
                         if (a.action === 'create') aType = 'add';
                         if (a.action === 'delete') aType = 'remove';
                         if (a.action === 'clear_all') aType = 'clear_all';
@@ -80,7 +79,6 @@ export function ActivityLogModal({ isOpen, cabinetId, cabinetName, onClose }: Ac
                             performed_by_name: a.actor_name || undefined,
                             performed_at: a.created_at,
                             diff_data: a.diff_data,
-                            is_audit: true,
                         };
                     }));
                 }
@@ -113,7 +111,7 @@ export function ActivityLogModal({ isOpen, cabinetId, cabinetName, onClose }: Ac
         return key ? t(key) : reason;
     };
 
-    const getActionConfig = (action: ActivityActionType | 'update') => {
+    const getActionConfig = (action: ActivityActionType) => {
         switch (action) {
             case 'add':
                 return {

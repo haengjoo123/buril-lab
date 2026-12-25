@@ -124,8 +124,8 @@ function parseHealth(raw: string | null): SchedulerHealth | null {
   const firstObserved = parseFiniteNumber(value?.first_observed_at)
   const lastAttempt = value?.last_attempt_at === null ? null : parseFiniteNumber(value?.last_attempt_at)
   const lastSuccess = value?.last_success_at === null ? null : parseFiniteNumber(value?.last_success_at)
-  if (!value || value.schema_version !== 1 || firstObserved === null || lastAttempt === undefined
-    || lastSuccess === undefined || (value.last_attempt_at !== null && lastAttempt === null)
+  if (!value || value.schema_version !== 1 || firstObserved === null
+    || (value.last_attempt_at !== null && lastAttempt === null)
     || (value.last_success_at !== null && lastSuccess === null)
     || !Number.isInteger(value.consecutive_failures) || Number(value.consecutive_failures) < 0
     || !Number.isInteger(value.consecutive_successes) || Number(value.consecutive_successes) < 0
@@ -175,7 +175,7 @@ class MaintenanceRequestError extends Error {
 
 async function readBoundedBody(response: Response): Promise<string> {
   const contentLength = Number(response.headers.get('content-length') || 0)
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) throw new Error('response_too_large')
+  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) throw new MaintenanceRequestError('response_too_large')
   if (!response.body) return ''
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
@@ -185,7 +185,7 @@ async function readBoundedBody(response: Response): Promise<string> {
       const { done, value } = await reader.read()
       if (done) break
       total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) throw new Error('response_too_large')
+      if (total > MAX_RESPONSE_BYTES) throw new MaintenanceRequestError('response_too_large')
       chunks.push(value)
     }
   } finally {
@@ -202,7 +202,7 @@ async function readBoundedBody(response: Response): Promise<string> {
 
 function nonNegativeInteger(record: Record<string, unknown>, field: string): number {
   const value = record[field]
-  if (!Number.isInteger(value) || Number(value) < 0) throw new Error('invalid_summary')
+  if (!Number.isInteger(value) || Number(value) < 0) throw new MaintenanceRequestError('invalid_summary')
   return Number(value)
 }
 
@@ -256,13 +256,6 @@ function classifyMaintenanceFailure(error: unknown): MaintenanceFailureCategory 
   if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
     return 'request_timeout'
   }
-  if (error instanceof Error) {
-    if (error.message === 'response_too_large') return 'response_too_large'
-    if (error.message === 'invalid_summary') return 'invalid_summary'
-    if (error.message === 'reported_failure') return 'reported_failure'
-    if (['missing_secret', 'invalid_target', 'invalid_access_credentials', 'missing_access_credentials',
-      'unexpected_access_credentials', 'invalid_timeout'].includes(error.message)) return 'configuration_error'
-  }
   return 'network_error'
 }
 
@@ -273,7 +266,7 @@ function endpoint(origin: string, environment: string): URL {
     : 'https://staging.burillab.com'
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash
     || (parsed.pathname !== '/' && parsed.pathname !== '') || parsed.origin !== expectedOrigin) {
-    throw new Error('invalid_target')
+    throw new MaintenanceRequestError('configuration_error')
   }
   return new URL('/api/internal/deletions/process', parsed.origin)
 }
@@ -284,18 +277,18 @@ function accessHeaders(
 ): Record<string, string> {
   const clientId = env.CF_ACCESS_CLIENT_ID?.trim()
   const clientSecret = env.CF_ACCESS_CLIENT_SECRET?.trim()
-  if (Boolean(clientId) !== Boolean(clientSecret)) throw new Error('invalid_access_credentials')
+  if (Boolean(clientId) !== Boolean(clientSecret)) throw new MaintenanceRequestError('configuration_error')
   if (target.hostname === 'staging.burillab.com') {
-    if (!clientId || !clientSecret) throw new Error('missing_access_credentials')
+    if (!clientId || !clientSecret) throw new MaintenanceRequestError('configuration_error')
     return { 'CF-Access-Client-Id': clientId, 'CF-Access-Client-Secret': clientSecret }
   }
-  if (clientId || clientSecret) throw new Error('unexpected_access_credentials')
+  if (clientId || clientSecret) throw new MaintenanceRequestError('configuration_error')
   return {}
 }
 
 function timeoutMs(raw: string): number {
   const value = Number(raw)
-  if (!Number.isInteger(value) || value < 1_000 || value > 50_000) throw new Error('invalid_timeout')
+  if (!Number.isInteger(value) || value < 1_000 || value > 50_000) throw new MaintenanceRequestError('configuration_error')
   return value
 }
 
@@ -308,38 +301,28 @@ async function writeHealth<TStore extends RuntimeConfigStore>(
 
 async function disableDeletion<TStore extends RuntimeConfigStore>(
   env: SchedulerEnvironment<TStore>,
-  observed: RuntimeConfig,
 ): Promise<void> {
-  let latest = observed
+  let latest: RuntimeConfig | null = null
   try {
-    latest = parseRuntimeConfig(await env.BURILLAB_RUNTIME_CONFIG.get(env.RUNTIME_CONFIG_KEY)) ?? {
-      voice_disposal_mode: 'redirect', kosha_content_mode: 'link_only',
-      account_deletion_enabled: false, maintenance_worker_enabled: false,
-      storage_backup_enabled: false,
-    }
+    latest = parseRuntimeConfig(await env.BURILLAB_RUNTIME_CONFIG.get(env.RUNTIME_CONFIG_KEY))
   } catch {
-    latest = {
-      voice_disposal_mode: 'redirect', kosha_content_mode: 'link_only',
-      account_deletion_enabled: false, maintenance_worker_enabled: false,
-      storage_backup_enabled: false,
-    }
+    // An unreadable document is replaced by the most restrictive settings below.
   }
   await env.BURILLAB_RUNTIME_CONFIG.put(env.RUNTIME_CONFIG_KEY, JSON.stringify({
     voice_disposal_mode: 'redirect',
-    kosha_content_mode: latest.kosha_content_mode === 'full' ? 'full' : 'link_only',
+    kosha_content_mode: latest?.kosha_content_mode ?? 'link_only',
     account_deletion_enabled: false,
     maintenance_worker_enabled: false,
-    storage_backup_enabled: latest.storage_backup_enabled === true,
+    storage_backup_enabled: latest?.storage_backup_enabled ?? false,
   } satisfies RuntimeConfig))
 }
 
 async function failClosed<TStore extends RuntimeConfigStore>(
   env: SchedulerEnvironment<TStore>,
-  config: RuntimeConfig,
   reason: SchedulerResult['reason'],
 ): Promise<SchedulerResult> {
   try {
-    await disableDeletion(env, config)
+    await disableDeletion(env)
     return { outcome: 'disabled', reason }
   } catch {
     return { outcome: 'skipped_fail_closed', reason }
@@ -351,6 +334,10 @@ export async function runDeletionScheduler<TStore extends RuntimeConfigStore>(
   scheduledAt = Date.now(),
   fetcher: Fetcher = fetch,
 ): Promise<SchedulerResult> {
+  const finish = (result: SchedulerResult): SchedulerResult => {
+    logOutcome(env, scheduledAt, result)
+    return result
+  }
   let runtimeRaw: string | null
   let healthRaw: string | null
   try {
@@ -359,20 +346,12 @@ export async function runDeletionScheduler<TStore extends RuntimeConfigStore>(
       env.BURILLAB_RUNTIME_CONFIG.get(env.SCHEDULER_HEALTH_KEY),
     ])
   } catch {
-    const result: SchedulerResult = { outcome: 'skipped_fail_closed', reason: 'runtime_config_unavailable' }
-    logOutcome(env, scheduledAt, result)
-    return result
+    return finish({ outcome: 'skipped_fail_closed', reason: 'runtime_config_unavailable' })
   }
   const config = parseRuntimeConfig(runtimeRaw)
-  if (!config) {
-    const result: SchedulerResult = { outcome: 'skipped_fail_closed', reason: 'runtime_config_unavailable' }
-    logOutcome(env, scheduledAt, result)
-    return result
-  }
+  if (!config) return finish({ outcome: 'skipped_fail_closed', reason: 'runtime_config_unavailable' })
   if (!config.maintenance_worker_enabled) {
-    const result: SchedulerResult = { outcome: 'skipped_disabled', reason: 'runtime_disabled' }
-    logOutcome(env, scheduledAt, result)
-    return result
+    return finish({ outcome: 'skipped_disabled', reason: 'runtime_disabled' })
   }
 
   let health: SchedulerHealth
@@ -380,23 +359,18 @@ export async function runDeletionScheduler<TStore extends RuntimeConfigStore>(
     health = parseHealth(healthRaw) ?? initialHealth(scheduledAt)
     if (healthRaw === null) await writeHealth(env, health)
   } catch {
-    const result = await failClosed(env, config, 'health_unavailable')
-    logOutcome(env, scheduledAt, result)
-    return result
+    return finish(await failClosed(env, 'health_unavailable'))
   }
   const lastKnownSuccess = health.last_success_at ?? health.first_observed_at
   if (scheduledAt - lastKnownSuccess >= STALE_SUCCESS_MS) {
-    const result = await failClosed(env, config, 'success_record_stale')
-    logOutcome(env, scheduledAt, result)
-    return result
+    return finish(await failClosed(env, 'success_record_stale'))
   }
 
   let summary: MaintenanceSummary | undefined
-  let succeeded = false
   let failureCategory: MaintenanceFailureCategory | undefined
   try {
     const secret = env.DELETION_MAINTENANCE_SECRET.trim()
-    if (secret.length < 32) throw new Error('missing_secret')
+    if (secret.length < 32) throw new MaintenanceRequestError('configuration_error')
     const target = endpoint(env.DELETION_TARGET_ORIGIN, env.DELETION_ENVIRONMENT)
     const requestId = crypto.randomUUID()
     const response = await fetcher(target, {
@@ -412,13 +386,11 @@ export async function runDeletionScheduler<TStore extends RuntimeConfigStore>(
       signal: AbortSignal.timeout(timeoutMs(env.REQUEST_TIMEOUT_MS)),
     })
     summary = await validateMaintenanceResponse(response)
-    succeeded = true
   } catch (error) {
-    succeeded = false
     failureCategory = classifyMaintenanceFailure(error)
   }
 
-  const nextHealth: SchedulerHealth = succeeded
+  const nextHealth: SchedulerHealth = summary
     ? {
         ...health, last_attempt_at: scheduledAt, last_success_at: scheduledAt,
         consecutive_failures: 0,
@@ -434,29 +406,20 @@ export async function runDeletionScheduler<TStore extends RuntimeConfigStore>(
   try {
     await writeHealth(env, nextHealth)
   } catch {
-    const result = await failClosed(env, config, 'health_write_failed')
-    logOutcome(env, scheduledAt, result)
-    return result
+    return finish(await failClosed(env, 'health_write_failed'))
   }
-  if (succeeded) {
-    const result: SchedulerResult = {
+  if (summary) {
+    return finish({
       outcome: 'success', reason: 'completed', summary,
       enablementEligible: nextHealth.enablement_eligible,
-    }
-    logOutcome(env, scheduledAt, result)
-    return result
+    })
   }
   if (nextHealth.consecutive_failures >= MAX_CONSECUTIVE_FAILURES) {
-    const result = await failClosed(env, config, 'maintenance_request_failed')
-    const diagnosed = { ...result, failureCategory }
-    logOutcome(env, scheduledAt, diagnosed)
-    return diagnosed
+    return finish({ ...await failClosed(env, 'maintenance_request_failed'), failureCategory })
   }
-  const result: SchedulerResult = {
+  return finish({
     outcome: 'skipped_fail_closed', reason: 'maintenance_request_failed', failureCategory,
-  }
-  logOutcome(env, scheduledAt, result)
-  return result
+  })
 }
 
 export function handleHttpRequest(): Response {

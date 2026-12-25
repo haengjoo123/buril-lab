@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import {
   AGENT_CARD,
   AGENT_CARD_TITLE,
@@ -10,6 +11,7 @@ import {
   AGENT_SKELETON_LINE,
 } from './agentCardStyles';
 import { focusOnMount } from './agentFocus';
+import type { AgentUiAction } from './agentResults';
 
 /**
  * Live regions that are in the page from the start, so that what they say
@@ -47,6 +49,17 @@ export function AgentNotice({ title, children, actions, hasInitialFocus = false 
   );
 }
 
+/** The caveats under a card's title; empty entries are skipped. */
+export function AgentNotes({ notes }: { notes?: Array<string | null | false> }) {
+  const shownNotes = (notes ?? []).filter((note): note is string => Boolean(note));
+  if (shownNotes.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      {shownNotes.map((note) => <p key={note} className={AGENT_NOTE}>{note}</p>)}
+    </div>
+  );
+}
+
 /** A card with a title, the caveats that qualify it, its rows and its next steps. */
 export function AgentCard({ title, notes, children, actions }: {
   title: string;
@@ -55,15 +68,10 @@ export function AgentCard({ title, notes, children, actions }: {
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  const shownNotes = (notes ?? []).filter((note): note is string => Boolean(note));
   return (
     <section className={AGENT_CARD}>
       <h3 className={AGENT_CARD_TITLE}>{title}</h3>
-      {shownNotes.length > 0 && (
-        <div className="mt-2 flex flex-col gap-1">
-          {shownNotes.map((note) => <p key={note} className={AGENT_NOTE}>{note}</p>)}
-        </div>
-      )}
+      <AgentNotes notes={notes} />
       {children && <div className="mt-4">{children}</div>}
       {actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
     </section>
@@ -77,6 +85,19 @@ export function AgentGoButton({ label, onClick }: { label: string; onClick: () =
       {label}
       <ArrowRight className={AGENT_DIRECTIONAL_ICON} aria-hidden="true" />
     </button>
+  );
+}
+
+/** Says that the lab has no inventory records at all, and offers the way there. */
+export function AgentEmptyInventory({ onUiAction }: { onUiAction: (action: AgentUiAction) => void }) {
+  const { t } = useTranslation();
+  return (
+    <AgentNotice
+      title={t('agent_inventory_empty_title')}
+      actions={<AgentGoButton label={t('agent_open_inventory')} onClick={() => onUiAction({ type: 'open_screen', screen: 'inventory' })} />}
+    >
+      {t('agent_inventory_empty_desc')}
+    </AgentNotice>
   );
 }
 

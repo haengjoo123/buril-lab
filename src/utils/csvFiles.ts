@@ -1,12 +1,8 @@
+import { safeSpreadsheetText } from './exportText';
 import { exportBlobPartAsFile } from './fileExport';
 
-function toSafeCsvValue(value: unknown): string {
-    const text = String(value ?? '');
-    return /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
-}
-
 function escapeCsvCell(value: unknown): string {
-    const text = toSafeCsvValue(value);
+    const text = safeSpreadsheetText(value);
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useTranslation } from "react-i18next";
+import { useText } from "./useText";
 import { toolById, type ToolDocument, type ToolId } from "./registry";
 import type { ToolRepository } from "./repository";
 import type { Handoff, HandoffKind } from "./handoff";
@@ -16,6 +16,7 @@ import i18n from "../../locales/i18n";
 import {
   exportFileName,
   IncompleteInput,
+  inertCell,
   need,
   parseNumber,
   plainNumber,
@@ -34,10 +35,7 @@ export const ToolContext = createContext<{
   /** Opens another tool with a value for it. Absent outside the shell. */
   sendTo?: (tool: ToolId, handoff: Handoff) => void;
 } | null>(null);
-export function useText() {
-  const { i18n } = useTranslation();
-  return (ko: string, en: string) => (i18n.language.startsWith("ko") ? ko : en);
-}
+export { useText };
 export function useToolData<T extends object>(
   defaults: T
 ): [T, (next: T | ((old: T) => T)) => void] {
@@ -63,31 +61,22 @@ export function Field({
   value,
   onChange,
   type = "number",
-  step = "any",
-  min,
-  disabled = false,
+  placeholder,
 }: {
   label: string;
   value: string | number;
   onChange: (v: string) => void;
   type?: string;
-  step?: string;
-  min?: number;
-  disabled?: boolean;
+  placeholder?: string;
 }) {
-  if (type === "color")
-    return (
-      <ColorField label={label} value={String(value)} onChange={onChange} />
-    );
   return (
     <label className="tool-field">
       <span>{label}</span>
       <input
         type={type}
         value={value}
-        disabled={disabled}
-        step={type === "number" ? step : undefined}
-        min={min}
+        step={type === "number" ? "any" : undefined}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
@@ -177,6 +166,34 @@ export function CheckButton({
       </span>
       {children}
     </button>
+  );
+}
+/** A row of buttons of which one is on: a view, a mode, a unit system. */
+export function ToggleGroup<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={className} role="group" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button
+          key={key}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 export function Select({
@@ -285,11 +302,8 @@ const errorTranslations: Record<string, string> = {
   "Invalid event dates": "일정의 시작·종료 시각을 확인하세요.",
   "Singular standards": "표준값으로 적합 계수를 계산할 수 없습니다.",
   "Non-finite fit": "적합 결과가 유한한 수가 아닙니다.",
-  "Invalid mass": "질량은 0 이상의 수로 입력하세요.",
   "Invalid standard row":
     "유효하지 않은 표준값이 있습니다. 수정하거나 명시적으로 제외하세요.",
-  "Duplicate x values: combine replicates first":
-    "중복 X값이 있습니다. 반복 측정의 평균을 사용하세요.",
   "At least 2 distinct standards required":
     "서로 다른 X값의 표준이 최소 2개 필요합니다.",
   "Hill requires at least 5 distinct positive x values":
@@ -322,8 +336,6 @@ const errorTranslations: Record<string, string> = {
     "계대 번호는 0 이상 9999 이하의 정수로 입력하세요.",
   "Enter a valid date and time": "날짜와 시각을 확인하세요.",
   "Notification permission denied": "알림 권한이 허용되지 않았습니다.",
-  "Enable exact alarms in system settings":
-    "시스템 설정에서 정확한 알람을 허용하세요.",
   "Local storage failed": "기기 저장에 실패했습니다. 저장 공간을 확인하세요.",
   "Enter a sequence": "서열을 입력하세요.",
   "Sequence may contain only A, C, G and T":
@@ -333,13 +345,7 @@ const errorTranslations: Record<string, string> = {
   "Permanent delete is not available yet":
     "영구 삭제를 아직 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
   "Connect to delete permanently": "영구 삭제는 온라인 상태에서 할 수 있습니다.",
-  "Unsupported recurrence rule":
-    "지원하지 않는 반복 규칙입니다. 일·주·월 반복과 종료일을 지원합니다.",
-  "Unsupported timezone or all-day ICS format":
-    "이 ICS 시간대 또는 종일 일정 형식을 지원하지 않습니다.",
   "Unsupported ICS timezone": "이 시간대의 ICS 내보내기를 지원하지 않습니다.",
-  "Only UTC date-time ICS values are supported":
-    "ICS는 UTC 날짜·시각 형식을 지원합니다.",
   "Exactly two columns required": "X와 Y, 두 열을 입력하세요.",
   "Unknown element symbol":
     "알 수 없는 원소 기호입니다. 대소문자를 확인하세요.",
@@ -371,18 +377,24 @@ export function ErrorMessage({ message }: { message: string }) {
     </p>
   ) : null;
 }
+// Building a formatter is slow and a table formats hundreds of cells per
+// render, so there is one per language.
+const formatters = new Map<string, Intl.NumberFormat>();
 /**
  * A number for display: seven significant digits, grouped. It follows the
  * app's language rather than the device's locale, so the same screen does not
  * show "1.000,5" on one phone and "1,000.5" on another.
  */
-export const format = (n: number | null | undefined) =>
-  n == null || !Number.isFinite(n)
-    ? "—"
-    : new Intl.NumberFormat(
-        i18n.language?.startsWith("ko") ? "ko-KR" : "en-US",
-        { maximumSignificantDigits: 7 }
-      ).format(n);
+export const format = (n: number | null | undefined) => {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const locale = i18n.language?.startsWith("ko") ? "ko-KR" : "en-US";
+  let formatter = formatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { maximumSignificantDigits: 7 });
+    formatters.set(locale, formatter);
+  }
+  return formatter.format(n);
+};
 // `need`, `IncompleteInput` and `tsv` live in format.ts so calculation engines
 // can use them without importing UI code.
 export { need, IncompleteInput, tsv };
@@ -427,19 +439,43 @@ export const csv = (rows: (string | number)[][]) =>
     .map((row) =>
       row
         .map((value) => {
-          let cell =
-            typeof value === "number" ? plainNumber(value) : String(value);
-          if (
-            typeof value === "string" &&
-            /^[=+\-@]/.test(cell.trimStart()) &&
-            !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cell.trim())
-          )
-            cell = "'" + cell;
+          const cell =
+            typeof value === "string" ? inertCell(value) : plainNumber(value);
           return `"${cell.replaceAll('"', '""')}"`;
         })
         .join(",")
     )
     .join("\r\n");
+/** An SVG drawn on white, as a canvas of the given size. */
+export async function svgCanvas(
+  svg: SVGSVGElement,
+  width: number,
+  height: number
+) {
+  const source = URL.createObjectURL(
+    new Blob([new XMLSerializer().serializeToString(svg)], {
+      type: "image/svg+xml",
+    })
+  );
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(image, 0, 0, width, height);
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+/** A canvas as a PNG file; null when the browser cannot make one. */
+export const canvasPng = (canvas: HTMLCanvasElement) =>
+  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
 export async function report({
   title,
   lines = [],
@@ -486,31 +522,18 @@ export async function report({
       height = view.height || svg.clientHeight || 350;
     clone.setAttribute("width", String(width));
     clone.setAttribute("height", String(height));
-    const source = URL.createObjectURL(
-      new Blob([new XMLSerializer().serializeToString(clone)], {
-        type: "image/svg+xml",
-      })
-    );
-    try {
-      const image = new Image();
-      image.src = source;
-      await image.decode();
-      const canvas = document.createElement("canvas"),
-        scale = Math.min(2, 2000 / Math.max(width, height));
-      canvas.width = width * scale;
-      canvas.height = height * scale;
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const output = document.createElement("img");
-      output.src = canvas.toDataURL("image/png");
-      output.style.cssText =
-        "display:block;width:100%;height:auto;margin:20px 0;max-height:620px;object-fit:contain";
-      element.append(output);
-    } finally {
-      URL.revokeObjectURL(source);
-    }
+    const scale = Math.min(2, 2000 / Math.max(width, height)),
+      // Whole pixels: a canvas side is an integer, and the fill and the drawing use it.
+      canvas = await svgCanvas(
+        clone,
+        Math.trunc(width * scale),
+        Math.trunc(height * scale)
+      ),
+      output = document.createElement("img");
+    output.src = canvas.toDataURL("image/png");
+    output.style.cssText =
+      "display:block;width:100%;height:auto;margin:20px 0;max-height:620px;object-fit:contain";
+    element.append(output);
   }
   const appendTable = (
     tableHeaders: string[],
@@ -602,14 +625,10 @@ export function StoredNumberField({
   label,
   value,
   onChange,
-  negative = false,
-  disabled = false,
 }: {
   label: string;
   value: number | null | undefined;
   onChange: (value: number | null) => void;
-  negative?: boolean;
-  disabled?: boolean;
 }) {
   const [text, setText] = useState(() =>
     value == null ? "" : plainNumber(value)
@@ -627,10 +646,9 @@ export function StoredNumberField({
       <span>{label}</span>
       <input
         type="text"
-        inputMode={negative ? "text" : "decimal"}
+        inputMode="decimal"
         autoComplete="off"
         value={shown}
-        disabled={disabled}
         onChange={(event) => {
           const next = event.target.value;
           setText(next);
@@ -660,14 +678,13 @@ export function QuantityField({
   unit: string;
   units: readonly (string | readonly [string, string])[];
   onUnit: (unit: string) => void;
-  unitLabel?: string;
+  unitLabel: string;
 }) {
-  const t = useText();
   return (
     <div className="tool-quantity">
       <NumberField label={label} value={value} onChange={onChange} />
       <Select
-        label={unitLabel ?? t(`${label} 단위`, `${label} unit`)}
+        label={unitLabel}
         value={unit}
         onChange={onUnit}
         options={units}
@@ -684,7 +701,6 @@ export function CopyButton({
   label,
   children,
   disabled = false,
-  className = "",
 }: {
   text: string | (() => string);
   /** Accessible name when the button shows only the icon. */
@@ -692,7 +708,6 @@ export function CopyButton({
   children?: ReactNode;
   /** Nothing to copy yet. The button stays in place so the layout does not jump. */
   disabled?: boolean;
-  className?: string;
 }) {
   const t = useText();
   const [state, setState] = useState<"" | "done" | "failed">("");
@@ -702,7 +717,7 @@ export function CopyButton({
     <>
       <button
         type="button"
-        className={`tool-copy ${className}`.trim()}
+        className="tool-copy"
         disabled={disabled}
         aria-label={children ? undefined : label ?? t("복사", "Copy")}
         onClick={async () => {
@@ -857,4 +872,26 @@ export function HandoffBanner({
       <button onClick={() => ctx.clearHandoff?.()}>{t("무시", "Dismiss")}</button>
     </div>
   );
+}
+/**
+ * Keeps Tab inside `root`: from the last control matching `selector` to the
+ * first, and back with Shift.
+ */
+export function trapTab(
+  event: KeyboardEvent,
+  root: HTMLElement | null,
+  selector: string
+) {
+  const controls = Array.from(
+      root?.querySelectorAll<HTMLElement>(selector) ?? []
+    ),
+    first = controls[0],
+    last = controls.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
 }

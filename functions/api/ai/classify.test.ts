@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   generateClassificationCacheKey,
   onRequestPost,
-  parseClassificationResponse,
 } from './classify'
 
 const originalFetch = globalThis.fetch
@@ -56,18 +55,6 @@ describe('structured OpenAI chemical classification', () => {
     expect(generateClassificationCacheKey({ name: 'Acetone' })).toMatch(/^classify:v3:/)
   })
 
-  it('accepts an exact category from the JSON field', () => {
-    expect(parseClassificationResponse(JSON.stringify({
-      category: 'ORGANIC_NON_HALOGEN',
-      confidence: 0.92,
-      reason: '비할로겐 유기용매로 확인됨',
-    }))).toEqual({
-      category: 'ORGANIC_NON_HALOGEN',
-      confidence: 0.92,
-      reason: '비할로겐 유기용매로 확인됨',
-    })
-  })
-
   it('does not select the first category mentioned in an explanation', async () => {
     mockOpenAIText('산성 물질처럼 보이지만, 실제로는 비할로겐 유기 폐액으로 처리하는 것이 적절합니다.')
 
@@ -84,12 +71,16 @@ describe('structured OpenAI chemical classification', () => {
     })
   })
 
-  it('does not accept an invalid category even when the JSON is otherwise valid', () => {
-    expect(parseClassificationResponse(JSON.stringify({
+  it('does not accept an invalid category even when the JSON is otherwise valid', async () => {
+    mockOpenAIText(JSON.stringify({
       category: 'ACID_ORGANIC_NON_HALOGEN',
       confidence: 0.9,
       reason: 'ambiguous',
-    }))).toBeNull()
+    }))
+
+    const response = await onRequestPost({ request: createRequest(), env, data })
+
+    expect(await response.json()).toEqual({ category: 'UNKNOWN', responseSource: 'deterministic' })
   })
 
   it('returns the exact JSON category and metadata without scanning the explanation', async () => {

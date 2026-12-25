@@ -7,6 +7,7 @@
  * the same product (matched by CAS number, or by product number and brand).
  */
 import { supabase } from './supabaseClient';
+import { errorMessageOf } from '../utils/rowValues';
 
 export const SDS_BUCKET = 'inventory-sds';
 export const SDS_MAX_BYTES = 20 * 1024 * 1024;
@@ -50,9 +51,7 @@ export class SdsError extends Error {
 
 export function toSdsError(error: unknown): SdsError {
     if (error instanceof SdsError) return error;
-    const message = error && typeof error === 'object' && 'message' in error
-        ? String((error as { message?: unknown }).message ?? '')
-        : String(error ?? '');
+    const message = errorMessageOf(error);
     const code: SdsErrorCode = message.includes('INVENTORY_SDS_ADMIN_REQUIRED')
         ? 'admin_required'
         : message.includes('INVENTORY_SDS_ACCESS_DENIED') ? 'access_denied'

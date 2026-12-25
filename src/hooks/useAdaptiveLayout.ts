@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { navigationMode, resolvePaneGeometry, type ViewportRegion } from '../utils/adaptiveLayout';
+import { resolvePaneGeometry, type ViewportRegion } from '../utils/adaptiveLayout';
 
 export interface AdaptiveViewport {
   viewport: ViewportRegion;
@@ -33,6 +33,6 @@ export function useAdaptiveLayout() {
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
   }, [node, viewport]);
   const contentBounds = bounds ?? inheritedBounds ?? viewport.viewport;
-  return { ...viewport, bounds: contentBounds, attachContainer: setNode, navigation: navigationMode(viewport.viewport.width),
+  return { ...viewport, bounds: contentBounds, attachContainer: setNode,
     ...resolvePaneGeometry(contentBounds, viewport.segments) };
 }

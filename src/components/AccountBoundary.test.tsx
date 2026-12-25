@@ -78,7 +78,7 @@ it.each([null, 'bob'])('isolates the outgoing account when switching to %s, even
     useWasteStore.setState({ recentSearches: ['private'] });
     useFridgeStore.setState({ cabinetName: 'Lab A' });
     useAgentStore.getState().setText('Private request');
-    useVoiceAgentStore.getState().setInputText('Private input');
+    useVoiceAgentStore.setState({ transcriptText: 'Private input' });
     let resolve!: (value: string[]) => void;
     vi.mocked(searchHistoryService.getRecentSearches).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     const pending = useWasteStore.getState().loadSearchHistory();
@@ -87,7 +87,7 @@ it.each([null, 'bob'])('isolates the outgoing account when switching to %s, even
     expect(renders).toEqual(['none||']);
     expect(useFridgeStore.getState().cabinetName).toBe('');
     expect(useAgentStore.getState().text).toBe('');
-    expect(useVoiceAgentStore.getState().inputText).toBe('');
+    expect(useVoiceAgentStore.getState().transcriptText).toBe('');
     useLabStore.getState().setMyLabs([member]);
     useLabStore.getState().setCurrentLabId(member.lab_id);
     resolve(['old search']);

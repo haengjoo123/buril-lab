@@ -15,8 +15,6 @@ import { findNearbyReagentSlot } from '../utils/findNearbyReagentSlot';
 import {
     DEFAULT_HEIGHT_WEIGHT,
     shelfWeight,
-    getItemDepthPct,
-    getItemVisualWidthPct,
 } from '../utils/reagentPlacementMetrics';
 import { getShelfSectionByIndex } from '../utils/shelfSections';
 import i18n from '../locales/i18n';
@@ -61,7 +59,6 @@ interface RevealItemsOptions {
 
 interface FridgeStore extends FridgeState {
     checkCollision: (shelfId: string, position: number, width: number, depthPosition?: number, templateType?: string, ignoreItemId?: string) => boolean;
-    sortShelves: (criteria: 'name' | 'type') => void;
     cabinetId: string | null;
     cabinetName: string;
     /** Lock recorded for the open cabinet: null when unset or before the migration. */
@@ -193,8 +190,14 @@ function heightDistributionChanged(before: ShelfData[], after: ShelfData[]) {
     return before.length !== after.length || before.some((shelf, index) => shelfWeight(shelf) !== shelfWeight(after[index]));
 }
 
+/** The open cabinet has not loaded or is applying a plan, so its contents must not change now. */
+function isCabinetBusy(state: FridgeStore): boolean {
+    return state.isLoadingCabinet || state.isApplyingCompatibilityPlan
+        || Boolean(state.cabinetId && state.loadedCabinetId !== state.cabinetId);
+}
+
 function createLayoutStorePatch(state: FridgeStore, shelves: ShelfData[]): Partial<FridgeStore> | null {
-    if (state.isLoadingCabinet || state.isApplyingCompatibilityPlan || (state.cabinetId && state.loadedCabinetId !== state.cabinetId)) return null;
+    if (isCabinetBusy(state)) return null;
     const historyChange = createCabinetLayoutHistoryChange(state, shelves);
     if (!historyChange || !shelves.length) return null;
     if (shelves.length >= state.shelves.length && heightDistributionChanged(state.shelves, shelves)
@@ -215,6 +218,79 @@ function createLayoutStorePatch(state: FridgeStore, shelves: ShelfData[]): Parti
     };
 }
 
+/** Store an auto-placed item, highlight it, bring its shelf into view and start the GHS lookup. */
+function commitAutoPlacement(
+    itemData: Omit<ReagentPlacement, 'id' | 'shelfId' | 'position' | 'depthPosition'>,
+    shelf: ShelfData,
+    position: number,
+    depthPosition: number,
+    select = false,
+): AutoPlaceResult {
+    const { getState: get, setState: set } = useFridgeStore;
+    const newItem: ReagentPlacement = {
+        ...itemData,
+        shelfId: shelf.id,
+        id: uuidv4(),
+        position,
+        depthPosition,
+        ghsStatus: itemData.ghsStatus ?? (itemData.hCodes.length > 0 ? 'success' : 'not_checked'),
+    };
+    const result: AutoPlaceResult = { itemId: newItem.id, shelfLevel: shelf.level + 1, reagentName: newItem.name };
+    set(st => ({
+        ...(createLayoutStorePatch(st, st.shelves.map(s => s.id === shelf.id ? { ...s, items: [...s.items, newItem] } : s)) ?? {}),
+        highlightedItemId: newItem.id,
+        ...(select ? { selectedReagentId: newItem.id } : {}),
+        autoPlaceResult: result,
+        focusedShelfId: null, // reset first so the focus effect always re-fires
+    }));
+    // Set focusedShelfId in next microtask so FridgeScene's useEffect picks up the change
+    queueMicrotask(() => {
+        if (!get().shelves.some(s => s.items.some(i => i.id === newItem.id))) return;
+        set({ focusedShelfId: shelf.id });
+    });
+    setTimeout(() => {
+        if (get().highlightedItemId === newItem.id) set({ highlightedItemId: null });
+    }, 4000);
+    // Background: the unified service can recover CAS from an exact name too.
+    if (newItem.name && newItem.hCodes.length === 0) void get().enrichReagentGHS(newItem.id);
+    return result;
+}
+
+/** Undo or redo one layout step; false when there is none or the older layout no longer fits. */
+function applyLayoutHistory(step: typeof undoCabinetLayoutHistory): boolean {
+    const state = useFridgeStore.getState();
+    const historyChange = step(state);
+    if (!historyChange || (heightDistributionChanged(state.shelves, historyChange.shelves)
+        && !isCabinetLayoutValid(historyChange.shelves, state))) return false;
+
+    useFridgeStore.setState({
+        ...historyChange,
+        ...getLayoutTransientCleanup(state, historyChange.shelves),
+        draggedItem: null,
+        draggedTemplate: null,
+        pendingPlacement: null,
+        autoPlaceResult: null,
+        ...resetCompatibilityPlanPreview(),
+    });
+    return true;
+}
+
+/** Change one item in place, on whichever shelf it stands. */
+function patchItem(state: FridgeStore, id: string, patch: (item: ReagentPlacement) => ReagentPlacement): Partial<FridgeStore> {
+    return {
+        shelves: state.shelves.map(s => ({ ...s, items: s.items.map(i => i.id === id ? patch(i) : i) })),
+        ...resetCompatibilityPlanPreview(),
+    };
+}
+
+/** Has a CAS number but no H-codes, and no lookup has given a final answer yet. */
+function needsGhsLookup(item: ReagentPlacement): boolean {
+    return Boolean(item.casNo)
+        && (!item.hCodes || item.hCodes.length === 0)
+        && item.ghsStatus !== 'success' && item.ghsStatus !== 'no_ghs'
+        && item.ghsStatus !== 'not_found' && item.ghsStatus !== 'invalid_cas';
+}
+
 export const useFridgeStore = create<FridgeStore>((set, get) => ({
     shelves: INITIAL_SHELVES,
     layoutUndoStack: [],
@@ -223,7 +299,6 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
     draggedItem: null,
     draggedTemplate: null,
     pendingPlacement: null,
-    searchQuery: '',
     cabinetWidth: DEFAULT_CABINET_WIDTH,
     cabinetHeight: DEFAULT_CABINET_HEIGHT,
     cabinetDepth: DEFAULT_CABINET_DEPTH,
@@ -320,12 +395,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
             const loadedShelves = shelves;
             const itemsNeedingEnrichment = loadedShelves
                 .flatMap(s => s.items)
-                .filter(item => item.casNo
-                    && (!item.hCodes || item.hCodes.length === 0)
-                    && item.ghsStatus !== 'success'
-                    && item.ghsStatus !== 'no_ghs'
-                    && item.ghsStatus !== 'not_found'
-                    && item.ghsStatus !== 'invalid_cas');
+                .filter(needsGhsLookup);
 
             if (itemsNeedingEnrichment.length > 0) {
                 // Enrich sequentially with small delay to respect PubChem rate limits (5 req/sec)
@@ -390,7 +460,6 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         draggedItem: null, draggedTemplate: null, pendingPlacement: null,
     })),
     setFocusedShelfId: (id) => set({ focusedShelfId: id }),
-    setSearchQuery: (query) => set({ searchQuery: query }),
     setDraggedTemplate: (template) => set({ draggedTemplate: template }),
     setDraggedItem: (item) => set({ draggedItem: item }),
     setPendingPlacement: (placement) => set({ pendingPlacement: placement }),
@@ -407,13 +476,10 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
             else if (height != null) newWidth = newHeight * ratio;
         }
 
-        const dimensions = { ...state, cabinetWidth: Math.max(4, Math.min(20, Math.round(newWidth))), cabinetHeight: Math.max(2, Math.min(15, Math.round(newHeight))) };
-        if (!isCabinetLayoutValid(state.shelves, dimensions)) { set({ cabinetSaveError: i18n.t('msc_cabinet_not_enough_space') }); return; }
-        set({
-            cabinetWidth: Math.max(4, Math.min(20, Math.round(newWidth))),
-            cabinetHeight: Math.max(2, Math.min(15, Math.round(newHeight))),
-            ...resetCompatibilityPlanPreview(),
-        });
+        const cabinetWidth = Math.max(4, Math.min(20, Math.round(newWidth)));
+        const cabinetHeight = Math.max(2, Math.min(15, Math.round(newHeight)));
+        if (!isCabinetLayoutValid(state.shelves, { ...state, cabinetWidth, cabinetHeight })) { set({ cabinetSaveError: i18n.t('msc_cabinet_not_enough_space') }); return; }
+        set({ cabinetWidth, cabinetHeight, ...resetCompatibilityPlanPreview() });
     },
 
     setCabinetDepth: (depth) => {
@@ -487,35 +553,8 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         }))) ?? state;
     }),
 
-    addDivider: (shelfId, position) => set(state => ({
-        ...(createLayoutStorePatch(state, state.shelves.map(s => s.id === shelfId ? {
-            ...s,
-            dividers: [...s.dividers, position].sort((a, b) => a - b)
-        } : s)) ?? {}),
-    })),
-
-    moveDivider: (shelfId, index, newPosition) => set(state => ({
-        ...(createLayoutStorePatch(state, state.shelves.map(s => {
-            if (s.id !== shelfId) return s;
-            const newDividers = [...s.dividers];
-            // Clamp between neighbors or 0-100
-            if (newPosition < 0) newPosition = 0;
-            if (newPosition > 100) newPosition = 100;
-            // TODO: Add Logic to not cross other dividers if needed
-            newDividers[index] = newPosition;
-            return { ...s, dividers: newDividers.sort((a, b) => a - b) };
-        })) ?? {}),
-    })),
-
-    removeDivider: (shelfId, index) => set(state => ({
-        ...(createLayoutStorePatch(state, state.shelves.map(s => s.id === shelfId ? {
-            ...s,
-            dividers: s.dividers.filter((_, i) => i !== index)
-        } : s)) ?? {}),
-    })),
-
     placeReagent: (shelfId, itemData) => {
-        if (get().isApplyingCompatibilityPlan || (get().cabinetId && get().loadedCabinetId !== get().cabinetId) || get().isLoadingCabinet || get().checkCollision(shelfId, itemData.position, itemData.width, itemData.depthPosition, itemData.template)) return false;
+        if (isCabinetBusy(get()) || get().checkCollision(shelfId, itemData.position, itemData.width, itemData.depthPosition, itemData.template)) return false;
 
         const newItem: ReagentPlacement = {
             ...itemData,
@@ -566,7 +605,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         if (!item || !oldShelfId) return false;
 
         const depthPos = newDepthPosition ?? item.depthPosition ?? 50;
-        if (store.isApplyingCompatibilityPlan || (store.cabinetId && store.loadedCabinetId !== store.cabinetId) || store.isLoadingCabinet || store.checkCollision(newShelfId, newPosition, item.width, depthPos, item.template, id)) return false;
+        if (isCabinetBusy(store) || store.checkCollision(newShelfId, newPosition, item.width, depthPos, item.template, id)) return false;
 
         set(state => ({
             ...(createLayoutStorePatch(state, state.shelves.map(s => {
@@ -604,41 +643,8 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
     setHighlightedItemId: (id) => set({ highlightedItemId: id }),
     clearAutoPlaceResult: () => set({ autoPlaceResult: null }),
 
-    undoCabinetLayout: () => {
-        const state = get();
-        const historyChange = undoCabinetLayoutHistory(state);
-        if (!historyChange || (heightDistributionChanged(state.shelves, historyChange.shelves)
-            && !isCabinetLayoutValid(historyChange.shelves, state))) return false;
-
-        set({
-            ...historyChange,
-            ...getLayoutTransientCleanup(state, historyChange.shelves),
-            draggedItem: null,
-            draggedTemplate: null,
-            pendingPlacement: null,
-            autoPlaceResult: null,
-            ...resetCompatibilityPlanPreview(),
-        });
-        return true;
-    },
-
-    redoCabinetLayout: () => {
-        const state = get();
-        const historyChange = redoCabinetLayoutHistory(state);
-        if (!historyChange || (heightDistributionChanged(state.shelves, historyChange.shelves)
-            && !isCabinetLayoutValid(historyChange.shelves, state))) return false;
-
-        set({
-            ...historyChange,
-            ...getLayoutTransientCleanup(state, historyChange.shelves),
-            draggedItem: null,
-            draggedTemplate: null,
-            pendingPlacement: null,
-            autoPlaceResult: null,
-            ...resetCompatibilityPlanPreview(),
-        });
-        return true;
-    },
+    undoCabinetLayout: () => applyLayoutHistory(undoCabinetLayoutHistory),
+    redoCabinetLayout: () => applyLayoutHistory(redoCabinetLayoutHistory),
 
     buildCompatibilityPlan: async () => {
         const sequence = cabinetLoadSequence;
@@ -651,12 +657,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         try {
             const itemsNeedingEnrichment = get().shelves
                 .flatMap((shelf) => shelf.items)
-                .filter((item) => item.casNo
-                    && (!item.hCodes || item.hCodes.length === 0)
-                    && item.ghsStatus !== 'success'
-                    && item.ghsStatus !== 'no_ghs'
-                    && item.ghsStatus !== 'not_found'
-                    && item.ghsStatus !== 'invalid_cas');
+                .filter(needsGhsLookup);
 
             for (const item of itemsNeedingEnrichment) {
                 if (sequence !== cabinetLoadSequence) return null;
@@ -730,7 +731,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
 
     autoPlaceReagent: (itemData, options) => {
         const state = get();
-        if (state.isApplyingCompatibilityPlan || state.isLoadingCabinet || (state.cabinetId && state.loadedCabinetId !== state.cabinetId)) return null;
+        if (isCabinetBusy(state)) return null;
         const width = itemData.width;
         const template = itemData.template;
         const STEP = 2; // scan in 2% increments
@@ -758,52 +759,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
                     const collision = state.checkCollision(shelf.id, pos, width, depthPos, template);
                     if (!collision) {
                         // Found a free slot!
-                        const newItem: ReagentPlacement = {
-                            ...itemData,
-                            shelfId: shelf.id,
-                            id: uuidv4(),
-                            position: pos,
-                            depthPosition: depthPos,
-                            ghsStatus: itemData.ghsStatus ?? (itemData.hCodes.length > 0 ? 'success' : 'not_checked'),
-                        };
-
-                        const result: AutoPlaceResult = {
-                            itemId: newItem.id,
-                            shelfLevel: shelf.level + 1,
-                            reagentName: newItem.name,
-                        };
-
-                        set(st => ({
-                            ...(createLayoutStorePatch(st, st.shelves.map(s =>
-                                s.id === shelf.id
-                                    ? { ...s, items: [...s.items, newItem] }
-                                    : s
-                            )) ?? {}),
-                            highlightedItemId: newItem.id,
-                            autoPlaceResult: result,
-                            focusedShelfId: null, // reset first so useEffect always re-fires
-                        }));
-
-                        // Set focusedShelfId in next microtask so FridgeScene's useEffect picks up the change
-                        queueMicrotask(() => {
-                            if (!get().shelves.some(s => s.items.some(i => i.id === newItem.id))) return;
-                            set({ focusedShelfId: shelf.id });
-                        });
-
-                        // Clear highlight after 4 seconds
-                        setTimeout(() => {
-                            const current = get();
-                            if (current.highlightedItemId === newItem.id) {
-                                set({ highlightedItemId: null });
-                            }
-                        }, 4000);
-
-                        // Background: the unified service can recover CAS from an exact name too.
-                        if (newItem.name && newItem.hCodes.length === 0) {
-                            get().enrichReagentGHS(newItem.id);
-                        }
-
-                        return result;
+                        return commitAutoPlacement(itemData, shelf, pos, depthPos);
                     }
                 }
             }
@@ -815,7 +771,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
 
     placeReagentNear: (referenceItemId, itemData) => {
         const state = get();
-        if (state.isLoadingCabinet || state.isApplyingCompatibilityPlan || (state.cabinetId && state.loadedCabinetId !== state.cabinetId)) return null;
+        if (isCabinetBusy(state)) return null;
         const referenceShelf = state.shelves.find((shelf) =>
             shelf.items.some((item) => item.id === referenceItemId)
         );
@@ -835,50 +791,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         const targetShelf = state.shelves.find((shelf) => shelf.id === slot.shelfId);
         if (!targetShelf) return null;
 
-        const newItem: ReagentPlacement = {
-            ...itemData,
-            shelfId: slot.shelfId,
-            id: uuidv4(),
-            position: slot.position,
-            depthPosition: slot.depthPosition,
-            ghsStatus: itemData.ghsStatus ?? (itemData.hCodes.length > 0 ? 'success' : 'not_checked'),
-        };
-
-        const result: AutoPlaceResult = {
-            itemId: newItem.id,
-            shelfLevel: targetShelf.level + 1,
-            reagentName: newItem.name,
-        };
-
-        set(st => ({
-            ...(createLayoutStorePatch(st, st.shelves.map(s =>
-                s.id === slot.shelfId
-                    ? { ...s, items: [...s.items, newItem] }
-                    : s
-            )) ?? {}),
-            highlightedItemId: newItem.id,
-            selectedReagentId: newItem.id,
-            autoPlaceResult: result,
-            focusedShelfId: null,
-        }));
-
-        queueMicrotask(() => {
-            if (!get().shelves.some(s => s.items.some(i => i.id === newItem.id))) return;
-            set({ focusedShelfId: slot.shelfId });
-        });
-
-        setTimeout(() => {
-            const current = get();
-            if (current.highlightedItemId === newItem.id) {
-                set({ highlightedItemId: null });
-            }
-        }, 4000);
-
-        if (newItem.name && newItem.hCodes.length === 0) {
-            get().enrichReagentGHS(newItem.id);
-        }
-
-        return result;
+        return commitAutoPlacement(itemData, targetShelf, slot.position, slot.depthPosition, true);
     },
 
     enrichReagentGHS: async (reagentId: string) => {
@@ -899,15 +812,7 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
         const stillCurrent = () => sequence === cabinetLoadSequence && get().cabinetId === cabinetId
             && get().shelves.some(s => s.items.some(i => i.id === reagentId && i.casNo === targetItem!.casNo && i.name === targetItem!.name));
 
-        set(st => ({
-            shelves: st.shelves.map(s => ({
-                ...s,
-                items: s.items.map(item => item.id === reagentId
-                    ? { ...item, ghsStatus: 'pending' as const }
-                    : item),
-            })),
-            ...resetCompatibilityPlanPreview(),
-        }));
+        set(st => patchItem(st, reagentId, item => ({ ...item, ghsStatus: 'pending' })));
 
         try {
             const { currentLabId } = useLabStore.getState();
@@ -921,25 +826,15 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
 
             // Persist every lookup outcome. An empty H-code list is not enough
             // to tell "verified no data" from "lookup never happened".
-            set(st => ({
-                shelves: st.shelves.map(s => ({
-                    ...s,
-                    items: s.items.map(item =>
-                        item.id === reagentId
-                            ? {
-                                ...item,
-                                casNo: item.casNo || recoveredCas,
-                                hCodes: result.success ? result.hCodes : [],
-                                isAcidic: result.success ? result.isAcidic : false,
-                                isBasic: result.success ? result.isBasic : false,
-                                ghsStatus: result.status,
-                                ghsCheckedAt: new Date().toISOString(),
-                            }
-                            : item
-                    ),
-                })),
-                ...resetCompatibilityPlanPreview(),
-            }));
+            set(st => patchItem(st, reagentId, item => ({
+                ...item,
+                casNo: item.casNo || recoveredCas,
+                hCodes: result.success ? result.hCodes : [],
+                isAcidic: result.success ? result.isAcidic : false,
+                isBasic: result.success ? result.isBasic : false,
+                ghsStatus: result.status,
+                ghsCheckedAt: new Date().toISOString(),
+            })));
 
             if (cabinetId && get().loadedCabinetId === cabinetId) {
                 const item = get().shelves.flatMap(s => s.items).find(i => i.id === reagentId)!;
@@ -952,22 +847,14 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
             );
         } catch (err) {
             if (!stillCurrent()) return;
-            set(st => ({
-                shelves: st.shelves.map(s => ({
-                    ...s,
-                    items: s.items.map(item => item.id === reagentId
-                        ? {
-                            ...item,
-                            hCodes: [],
-                            isAcidic: false,
-                            isBasic: false,
-                            ghsStatus: 'transient_error' as const,
-                            ghsCheckedAt: new Date().toISOString(),
-                        }
-                        : item),
-                })),
-                ...resetCompatibilityPlanPreview(),
-            }));
+            set(st => patchItem(st, reagentId, item => ({
+                ...item,
+                hCodes: [],
+                isAcidic: false,
+                isBasic: false,
+                ghsStatus: 'transient_error',
+                ghsCheckedAt: new Date().toISOString(),
+            })));
             console.warn('[GHS Enrich] Failed for', targetItem.casNo, err);
         } finally {
             GHS_IN_FLIGHT_ITEM_IDS.delete(requestKey);
@@ -977,247 +864,10 @@ export const useFridgeStore = create<FridgeStore>((set, get) => ({
     updateReagent: (id, updates) => {
         const state = get();
         const original = state.shelves.flatMap(s => s.items).find(i => i.id === id);
-        if (!original || state.isLoadingCabinet || state.isApplyingCompatibilityPlan || (state.cabinetId && state.loadedCabinetId !== state.cabinetId)) return false;
+        if (!original || isCabinetBusy(state)) return false;
         const next = { ...original, ...updates, id: original.id, shelfId: original.shelfId };
         if (state.checkCollision(next.shelfId, next.position, next.width, next.depthPosition, next.template, id)) return false;
-        set({ shelves: state.shelves.map(s => ({ ...s, items: s.items.map(i => i.id === id ? next : i) })), ...resetCompatibilityPlanPreview() });
+        set(patchItem(state, id, () => next));
         return true;
     },
-
-    sortShelves: (criteria: 'name' | 'type') => {
-        const currentState = get();
-        const cabinetDepth = currentState.cabinetDepth;
-        const cabinetWidth = currentState.cabinetWidth;
-        const GAP_X = 4; // 4% width gap
-        const GAP_Z = 4; // 4% depth gap
-        const MARGIN = 4; // 4% margin from edges
-        const DIVIDER_MARGIN = 2; // 2% margin from dividers
-
-        // --- Helper: get visual width percentage for an item ---
-        const getVisualWidthPct = (item: ReagentPlacement) =>
-            getItemVisualWidthPct(item.template, item.width, cabinetWidth);
-
-        // --- Helper: get depth percentage for an item ---
-        const getDepthPct = (item: ReagentPlacement) =>
-            getItemDepthPct(item.template, item.width, cabinetDepth, 1.1); // 10% safety margin
-
-        // --- Helper: build zones for a shelf from its dividers ---
-        interface Zone {
-            shelfId: string;
-            xStart: number;
-            xEnd: number;
-        }
-
-        const buildZones = (shelf: ShelfData): Zone[] => {
-            const zones: Zone[] = [];
-            const sortedDividers = [...shelf.dividers].sort((a, b) => a - b);
-            const boundaries = [0, ...sortedDividers, 100];
-            for (let i = 0; i < boundaries.length - 1; i++) {
-                const rawStart = boundaries[i];
-                const rawEnd = boundaries[i + 1];
-                const xStart = rawStart + (rawStart === 0 ? MARGIN : DIVIDER_MARGIN);
-                const xEnd = rawEnd - (rawEnd === 100 ? MARGIN : DIVIDER_MARGIN);
-                if (xEnd - xStart > 2) {
-                    zones.push({ shelfId: shelf.id, xStart, xEnd });
-                }
-            }
-            return zones;
-        };
-
-        // --- Helper: sort items by criteria ---
-        const sortItems = (items: ReagentPlacement[]) => {
-            return [...items].sort((a, b) => {
-                if (criteria === 'name') {
-                    return a.name.localeCompare(b.name);
-                } else {
-                    if (a.template !== b.template) return a.template.localeCompare(b.template);
-                    return a.name.localeCompare(b.name);
-                }
-            });
-        };
-
-        // --- Helper: pack items into zones, returns placed items and overflow ---
-        const packItemsIntoZones = (
-            items: ReagentPlacement[],
-            zones: Zone[],
-            targetShelfId: string
-        ): { placed: ReagentPlacement[]; overflow: ReagentPlacement[] } => {
-            const placed: ReagentPlacement[] = [];
-            const overflow: ReagentPlacement[] = [];
-
-            // Two-pass approach to prevent mixed-width column overlap:
-            // Pass 1: Assign items to columns (determine column membership and max widths)
-            // Pass 2: Position items centered on their column's final width
-
-            interface ColumnData {
-                items: ReagentPlacement[];
-                depthPcts: number[];
-                maxVisualWidth: number;
-                xStart: number;
-                zoneIdx: number;
-            }
-
-            const columns: ColumnData[] = [];
-            let zoneIdx = 0;
-            let nextColumnX = zones.length > 0 ? zones[0].xStart : MARGIN;
-            let currentZRemaining = 100 - MARGIN;
-
-            // --- Pass 1: Assign items to columns ---
-            let currentColumn: ColumnData | null = null;
-
-            for (const item of items) {
-                if (zoneIdx >= zones.length) {
-                    overflow.push(item);
-                    continue;
-                }
-
-                const itemVisualWidth = getVisualWidthPct(item);
-                const itemDepthPct = getDepthPct(item);
-
-                // Start a new column if needed
-                if (!currentColumn) {
-                    // Check if item fits horizontally in current zone
-                    while (zoneIdx < zones.length && nextColumnX + itemVisualWidth > zones[zoneIdx].xEnd) {
-                        zoneIdx++;
-                        if (zoneIdx < zones.length) {
-                            nextColumnX = zones[zoneIdx].xStart;
-                            currentZRemaining = 100 - MARGIN;
-                        }
-                    }
-                    if (zoneIdx >= zones.length) {
-                        overflow.push(item);
-                        continue;
-                    }
-
-                    currentColumn = {
-                        items: [],
-                        depthPcts: [],
-                        maxVisualWidth: 0,
-                        xStart: nextColumnX,
-                        zoneIdx,
-                    };
-                    columns.push(currentColumn);
-                    currentZRemaining = 100 - MARGIN;
-                }
-
-                // Check if item fits in current column's depth
-                if (currentZRemaining - itemDepthPct < 0) {
-                    // Finalize current column and start a new one
-                    nextColumnX = currentColumn.xStart + currentColumn.maxVisualWidth + GAP_X;
-                    currentColumn = null;
-                    currentZRemaining = 100 - MARGIN;
-
-                    // Advance zone if needed
-                    while (zoneIdx < zones.length && nextColumnX + itemVisualWidth > zones[zoneIdx].xEnd) {
-                        zoneIdx++;
-                        if (zoneIdx < zones.length) {
-                            nextColumnX = zones[zoneIdx].xStart;
-                            currentZRemaining = 100 - MARGIN;
-                        }
-                    }
-                    if (zoneIdx >= zones.length) {
-                        overflow.push(item);
-                        continue;
-                    }
-
-                    currentColumn = {
-                        items: [],
-                        depthPcts: [],
-                        maxVisualWidth: 0,
-                        xStart: nextColumnX,
-                        zoneIdx,
-                    };
-                    columns.push(currentColumn);
-                }
-
-                currentColumn.items.push(item);
-                currentColumn.depthPcts.push(itemDepthPct);
-                currentColumn.maxVisualWidth = Math.max(currentColumn.maxVisualWidth, itemVisualWidth);
-                currentZRemaining -= (itemDepthPct + GAP_Z);
-            }
-
-            // --- Pass 2: Position items within their columns ---
-            for (const col of columns) {
-                let zFront = 100 - MARGIN;
-                const zone = zones[col.zoneIdx];
-
-                for (let i = 0; i < col.items.length; i++) {
-                    const item = col.items[i];
-                    const depthPct = col.depthPcts[i];
-
-                    // Center item on column's max visual width
-                    let pos = col.xStart + (col.maxVisualWidth / 2) - (item.width / 2);
-                    // Clamp to zone boundaries
-                    if (zone) {
-                        if (pos + item.width > zone.xEnd) pos = zone.xEnd - item.width;
-                        if (pos < zone.xStart) pos = zone.xStart;
-                    }
-
-                    placed.push({
-                        ...item,
-                        shelfId: targetShelfId,
-                        position: pos,
-                        depthPosition: zFront - (depthPct / 2),
-                    });
-
-                    zFront -= (depthPct + GAP_Z);
-                }
-            }
-
-            return { placed, overflow };
-        };
-
-        // =====================================================
-        // Phase 1: Sort each shelf's own items into its own zones
-        // =====================================================
-        const shelfResults: Record<string, ReagentPlacement[]> = {};
-        let allOverflow: ReagentPlacement[] = [];
-
-        for (const shelf of currentState.shelves) {
-            const zones = buildZones(shelf);
-            const sorted = sortItems(shelf.items);
-            const { placed, overflow } = packItemsIntoZones(sorted, zones, shelf.id);
-            shelfResults[shelf.id] = placed;
-            allOverflow.push(...overflow);
-        }
-
-        // =====================================================
-        // Phase 2: Try to place overflow items into any shelf with remaining space
-        // =====================================================
-        if (allOverflow.length > 0) {
-            const sortedOverflow = sortItems(allOverflow);
-
-            for (const shelf of currentState.shelves) {
-                if (sortedOverflow.length === 0) break;
-
-                // Rebuild zones for this shelf, but now accounting for already-placed items
-                const zones = buildZones(shelf);
-                if (zones.length === 0) continue;
-
-                // Try packing the overflow into this shelf
-                const { placed, overflow } = packItemsIntoZones(sortedOverflow, zones, shelf.id);
-
-                // Merge placed overflow with existing items on this shelf
-                // But we need to avoid collisions with already-placed items
-                // Simple approach: if shelf already has items, try to add overflow after them
-                if (shelfResults[shelf.id].length === 0) {
-                    // Shelf is empty (all its items overflowed elsewhere or had none) - just use placed
-                    shelfResults[shelf.id] = placed;
-                    allOverflow = overflow;
-                }
-                // If shelf already has items, skip it for overflow (items already packed tightly)
-            }
-        }
-
-        const beforeIds = currentState.shelves.flatMap(s => s.items.map(i => i.id));
-        const afterIds = Object.values(shelfResults).flat().map(i => i.id);
-        if (beforeIds.length !== afterIds.length || new Set(afterIds).size !== beforeIds.length || beforeIds.some(id => !afterIds.includes(id))) return;
-        // 5. Update state
-        set(state => ({
-            ...(createLayoutStorePatch(state, currentState.shelves.map(shelf => ({
-                ...shelf,
-                items: shelfResults[shelf.id] || [],
-            }))) ?? {}),
-        }));
-    }
 }));

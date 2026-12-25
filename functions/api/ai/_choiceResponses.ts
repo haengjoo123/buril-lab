@@ -23,6 +23,7 @@ export const VALID_CATEGORIES = [
 ] as const
 export const CLASSIFICATION_MAX_OUTPUT_TOKENS = 400
 export const VOICE_CANDIDATE_MAX_OUTPUT_TOKENS = 500
+export const VOICE_CANDIDATE_MIN_CONFIDENCE = 0.72
 export const classificationSchema = z.object({
   category: z.enum(VALID_CATEGORIES),
   confidence: z.number().min(0).max(1),
@@ -71,7 +72,7 @@ export async function matchedResponses(env: DecisionsEnv, task: ChoiceTask) {
         ? 'unoffered_choice'
         : task.blockedChoices?.includes(proposed)
           ? (task.blockedReason ?? 'duplicate_identity')
-          : voice && result.data.confidence < 0.72
+          : voice && result.data.confidence < VOICE_CANDIDATE_MIN_CONFIDENCE
             ? 'confidence'
             : null
   return {

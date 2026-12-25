@@ -194,7 +194,7 @@ describe('running an agent plan: lab status', () => {
   })
 
   it('reads usage for the personal space as well', async () => {
-    const loadUsageCounts = vi.fn(async () => new Map([['x', { usedCount: 2, lastUsedAt: null }]]))
+    const loadUsageCounts = vi.fn(async () => new Map([['x', { usedCount: 2 }]]))
     const result = await resultOf({ kind: 'low_stock' }, { loadItems: async () => [], loadUsageCounts }, personalSpace)
     expect(loadUsageCounts).toHaveBeenCalledWith(null)
     expect(result).toMatchObject({ type: 'low_stock', total: 0, hasUsageHistory: true })

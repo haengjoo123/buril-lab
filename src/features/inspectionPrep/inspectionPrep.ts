@@ -2,7 +2,8 @@ import type { DailyInspectionRecord } from '../../services/dailyInspectionServic
 import type { LabAdminContainerInput } from '../admin/labAdminTasks';
 import { INSPECTION_SECTIONS } from '../dailyInspection/checklist';
 import type { CabinetLockSummary } from '../dailyInspection/labSafetySignals';
-import { registerColumns, type RegisterRow, type RegisterSheetCopy } from '../hazardRegister/hazardRegister';
+import { isoDate, registerColumns, type RegisterRow, type RegisterSheetCopy } from '../hazardRegister/hazardRegister';
+import type { WorkbookSheet } from '../../utils/excelFiles';
 import type { InspectionPrepCopy } from './copy';
 
 /**
@@ -10,14 +11,6 @@ import type { InspectionPrepCopy } from './copy';
  * inspection, a detailed safety diagnosis or a survey. Built from data the
  * app holds; parts whose feature is off say so instead of looking empty.
  */
-
-export interface PrepSheet {
-    name: string;
-    title?: string;
-    headers: string[];
-    rows: Array<Array<string | number>>;
-    widths: number[];
-}
 
 export interface InspectionPrepInput {
     labName: string;
@@ -37,8 +30,6 @@ export interface InspectionPrepInput {
     containers: { list: LabAdminContainerInput[]; attentionCount: number; streamLabel: (code: string) => string } | null;
 }
 
-const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-
 const ITEM_LABELS = new Map(INSPECTION_SECTIONS.flatMap((section) => section.items.map((item) => [item.id, item] as const)));
 
 function issueItems(record: DailyInspectionRecord, language: 'ko' | 'en'): string {
@@ -48,7 +39,7 @@ function issueItems(record: DailyInspectionRecord, language: 'ko' | 'en'): strin
         .join('\n');
 }
 
-export function buildInspectionPrepSheets(input: InspectionPrepInput, copy: InspectionPrepCopy, language: 'ko' | 'en'): { sheets: PrepSheet[]; guide: string[] } {
+export function buildInspectionPrepSheets(input: InspectionPrepInput, copy: InspectionPrepCopy, language: 'ko' | 'en'): { sheets: WorkbookSheet[]; guide: string[] } {
     const date = isoDate(input.date);
     const s = copy.summary;
     const lockCounts = input.cabinets
@@ -87,7 +78,7 @@ export function buildInspectionPrepSheets(input: InspectionPrepInput, copy: Insp
     ];
 
     const register = registerColumns(input.register.rows, input.register.copy);
-    const sheets: PrepSheet[] = [
+    const sheets: WorkbookSheet[] = [
         { name: copy.sheets.summary, title: copy.title(input.labName, date), headers: copy.summaryHeaders, rows: summaryRows, widths: [34, 80] },
         {
             name: copy.sheets.chemicals,
@@ -138,42 +129,4 @@ export function buildInspectionPrepSheets(input: InspectionPrepInput, copy: Insp
         });
     }
     return { sheets, guide: copy.guide };
-}
-
-export async function downloadInspectionPrep(
-    built: { sheets: PrepSheet[]; guide: string[] },
-    meta: { guideSheetName: string; fileName: string },
-): Promise<void> {
-    const { Workbook } = await import('exceljs');
-    const workbook = new Workbook();
-    for (const prep of built.sheets) {
-        const sheet = workbook.addWorksheet(prep.name);
-        if (prep.title) {
-            sheet.addRow([prep.title]).font = { bold: true, size: 13 };
-            sheet.addRow([]);
-        }
-        const header = sheet.addRow(prep.headers);
-        header.font = { bold: true };
-        header.eachCell((cell) => {
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-            cell.alignment = { wrapText: true, vertical: 'middle' };
-        });
-        for (const row of prep.rows) sheet.addRow(row).alignment = { wrapText: true, vertical: 'top' };
-        prep.widths.forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
-        sheet.views = [{ state: 'frozen', ySplit: prep.title ? 3 : 1 }];
-    }
-    const guide = workbook.addWorksheet(meta.guideSheetName);
-    built.guide.forEach((line, index) => {
-        const row = guide.addRow([line]);
-        if (index === 0) row.font = { bold: true, size: 13 };
-        row.alignment = { wrapText: true };
-    });
-    guide.getColumn(1).width = 110;
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const { exportBlobPartAsFile } = await import('../../utils/fileExport');
-    await exportBlobPartAsFile(Uint8Array.from(buffer as unknown as ArrayLike<number>).buffer, {
-        fileName: meta.fileName,
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
 }

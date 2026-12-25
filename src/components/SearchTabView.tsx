@@ -18,10 +18,8 @@ import type { MediaProduct, SortOption } from '../services/mediaProductService';
 import { useOnboardingStore } from '../store/useOnboardingStore';
 import { useLabStore } from '../store/useLabStore';
 import { fetchWasteLogs, type WasteLogRecord } from '../services/wasteLogService';
-import { getCategoryDetails } from '../utils/chemicalAnalyzer';
-import { wasteStreamLabel } from '../utils/wasteLabels';
+import { wasteCategoryLabel } from '../utils/wasteCategoryLabel';
 import { getWasteLogVolumeMl } from '../utils/wasteLogVolume';
-import { isDisposalCategory } from '../utils/disposalCategories';
 import type { SearchErrorKind } from '../hooks/useSearchFlow';
 import type { ChemicalFormChoice } from '../services/chemicalSuggestionService';
 import type { ScannerSelectionMeta } from './Scanner';
@@ -116,7 +114,6 @@ interface SearchTabViewProps {
   onOpenCart?: () => void;
   showRecentWasteLogs?: boolean;
   onOpenLogs?: () => void;
-  onSearchFocusChange?: (isFocused: boolean) => void;
   wasteComponentSearchMode?: boolean;
   searchFocusRequestKey?: number;
   /** Re-tap of the active search tab / "type it in" from the scanner; a value present at mount is ignored. */
@@ -173,7 +170,6 @@ export function SearchTabView({
   onOpenCart,
   showRecentWasteLogs = false,
   onOpenLogs,
-  onSearchFocusChange,
   wasteComponentSearchMode = false,
   searchFocusRequestKey = 0,
   inputFocusRequestKey = 0,
@@ -187,7 +183,7 @@ export function SearchTabView({
   const searchFormRef = useRef<HTMLFormElement>(null);
   const detailPaneRef = useRef<HTMLElement>(null);
   const blurTimeoutRef = useRef<number | null>(null);
-  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isSearchFocused, setSearchFocus] = useState(false);
   const [autocompleteMaxHeight, setAutocompleteMaxHeight] = useState(240);
   const [recentWasteLogs, setRecentWasteLogs] = useState<WasteLogRecord[]>([]);
   const [todayWasteSummary, setTodayWasteSummary] = useState<TodayWasteSummary | null>(null);
@@ -255,11 +251,6 @@ export function SearchTabView({
     closeDetailPaneRef.current = closeDetailPane;
   }, [closeDetailPane]);
 
-  const setSearchFocus = useCallback((isFocused: boolean) => {
-    setIsSearchFocused(isFocused);
-    onSearchFocusChange?.(isFocused);
-  }, [onSearchFocusChange]);
-
   const updateAutocompleteMaxHeight = useCallback(() => {
     if (!searchFormRef.current) return;
 
@@ -290,14 +281,14 @@ export function SearchTabView({
       if (!isMobileSearch) searchFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       updateAutocompleteMaxHeight();
     }, 80);
-  }, [isMobileSearch, setSearchFocus, updateAutocompleteMaxHeight]);
+  }, [isMobileSearch, updateAutocompleteMaxHeight]);
 
   const handleInputBlur = useCallback(() => {
     blurTimeoutRef.current = window.setTimeout(() => {
       setSearchFocus(false);
       blurTimeoutRef.current = null;
     }, 120);
-  }, [setSearchFocus]);
+  }, []);
 
   const submitAgentRequest = isAgentMode ? agent.onSubmit : null;
   const handleFormSubmit = useCallback((event?: FormEvent) => {
@@ -317,7 +308,7 @@ export function SearchTabView({
     setSearchFocus(false);
     setClosedResultQuery(null);
     onSearchSubmit(event);
-  }, [activeFormChoices.length, onSearchSubmit, setSearchFocus, submitAgentRequest]);
+  }, [activeFormChoices.length, onSearchSubmit, submitAgentRequest]);
 
   const handleSuggestionSelect = useCallback((term: string) => {
     searchInputRef.current?.blur();
@@ -325,7 +316,7 @@ export function SearchTabView({
     setClosedResultQuery(null);
     onSuggestionClick(term);
     onClearSuggestions?.();
-  }, [onClearSuggestions, onSuggestionClick, setSearchFocus]);
+  }, [onClearSuggestions, onSuggestionClick]);
 
   const handleHistorySelect = useCallback((term: string) => {
     searchInputRef.current?.blur();
@@ -337,7 +328,7 @@ export function SearchTabView({
     } else {
       onSuggestionClick(term);
     }
-  }, [onHistoryClick, onSuggestionClick, setSearchFocus]);
+  }, [onHistoryClick, onSuggestionClick]);
 
   const handleRegisterResultInventory = useCallback(() => {
     if (!result) return;
@@ -411,14 +402,9 @@ export function SearchTabView({
     };
   }, [isSearchFocused, isSearchDropdownOpen, updateAutocompleteMaxHeight]);
 
-  useEffect(() => {
-    return () => {
-      if (blurTimeoutRef.current !== null) {
-        window.clearTimeout(blurTimeoutRef.current);
-      }
-      onSearchFocusChange?.(false);
-    };
-  }, [onSearchFocusChange]);
+  useEffect(() => () => {
+    if (blurTimeoutRef.current !== null) window.clearTimeout(blurTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     if (!isSearchFocused) return;
@@ -436,7 +422,7 @@ export function SearchTabView({
     return () => {
       document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
     };
-  }, [isSearchFocused, setSearchFocus]);
+  }, [isSearchFocused]);
 
   useEffect(() => {
     let isMounted = true;
@@ -457,11 +443,13 @@ export function SearchTabView({
         const startOfToday = new Date();
         startOfToday.setHours(0, 0, 0, 0);
         const [{ logs }, todayLogs] = await Promise.all([
-          fetchWasteLogs(3, 0, { sortBy: 'created_at', sortOrder: 'desc' }),
+          fetchWasteLogs(3, 0, { sortBy: 'created_at', sortOrder: 'desc', withCount: false }),
           fetchWasteLogs(100, 0, {
             sortBy: 'created_at',
             sortOrder: 'desc',
             createdAfter: startOfToday.toISOString(),
+            amountsOnly: true,
+            withCount: false,
           }).then(({ logs: rows }) => rows).catch(() => null),
         ]);
         if (!isMounted) return;
@@ -506,13 +494,8 @@ export function SearchTabView({
     }).format(date);
   };
 
-  const getWasteLogCategoryLabel = (log: WasteLogRecord): string => {
-    if (log.stream_code) return wasteStreamLabel(log.stream_code, i18n.language);
-    if (isDisposalCategory(log.disposal_category)) {
-      return t(getCategoryDetails(log.disposal_category).label);
-    }
-    return log.disposal_category;
-  };
+  const getWasteLogCategoryLabel = (log: WasteLogRecord): string =>
+    wasteCategoryLabel(log.stream_code, log.disposal_category, t, i18n.language);
 
   const getWasteLogTitle = (log: WasteLogRecord): string => {
     const names = (log.chemicals ?? [])
@@ -590,15 +573,7 @@ export function SearchTabView({
   ));
 
   return (
-    <div
-      className="h-full min-h-0"
-      onPointerDown={(event) => {
-        if (!isSearchFocused || !searchFormRef.current) return;
-        if (event.target instanceof Node && searchFormRef.current.contains(event.target)) return;
-        searchInputRef.current?.blur();
-        setSearchFocus(false);
-      }}
-    >
+    <div className="h-full min-h-0">
       <AdaptivePaneLayout onActivePaneChange={pane => (pane === 'primary' ? closeDetailPane() : setClosedResultQuery(null))} layout={layout} activePane={shouldShowDetailPane ? 'detail' : 'primary'}
         onBack={closeDetailPane} className="search-panes flex h-full flex-col"
         data-desktop-search={isDesktopSearch} data-mobile-search={isMobileSearch} data-search-state={desktopSearchState}
@@ -1058,8 +1033,8 @@ export function SearchTabView({
             </div>
           </section>}
 
-          {recentSearches.length > 0 && !isSearchFocused && !isMobileSearch && (
-            <section className={isDesktopSearch ? 'hidden' : 'wide:hidden'}>
+          {!isDesktopSearch && recentSearches.length > 0 && !isSearchFocused && !isMobileSearch && (
+            <section className="wide:hidden">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{t('guide_example')}</h3>
                 <button

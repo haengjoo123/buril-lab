@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import {
   RELEASE_ENVIRONMENTS,
   RELEASE_SCHEMA_VERSION,
+  parseArgs,
 } from './write-release-manifest.mjs'
 import { isApprovedStagingHostname } from './verify-staging-access.mjs'
 
@@ -13,19 +14,6 @@ const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/
 const PAGES_DEPLOYMENT_LABEL_PATTERN = /^[0-9a-f]{8}$/
 const PRODUCTION_PAGES_APEX = 'buril-lab.pages.dev'
 const EXPECTED_KEYS = ['built_at', 'commit_sha', 'environment', 'project', 'schema_version']
-
-function parseArgs(argv) {
-  const values = new Map()
-  for (let index = 0; index < argv.length; index += 1) {
-    const name = argv[index]
-    if (!name.startsWith('--')) throw new Error(`Unexpected argument: ${name}`)
-    const value = argv[index + 1]
-    if (!value || value.startsWith('--')) throw new Error(`Missing value for ${name}`)
-    values.set(name.slice(2), value)
-    index += 1
-  }
-  return values
-}
 
 async function readBoundedResponse(response) {
   const contentLength = Number(response.headers.get('content-length') || 0)

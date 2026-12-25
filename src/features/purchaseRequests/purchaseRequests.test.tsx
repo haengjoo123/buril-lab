@@ -32,7 +32,7 @@ const item = (overrides: Partial<ForecastItem> & { id: string }): ForecastItem =
 });
 
 const usage = (entries: Array<[string, number]>) =>
-    new Map<string, UsageCount>(entries.map(([id, usedCount]) => [id, { usedCount, lastUsedAt: null }]));
+    new Map<string, UsageCount>(entries.map(([id, usedCount]) => [id, { usedCount }]));
 
 describe('stock forecast', () => {
     it('pools rows of one product and estimates days left from the recent pace', () => {

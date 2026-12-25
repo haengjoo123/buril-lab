@@ -24,6 +24,8 @@ import {
 import { useTranslation, Trans } from 'react-i18next';
 import i18n from '../../locales/i18n';
 import type { WasteHazardFlag, WasteStreamCode } from '../../types';
+import { wrapTabFocus } from '../../utils/focusTrap';
+import { formatMediumDateTime } from '../../utils/dateText';
 import {
   createWastePolicyEditorDraft,
   validateWastePolicyEditorDraft,
@@ -52,10 +54,7 @@ const versionStatusTone: Record<SafetyCenterWastePolicyVersion['status'], string
   retired: 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
 };
 
-const formatDateTime = (value?: string | null): string => {
-  if (!value) return '-';
-  return new Date(value).toLocaleString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-};
+const formatDateTime = (value?: string | null): string => formatMediumDateTime(value, i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US');
 
 const linesToArray = (value: string): string[] => value
   .split('\n')
@@ -528,23 +527,7 @@ function PolicyActivationDialog({
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
-      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ));
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      wrapTabFocus(event, dialog, 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])');
     };
     dialog?.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -620,7 +603,6 @@ function WasteStreamEditor({
 }) {
   const { t } = useTranslation();
   const streamDefinition = WASTE_POLICY_STREAMS.find(({ streamCode }) => streamCode === stream.streamCode);
-  const locationError = fieldErrors[`streams.${stream.streamCode}.location`];
   const sopError = fieldErrors[`streams.${stream.streamCode}.sopUrl`];
   const displayNameKoError = fieldErrors[`streams.${stream.streamCode}.displayNameKo`];
   const displayNameEnError = fieldErrors[`streams.${stream.streamCode}.displayNameEn`];
@@ -683,8 +665,7 @@ function WasteStreamEditor({
               </label>
               <label className="text-sm font-medium text-slate-700 dark:text-slate-200">
                 {t('wl_location')}
-                <input value={stream.location ?? ''} disabled={!canManage} onChange={(event) => onChange({ ...stream, location: event.target.value })} aria-invalid={showValidation && Boolean(locationError)} className={inputClass} placeholder={t('wl_location_ph')} />
-                {showValidation && locationError && <span className="mt-1 block text-xs text-red-600">{locationError}</span>}
+                <input value={stream.location ?? ''} disabled={!canManage} onChange={(event) => onChange({ ...stream, location: event.target.value })} aria-invalid={false} className={inputClass} placeholder={t('wl_location_ph')} />
               </label>
               <label className="text-sm font-medium text-slate-700 dark:text-slate-200">
                 {t('wl_color')}

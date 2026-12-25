@@ -15,13 +15,6 @@ export function importKind(name: string): ImportSource['kind'] {
   if (['jpg', 'jpeg', 'png', 'webp'].includes(ext || '')) return 'image'
   throw new Error(i18n.t('inv_err_file_type'))
 }
-export function checkImportFiles(files: Array<{ name: string; size: number }>, existingBytes = 0) {
-  for (const file of files) {
-    importKind(file.name)
-    if (file.size > IMPORT_LIMITS.fileBytes || file.size === 0) throw new Error(i18n.t('inv_err_file_empty_or_large', { name: file.name }))
-  }
-  if (files.reduce((n, file) => n + file.size, existingBytes) > IMPORT_LIMITS.totalBytes) throw new Error(i18n.t('inv_err_total_size'))
-}
 export async function hashImportBytes(bytes: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('')
@@ -99,8 +92,8 @@ export function readSpreadsheet(bytes: ArrayBuffer): ImportGrid[] {
   })
 }
 export async function readImportSource(name: string, bytes: ArrayBuffer, id: string, options: ReadImportOptions = {}): Promise<ImportSource> {
-  checkImportFiles([{ name, size: bytes.byteLength }])
   const kind = importKind(name)
+  if (bytes.byteLength > IMPORT_LIMITS.fileBytes || bytes.byteLength === 0) throw new Error(i18n.t('inv_err_file_empty_or_large', { name }))
   const hash = await hashImportBytes(bytes)
   if (kind === 'spreadsheet') return { id, name, size: bytes.byteLength, hash, kind, grids: readSpreadsheet(bytes) }
   if (kind === 'delimited') {

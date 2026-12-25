@@ -1,6 +1,5 @@
 import type { SafetyCenterRequestStatus } from '../safety-center/types';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { DAY_MS, kstDayNumber } from '../../utils/kstDate';
 
 /** Unresolved center requests due within this many days are flagged amber. */
 export const DUE_SOON_DAYS = 3;
@@ -13,13 +12,6 @@ export interface RequestDueState {
   tone: RequestDueTone;
 }
 
-const seoulDateFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Seoul',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
 /** Day number (days since the epoch) of a 'YYYY-MM-DD' date, or null when it is not one. */
 function parseDateKey(value: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
@@ -31,19 +23,12 @@ function parseDateKey(value: string): number | null {
   return Date.UTC(year, month - 1, day) / DAY_MS;
 }
 
-/** Day number of `now` on the Asia/Seoul calendar, where center due dates are set. */
-function seoulDayNumber(now: number): number {
-  const parts = seoulDateFormatter.formatToParts(new Date(now));
-  const part = (type: 'year' | 'month' | 'day') => Number(parts.find((item) => item.type === type)?.value);
-  return Date.UTC(part('year'), part('month') - 1, part('day')) / DAY_MS;
-}
-
 /** D-day of a request due date ('YYYY-MM-DD'), counted in Asia/Seoul calendar days. */
 export function getRequestDueState(dueDate: string | null | undefined, now: number): RequestDueState | null {
   if (!dueDate) return null;
   const dueDay = parseDateKey(dueDate);
   if (dueDay === null) return null;
-  const daysLeft = dueDay - seoulDayNumber(now);
+  const daysLeft = dueDay - kstDayNumber(now);
   const tone: RequestDueTone = daysLeft < 0 ? 'overdue' : daysLeft <= DUE_SOON_DAYS ? 'soon' : 'later';
   return { daysLeft, tone };
 }

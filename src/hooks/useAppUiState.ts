@@ -82,50 +82,19 @@ export function useAppUiState({
   }, [currentLabId, navigate, pathname]);
 
   const handleTabClick = useCallback((tab: AppTab) => {
-    if (!isAuthenticated && tab !== 'search') {
-      const returnTo =
-        tab === 'tools' ? labAppRoute('/tools') : tab === 'logs'
-          ? labAppRoute('/logs')
-          : tab === 'cabinet'
-            ? lastCabinetIdRef.current
-              ? labAppRoute(`/cabinet?id=${lastCabinetIdRef.current}`)
-              : labAppRoute('/cabinet')
-            : tab === 'inventory'
-              ? labAppRoute('/inventory')
-            : tab === 'admin'
-                ? labAppRoute('/admin')
-                : labAppRoute();
-      navigate(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+    if (tab === 'search') {
+      if (activeTab === 'search') {
+        requestSearchInputFocus();
+        return;
+      }
+      navigate(lastSearchQuery ? `${labAppRoute()}?q=${encodeURIComponent(lastSearchQuery)}` : labAppRoute());
       return;
     }
 
-    switch (tab) {
-      case 'tools':
-        navigate(labAppRoute('/tools'));
-        break;
-      case 'search':
-        if (activeTab === 'search') {
-          requestSearchInputFocus();
-          break;
-        }
-        navigate(lastSearchQuery ? `${labAppRoute()}?q=${encodeURIComponent(lastSearchQuery)}` : labAppRoute());
-        break;
-      case 'logs':
-        navigate(labAppRoute('/logs'));
-        break;
-      case 'cabinet':
-        navigate(lastCabinetIdRef.current ? labAppRoute(`/cabinet?id=${lastCabinetIdRef.current}`) : labAppRoute('/cabinet'));
-        break;
-      case 'inventory':
-        navigate(labAppRoute('/inventory'));
-        break;
-      case 'admin':
-        navigate(labAppRoute('/admin'));
-        break;
-      default:
-        navigate(labAppRoute());
-        break;
-    }
+    const route = tab === 'cabinet' && lastCabinetIdRef.current
+      ? labAppRoute(`/cabinet?id=${lastCabinetIdRef.current}`)
+      : labAppRoute(`/${tab}`);
+    navigate(isAuthenticated ? route : `/login?returnTo=${encodeURIComponent(route)}`);
   }, [activeTab, isAuthenticated, lastSearchQuery, navigate, requestSearchInputFocus]);
 
   const incrementLogRefreshKey = useCallback(() => {

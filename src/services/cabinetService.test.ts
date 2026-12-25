@@ -236,6 +236,47 @@ describe('private cabinet image hydration', () => {
         expect(postJsonMock).toHaveBeenCalledWith('/api/cabinets/image-urls', { cabinetIds: [cabinetId] });
     });
 
+    describe('with more photos than one request may ask for', () => {
+        const photoIds = (count: number) => Array.from({ length: count }, (_, index) => (
+            `55555555-5555-4555-8555-${String(index).padStart(12, '0')}`));
+        const signed = (id: string) => `https://supabase.example/sign/${id}?token=signed`;
+        const listCabinets = async (ids: string[]) => {
+            fromMock().order.mockResolvedValue({ data: ids.map((id) => ({ ...row, id })), error: null });
+            return (await cabinetService.getCabinets()).map((cabinet) => cabinet.image_url);
+        };
+        /** Answers as functions/api/cabinets/image-urls.ts does, including its limit of 50. */
+        const signOnServer = async (_path: string, { cabinetIds }: { cabinetIds: string[] }) => {
+            if (cabinetIds.length > 50) throw new Error('INVALID_CABINET_IDS');
+            return { success: true, urls: Object.fromEntries(cabinetIds.map((id) => [id, signed(id)])) };
+        };
+
+        it('shows all 120 photos', async () => {
+            const ids = photoIds(120);
+            postJsonMock.mockImplementation(signOnServer);
+            expect(await listCabinets(ids)).toEqual(ids.map(signed));
+            expect(postJsonMock.mock.calls.map(([, body]) => body.cabinetIds.length)).toEqual([50, 50, 20]);
+        });
+
+        it('hides only the photos of a request that fails', async () => {
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            const ids = photoIds(120);
+            postJsonMock.mockImplementation(async (path: string, body: { cabinetIds: string[] }) => {
+                if (body.cabinetIds.includes(ids[60])) throw new Error('signing unavailable');
+                return signOnServer(path, body);
+            });
+            expect(await listCabinets(ids)).toEqual(
+                ids.map((id, index) => index >= 50 && index < 100 ? undefined : signed(id)));
+            consoleSpy.mockRestore();
+        });
+
+        it('still sends a single request for 50 photos', async () => {
+            const ids = photoIds(50);
+            postJsonMock.mockImplementation(signOnServer);
+            expect(await listCabinets(ids)).toEqual(ids.map(signed));
+            expect(postJsonMock.mock.calls).toEqual([['/api/cabinets/image-urls', { cabinetIds: ids }]]);
+        });
+    });
+
     it('hides the legacy URL when signing is unavailable', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         postJsonMock.mockRejectedValueOnce(new Error('signing unavailable'));
@@ -243,5 +284,12 @@ describe('private cabinet image hydration', () => {
         expect(result[0].image_url).toBeUndefined();
         expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain('signing unavailable');
         consoleSpy.mockRestore();
+    });
+
+    it('skips signing, and still hides the stored public URL, for callers that show no photos', async () => {
+        const result = await cabinetService.getCabinets({ photos: false });
+        expect(result[0].id).toBe(cabinetId);
+        expect(result[0].image_url).toBeUndefined();
+        expect(postJsonMock).not.toHaveBeenCalled();
     });
 });

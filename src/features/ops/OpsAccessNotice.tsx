@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Clock3, KeyRound, LogIn, RefreshCw, ShieldAlert, UserX } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { MfaSettingsPanel } from '../../components/MfaSettingsPanel'
-import type { OpsAccessIssue, OpsAccessProblem } from './opsAccess'
+import { OPS_ACCESS_TITLE_KEY, type OpsAccessIssue, type OpsAccessProblem } from './opsAccess'
 
 interface OpsAccessNoticeProps {
   problem: OpsAccessProblem
@@ -17,13 +17,13 @@ interface OpsAccessNoticeProps {
   compact?: boolean
 }
 
-const ISSUE_COPY: Record<OpsAccessIssue, { titleKey: string; bodyKey: string; Icon: LucideIcon }> = {
-  signed_out: { titleKey: 'ops_access_signed_out_title', bodyKey: 'ops_access_signed_out_body', Icon: LogIn },
-  mfa_required: { titleKey: 'ops_access_mfa_title', bodyKey: 'ops_access_mfa_body', Icon: KeyRound },
-  review_required: { titleKey: 'ops_access_review_title', bodyKey: 'ops_access_review_body', Icon: Clock3 },
-  role_required: { titleKey: 'ops_access_role_title', bodyKey: 'ops_access_role_body', Icon: UserX },
-  rate_limited: { titleKey: 'ops_access_rate_limited_title', bodyKey: 'ops_access_rate_limited_body', Icon: Clock3 },
-  denied: { titleKey: 'ops_access_denied_title', bodyKey: 'ops_access_denied_body', Icon: ShieldAlert },
+const ISSUE_COPY: Record<OpsAccessIssue, { bodyKey: string; Icon: LucideIcon }> = {
+  signed_out: { bodyKey: 'ops_access_signed_out_body', Icon: LogIn },
+  mfa_required: { bodyKey: 'ops_access_mfa_body', Icon: KeyRound },
+  review_required: { bodyKey: 'ops_access_review_body', Icon: Clock3 },
+  role_required: { bodyKey: 'ops_access_role_body', Icon: UserX },
+  rate_limited: { bodyKey: 'ops_access_rate_limited_body', Icon: Clock3 },
+  denied: { bodyKey: 'ops_access_denied_body', Icon: ShieldAlert },
 }
 
 /**
@@ -32,7 +32,7 @@ const ISSUE_COPY: Record<OpsAccessIssue, { titleKey: string; bodyKey: string; Ic
  */
 export function OpsAccessNotice({ problem, requiredRole, onRetry, compact = false }: OpsAccessNoticeProps) {
   const { t } = useTranslation()
-  const { titleKey, bodyKey, Icon } = ISSUE_COPY[problem.issue]
+  const { bodyKey, Icon } = ISSUE_COPY[problem.issue]
   const body = problem.issue === 'rate_limited' && problem.retryAfterSeconds
     ? t('ops_access_rate_limited_wait', { seconds: problem.retryAfterSeconds })
     : t(bodyKey)
@@ -49,7 +49,7 @@ export function OpsAccessNotice({ problem, requiredRole, onRetry, compact = fals
         <div className={compact ? 'flex items-start gap-3' : 'text-center'}>
           <Icon className={compact ? 'mt-0.5 h-5 w-5 shrink-0 text-amber-700' : 'mx-auto h-9 w-9 text-amber-700'} aria-hidden="true" />
           <div className="min-w-0">
-            <h2 className={compact ? 'text-sm font-semibold text-slate-950' : 'mt-3 font-semibold text-slate-950'}>{t(titleKey)}</h2>
+            <h2 className={compact ? 'text-sm font-semibold text-slate-950' : 'mt-3 font-semibold text-slate-950'}>{t(OPS_ACCESS_TITLE_KEY[problem.issue])}</h2>
             <p className="mt-1.5 text-sm leading-6 text-slate-700">{body}</p>
             {requiredRole && (problem.issue === 'role_required' || problem.issue === 'review_required') && (
               <p className="mt-1 text-xs font-medium text-slate-600">

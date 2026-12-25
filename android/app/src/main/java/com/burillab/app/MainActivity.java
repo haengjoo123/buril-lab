@@ -48,17 +48,6 @@ public class MainActivity extends BridgeActivity {
         String url = webView.getUrl();
         String path = getPath(url);
 
-        if (isLoginPath(path)) {
-            waitingForExitConfirmation = false;
-            handler.removeCallbacks(resetExitConfirmation);
-            if (webView.canGoBack()) {
-                webView.goBack();
-            } else {
-                webView.loadUrl(getAppHomeUrl(url));
-            }
-            return;
-        }
-
         if (isAppRootPath(path)) {
             confirmExit();
             return;
@@ -94,10 +83,6 @@ public class MainActivity extends BridgeActivity {
 
         String path = Uri.parse(url).getPath();
         return path == null || path.isEmpty() ? "/" : path;
-    }
-
-    private boolean isLoginPath(String path) {
-        return "/login".equals(path);
     }
 
     private boolean isAppRootPath(String path) {

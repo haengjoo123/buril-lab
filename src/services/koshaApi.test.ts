@@ -4,7 +4,8 @@ const getJsonMock = vi.hoisted(() => vi.fn());
 
 vi.mock('./internalApi', () => ({ getJson: getJsonMock }));
 
-import { fetchKoshaMsds, parseKoshaPhDetail } from './koshaApi';
+import { fetchKoshaMsds } from './koshaApi';
+import { parseKoshaPhDetail } from '../utils/koshaPh';
 
 describe('parseKoshaPhDetail', () => {
     it('reads plain and explicitly labeled reference pH values', () => {

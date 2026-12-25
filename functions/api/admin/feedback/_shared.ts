@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { decodeJwt } from 'jose'
 import { internalErrorResponse, json } from '../../_shared/json'
+import { supabaseAnonKey, supabaseUrl, type SupabaseEnv } from '../../_shared/supabaseEnv'
+import { isUuid } from '../../_shared/validation'
 
 export { internalErrorResponse, json }
 
@@ -21,7 +23,6 @@ interface OperatorAuthorizationResult {
   assurance_level: AssuranceLevel
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAX_BEARER_TOKEN_LENGTH = 8_192
 const MAX_FALLBACK_DURATION_MS = 24 * 60 * 60 * 1_000
 
@@ -58,12 +59,7 @@ const OPERATOR_ACTIONS: Readonly<Record<string, OperatorActionPolicy>> = Object.
   },
 })
 
-export interface FeedbackAdminEnv {
-  SUPABASE_URL?: string
-  SUPABASE_ANON_KEY?: string
-  SUPABASE_SERVICE_ROLE_KEY?: string
-  VITE_SUPABASE_URL?: string
-  VITE_SUPABASE_ANON_KEY?: string
+export interface FeedbackAdminEnv extends SupabaseEnv {
   OPS_AUTH_MODE?: string
   OPS_ADMIN_EMAILS?: string
   FEEDBACK_ADMIN_EMAILS?: string
@@ -75,7 +71,6 @@ export interface FeedbackAdminEnv {
 export interface FeedbackAdminIdentity {
   id: string
   email: string
-  role: OperatorRole
   assuranceLevel: AssuranceLevel
   requestId: string
 }
@@ -113,17 +108,9 @@ export const FEEDBACK_SELECT_FIELDS = [
   'created_at', 'status', 'resolved_at', 'resolved_by', 'lab_id', 'source_screen', 'lab:labs(name)',
 ].join(', ')
 
-function resolveSupabaseUrl(env: FeedbackAdminEnv): string | null {
-  return env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim() || null
-}
-
-function resolveSupabaseAnonKey(env: FeedbackAdminEnv): string | null {
-  return env.SUPABASE_ANON_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim() || null
-}
-
 function createSupabaseUserClient(env: FeedbackAdminEnv, authHeader: string) {
-  const url = resolveSupabaseUrl(env)
-  const anonKey = resolveSupabaseAnonKey(env)
+  const url = supabaseUrl(env)
+  const anonKey = supabaseAnonKey(env)
   if (!url || !anonKey) throw new Error('Supabase URL or anon key is not configured.')
   return createClient(url, anonKey, {
     global: { headers: { Authorization: authHeader } },
@@ -132,7 +119,7 @@ function createSupabaseUserClient(env: FeedbackAdminEnv, authHeader: string) {
 }
 
 function createSupabaseAdminClient(env: FeedbackAdminEnv) {
-  const url = resolveSupabaseUrl(env)
+  const url = supabaseUrl(env)
   const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!url || !serviceRoleKey) throw new Error('Supabase URL or service role key is not configured.')
   return createClient(url, serviceRoleKey, {
@@ -163,7 +150,7 @@ function resolveAction(request: Request): OperatorActionPolicy | null {
 }
 
 function resolveRequestId(value: unknown): string {
-  return typeof value === 'string' && UUID_PATTERN.test(value) ? value.toLowerCase() : crypto.randomUUID()
+  return isUuid(value) ? value.toLowerCase() : crypto.randomUUID()
 }
 
 function resolveAssuranceLevel(token: string, expectedUserId: string): AssuranceLevel | null {
@@ -176,14 +163,19 @@ function resolveAssuranceLevel(token: string, expectedUserId: string): Assurance
   }
 }
 
+/** The single row an RPC returned, bare or as a one-element array; null when it is not an object. */
+export function rpcRecord(data: unknown): Record<string, unknown> | null {
+  const row = Array.isArray(data) && data.length === 1 ? data[0] : data
+  return row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : null
+}
+
 function parseAuthorizationResult(
   value: unknown,
   policy: OperatorActionPolicy,
   assuranceLevel: AssuranceLevel,
 ): OperatorAuthorizationResult | null {
-  const raw = Array.isArray(value) && value.length === 1 ? value[0] : value
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const record = raw as Record<string, unknown>
+  const record = rpcRecord(value)
+  if (!record) return null
   if (typeof record.success !== 'boolean'
     || record.role !== policy.role
     || record.action !== policy.action
@@ -284,7 +276,7 @@ export async function requireFeedbackAdmin(
   }
 
   const { data, error } = await userClient.auth.getUser(bearer.token)
-  if (error || !data.user || !UUID_PATTERN.test(data.user.id)) {
+  if (error || !data.user || !isUuid(data.user.id)) {
     return { ok: false, response: json({ error: 'Authentication is required.' }, { status: 401 }) }
   }
   const assuranceLevel = resolveAssuranceLevel(bearer.token, data.user.id)
@@ -324,7 +316,7 @@ export async function requireFeedbackAdmin(
     context: {
       adminClient,
       identity: {
-        id: data.user.id.toLowerCase(), email, role: policy.role,
+        id: data.user.id.toLowerCase(), email,
         assuranceLevel, requestId,
       },
     },

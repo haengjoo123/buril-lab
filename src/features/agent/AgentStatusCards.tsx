@@ -1,14 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { AlertCircle, AlertTriangle, Info, type LucideIcon } from 'lucide-react';
-import { getCategoryDetails } from '../../utils/chemicalAnalyzer';
-import { isDisposalCategory } from '../../utils/disposalCategories';
+import { wasteCategoryLabel } from '../../utils/wasteCategoryLabel';
 import { wasteStreamLabel } from '../../utils/wasteLabels';
 import { describeLabAdminTask, formatMonthDay } from '../admin/labAdminTaskText';
 import type { LabAdminTaskSeverity } from '../admin/labAdminTasks';
 import type { CabinetLockGroup } from '../dailyInspection/labSafetySignals';
 import { formatVolumeMl } from '../wasteContainers/containerSummary';
-import { AgentCard, AgentGoButton, AgentNotice, AgentRowLink } from './AgentCardParts';
+import { AgentCard, AgentEmptyInventory, AgentGoButton, AgentNotice, AgentRowLink } from './AgentCardParts';
 import {
   AGENT_BADGE,
   AGENT_BODY,
@@ -22,7 +20,8 @@ import {
   AGENT_SUB_HEADING,
 } from './agentCardStyles';
 import { AGENT_WASTE_LOG_LIMIT } from './agentDataSources';
-import type { AgentStatusResult, AgentUiAction, AgentWasteStreamRow } from './agentResults';
+import { containerAmountLabel } from './agentItemText';
+import type { AgentStatusResult, AgentUiAction } from './agentResults';
 
 /** How pressing a task is, as a shape and a spoken label as well as a colour. */
 const SEVERITY: Record<LabAdminTaskSeverity, { icon: LucideIcon; tone: string; labelKey: string }> = {
@@ -39,11 +38,6 @@ const SUB_HEADING = AGENT_SUB_HEADING;
 function localMonthDay(timestamp: string): string {
   const date = new Date(timestamp);
   return Number.isNaN(date.getTime()) ? '' : `${date.getMonth() + 1}/${date.getDate()}`;
-}
-
-function streamRowLabel(row: AgentWasteStreamRow, t: TFunction, language: string): string {
-  if (row.streamCode) return wasteStreamLabel(row.streamCode, language);
-  return isDisposalCategory(row.category) ? t(getCategoryDetails(row.category).label) : row.category;
 }
 
 function LockGroups({ heading, groups, onUiAction }: {
@@ -88,9 +82,7 @@ export function AgentStatusCard({ result, onUiAction }: {
 
   if (result.type === 'low_stock') {
     const openInventory = <AgentGoButton label={t('agent_open_inventory')} onClick={openScreen('inventory')} />;
-    if (result.inventoryCount === 0) {
-      return <AgentNotice title={t('agent_inventory_empty_title')} actions={openInventory}>{t('agent_inventory_empty_desc')}</AgentNotice>;
-    }
+    if (result.inventoryCount === 0) return <AgentEmptyInventory onUiAction={onUiAction} />;
     const notes = [t('agent_low_stock_estimate'), !result.hasUsageHistory && t('agent_low_stock_no_history')];
     if (result.total === 0) return <AgentCard title={t('agent_low_stock_none')} notes={notes} actions={openInventory} />;
     return (
@@ -123,9 +115,7 @@ export function AgentStatusCard({ result, onUiAction }: {
 
   if (result.type === 'regulated_list') {
     const openInventory = <AgentGoButton label={t('agent_open_inventory')} onClick={openScreen('inventory')} />;
-    if (result.inventoryCount === 0) {
-      return <AgentNotice title={t('agent_inventory_empty_title')} actions={openInventory}>{t('agent_inventory_empty_desc')}</AgentNotice>;
-    }
+    if (result.inventoryCount === 0) return <AgentEmptyInventory onUiAction={onUiAction} />;
     const notes = [
       result.withoutCasCount > 0 && t('agent_regulated_without_cas', { count: result.withoutCasCount }),
       result.unresolvedCount > 0 && t('agent_regulated_unresolved', { count: result.unresolvedCount }),
@@ -278,9 +268,7 @@ export function AgentStatusCard({ result, onUiAction }: {
                 </p>
               </div>
               <span className="shrink-0 text-end text-sm font-semibold leading-6 text-slate-900 dark:text-slate-100">
-                {container.fillPercent !== null
-                  ? t('agent_container_fill', { percent: container.fillPercent, volume: formatVolumeMl(container.totalMl) })
-                  : formatVolumeMl(container.totalMl)}
+                {containerAmountLabel(container, t)}
               </span>
             </li>
           ))}
@@ -304,7 +292,7 @@ export function AgentStatusCard({ result, onUiAction }: {
         {result.streams.map((row) => (
           <li key={`${row.streamCode ?? ''}:${row.category}`} className={`${AGENT_ROW} flex items-start justify-between gap-3`}>
             <div className="min-w-0">
-              <p className={ROW_TITLE}>{streamRowLabel(row, t, language)}</p>
+              <p className={ROW_TITLE}>{wasteCategoryLabel(row.streamCode, row.category, t, language)}</p>
               <p className={ROW_META}>
                 {[
                   t('agent_waste_row_count', { count: row.count }),

@@ -38,11 +38,11 @@ function isValidSpace(space: string): boolean {
     return space === 'personal' || UUID_PATTERN.test(space);
 }
 
-export function buildQrLink(target: QrTarget, origin: string = QR_LINK_ORIGIN): string {
+export function buildQrLink(target: QrTarget): string {
     if (!UUID_PATTERN.test(target.id)) throw new Error('QR target id must be a UUID.');
     if (!isValidSpace(target.space)) throw new Error('QR space must be personal or a lab UUID.');
     const { path, param } = PATHS[target.kind];
-    const url = new URL(path, origin);
+    const url = new URL(path, QR_LINK_ORIGIN);
     url.searchParams.set(param, target.id.toLowerCase());
     url.searchParams.set(SPACE_PARAM, target.space.toLowerCase());
     return url.toString();

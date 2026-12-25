@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Trash2, Edit2, MapPin, Camera, ClipboardList, History, ArrowRight, MoreVertical, Lock } from 'lucide-react';
 import type { Cabinet } from '../../../services/cabinetService';
 import { isCabinetLockRulesEnabled } from '../../../config/featureFlags';
+import { useDismissOnOutsidePress } from '../../../hooks/useDismissOnOutsidePress';
 import { useTranslation } from 'react-i18next';
 import { CabinetPreviewImage } from './CabinetPreviewImage';
 
@@ -11,13 +12,13 @@ interface CabinetCardProps {
     isSelected?: boolean;
     /** The whole card is one tap target. */
     onClick: () => void;
-    onEdit?: (e: React.MouseEvent) => void;
+    onEdit: (e: React.MouseEvent) => void;
     onDelete?: (e: React.MouseEvent) => void;
     /** Photo change lives in the ⋮ menu. */
-    onImageClick?: (e: React.MouseEvent) => void;
-    onInventory?: (e: React.MouseEvent) => void;
-    onDisposalLog?: (e: React.MouseEvent) => void;
-    onManage?: (e: React.MouseEvent) => void;
+    onImageClick: (e: React.MouseEvent) => void;
+    onInventory: (e: React.MouseEvent) => void;
+    onDisposalLog: (e: React.MouseEvent) => void;
+    onManage: (e: React.MouseEvent) => void;
     /** undefined while the counts are still loading. */
     inventoryCount?: number;
     historyCount?: number;
@@ -45,7 +46,6 @@ export function CabinetCard({
     const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
     const actionMenuRef = useRef<HTMLDivElement>(null);
     const formattedDate = new Date(cabinet.created_at).toLocaleDateString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US');
-    const hasOverflowActions = Boolean(onEdit || onDelete || onImageClick);
     const isKorean = i18n.language.startsWith('ko');
     const inventoryCountLabel = inventoryCount === undefined
         ? ''
@@ -54,26 +54,7 @@ export function CabinetCard({
         ? ''
         : isKorean ? `${historyCount}건` : `${historyCount} record${historyCount === 1 ? '' : 's'}`;
 
-    useEffect(() => {
-        if (!isActionMenuOpen) return;
-
-        const handlePointerDown = (event: PointerEvent) => {
-            if (event.target instanceof Node && actionMenuRef.current?.contains(event.target)) {
-                return;
-            }
-            setIsActionMenuOpen(false);
-        };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setIsActionMenuOpen(false);
-        };
-
-        document.addEventListener('pointerdown', handlePointerDown);
-        document.addEventListener('keydown', handleKeyDown);
-        return () => {
-            document.removeEventListener('pointerdown', handlePointerDown);
-            document.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [isActionMenuOpen]);
+    useDismissOnOutsidePress(actionMenuRef, isActionMenuOpen, setIsActionMenuOpen);
 
     return (
         <div
@@ -130,132 +111,118 @@ export function CabinetCard({
                         </p>
                     </div>
 
-                    {hasOverflowActions && (
-                        <div ref={actionMenuRef} className="relative shrink-0">
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    setIsActionMenuOpen((current) => !current);
-                                }}
-                                className="-mr-2 -mt-2 flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-                                aria-label={t('cabinet_card_actions', '시약장 작업')}
-                                aria-haspopup="menu"
-                                aria-expanded={isActionMenuOpen}
+                    <div ref={actionMenuRef} className="relative shrink-0">
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setIsActionMenuOpen((current) => !current);
+                            }}
+                            className="-mr-2 -mt-2 flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+                            aria-label={t('cabinet_card_actions', '시약장 작업')}
+                            aria-haspopup="menu"
+                            aria-expanded={isActionMenuOpen}
+                        >
+                            <MoreVertical className="h-5 w-5" />
+                        </button>
+
+                        {isActionMenuOpen && (
+                            <div
+                                role="menu"
+                                className="absolute right-0 top-9 z-30 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg shadow-slate-950/10 dark:border-slate-700 dark:bg-slate-800"
+                                onClick={(e) => e.stopPropagation()}
                             >
-                                <MoreVertical className="h-5 w-5" />
-                            </button>
-
-                            {isActionMenuOpen && (
-                                <div
-                                    role="menu"
-                                    className="absolute right-0 top-9 z-30 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg shadow-slate-950/10 dark:border-slate-700 dark:bg-slate-800"
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    {onImageClick && (
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setIsActionMenuOpen(false);
-                                                onImageClick(e);
-                                            }}
-                                            className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/30 dark:hover:text-blue-300"
-                                        >
-                                            <Camera className="h-4 w-4" />
-                                            {t('cabinet_card_change_photo')}
-                                        </button>
-                                    )}
-                                    {onEdit && (
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setIsActionMenuOpen(false);
-                                                onEdit(e);
-                                            }}
-                                            className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/30 dark:hover:text-blue-300"
-                                        >
-                                            <Edit2 className="h-4 w-4" />
-                                            {t('cabinet_card_edit')}
-                                        </button>
-                                    )}
-                                    {onDelete && (
-                                        <button
-                                            type="button"
-                                            role="menuitem"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setIsActionMenuOpen(false);
-                                                onDelete(e);
-                                            }}
-                                            className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                            {t('cabinet_card_delete')}
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-
-                {(onInventory || onDisposalLog || onManage) ? (
-                    <div className="mt-auto grid gap-3 border-t border-gray-100 pt-3 dark:border-slate-700 lg:flex lg:items-center lg:justify-between">
-                        <div className="grid min-w-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50/70 divide-x divide-slate-200 dark:border-slate-700 dark:bg-slate-900/40 dark:divide-slate-700 lg:max-w-[360px]">
-                            {onInventory && (
                                 <button
-                                    onClick={(e) => { e.stopPropagation(); onInventory(e); }}
-                                    className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/20"
-                                    title={`${t('tab_inventory')} ${inventoryCountLabel}`}
-                                    aria-label={`${t('tab_inventory')} ${inventoryCountLabel}`}
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsActionMenuOpen(false);
+                                        onImageClick(e);
+                                    }}
+                                    className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/30 dark:hover:text-blue-300"
                                 >
-                                    <ClipboardList className="h-4 w-4 shrink-0 text-slate-500" />
-                                    <span className="min-w-0">
-                                        <span className="block truncate text-xs font-semibold text-slate-600 dark:text-slate-300">{t('tab_inventory')}</span>
-                                        {inventoryCount === undefined ? <CountPlaceholder /> : <span className="mt-0.5 block truncate text-xs font-bold text-slate-900 dark:text-slate-100">{inventoryCountLabel}</span>}
-                                    </span>
+                                    <Camera className="h-4 w-4" />
+                                    {t('cabinet_card_change_photo')}
                                 </button>
-                            )}
-                            {onDisposalLog && (
                                 <button
-                                    onClick={(e) => { e.stopPropagation(); onDisposalLog(e); }}
-                                    className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-orange-50 hover:text-orange-700 dark:hover:bg-orange-950/20"
-                                    title={`${t('cabinet_dispose_log_btn')} ${historyCountLabel}`}
-                                    aria-label={`${t('cabinet_dispose_log_btn')} ${historyCountLabel}`}
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsActionMenuOpen(false);
+                                        onEdit(e);
+                                    }}
+                                    className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/30 dark:hover:text-blue-300"
                                 >
-                                    <History className="h-4 w-4 shrink-0 text-slate-500" />
-                                    <span className="min-w-0">
-                                        <span className="block truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                            <span className="sm:hidden">{t('cabinet_dispose_log_btn_short')}</span>
-                                            <span className="hidden sm:inline">{t('cabinet_dispose_log_btn')}</span>
-                                        </span>
-                                        {historyCount === undefined ? <CountPlaceholder /> : <span className="mt-0.5 block truncate text-xs font-bold text-slate-900 dark:text-slate-100">{historyCountLabel}</span>}
-                                    </span>
+                                    <Edit2 className="h-4 w-4" />
+                                    {t('cabinet_card_edit')}
                                 </button>
-                            )}
-                        </div>
-
-                        {onManage && (
-                            <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); onManage(e); }}
-                                className={`hidden h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-bold text-white transition-colors lg:inline-flex ${
-                                    isSelected
-                                        ? 'bg-blue-600 shadow-sm shadow-blue-600/20 hover:bg-blue-700'
-                                        : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white'
-                                }`}
-                                aria-label={t('cabinet_manage')}
-                            >
-                                {t('cabinet_manage')}
-                                <ArrowRight className="h-4 w-4" />
-                            </button>
+                                {onDelete && (
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setIsActionMenuOpen(false);
+                                            onDelete(e);
+                                        }}
+                                        className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                                    >
+                                        <Trash2 className="h-4 w-4" />
+                                        {t('cabinet_card_delete')}
+                                    </button>
+                                )}
+                            </div>
                         )}
                     </div>
-                ) : null}
+                </div>
+
+                <div className="mt-auto grid gap-3 border-t border-gray-100 pt-3 dark:border-slate-700 lg:flex lg:items-center lg:justify-between">
+                    <div className="grid min-w-0 flex-1 grid-cols-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50/70 divide-x divide-slate-200 dark:border-slate-700 dark:bg-slate-900/40 dark:divide-slate-700 lg:max-w-[360px]">
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onInventory(e); }}
+                            className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/20"
+                            title={`${t('tab_inventory')} ${inventoryCountLabel}`}
+                            aria-label={`${t('tab_inventory')} ${inventoryCountLabel}`}
+                        >
+                            <ClipboardList className="h-4 w-4 shrink-0 text-slate-500" />
+                            <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold text-slate-600 dark:text-slate-300">{t('tab_inventory')}</span>
+                                {inventoryCount === undefined ? <CountPlaceholder /> : <span className="mt-0.5 block truncate text-xs font-bold text-slate-900 dark:text-slate-100">{inventoryCountLabel}</span>}
+                            </span>
+                        </button>
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onDisposalLog(e); }}
+                            className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-orange-50 hover:text-orange-700 dark:hover:bg-orange-950/20"
+                            title={`${t('cabinet_dispose_log_btn')} ${historyCountLabel}`}
+                            aria-label={`${t('cabinet_dispose_log_btn')} ${historyCountLabel}`}
+                        >
+                            <History className="h-4 w-4 shrink-0 text-slate-500" />
+                            <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                    <span className="sm:hidden">{t('cabinet_dispose_log_btn_short')}</span>
+                                    <span className="hidden sm:inline">{t('cabinet_dispose_log_btn')}</span>
+                                </span>
+                                {historyCount === undefined ? <CountPlaceholder /> : <span className="mt-0.5 block truncate text-xs font-bold text-slate-900 dark:text-slate-100">{historyCountLabel}</span>}
+                            </span>
+                        </button>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onManage(e); }}
+                        className={`hidden h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-bold text-white transition-colors lg:inline-flex ${
+                            isSelected
+                                ? 'bg-blue-600 shadow-sm shadow-blue-600/20 hover:bg-blue-700'
+                                : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white'
+                        }`}
+                        aria-label={t('cabinet_manage')}
+                    >
+                        {t('cabinet_manage')}
+                        <ArrowRight className="h-4 w-4" />
+                    </button>
+                </div>
             </div>
         </div>
     );

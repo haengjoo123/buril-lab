@@ -7,7 +7,6 @@ import {
   dayStart,
   eventSpan,
   exportICS,
-  importICS,
   mergeImported,
   occurrences,
   occurrencesTouching,
@@ -233,7 +232,7 @@ describe("ICS with whole-day events", () => {
     const { events, skipped } = readICS(ics, NEW_YORK);
     expect(skipped).toEqual([]);
     expect(events).toEqual([{ ...conference, until: undefined }]);
-    expect(importICS(ics)[0].allDay).toBe(true);
+    expect(readICS(ics).events[0].allDay).toBe(true);
   });
 
   it("round-trips a repeating whole-day event with its end date and excluded days", async () => {
@@ -505,7 +504,7 @@ describe("ICS import that takes what it can", () => {
     expect(reason("RRULE:FREQ=DAILY", "EXDATE:someday")).toBe("recurrence");
   });
 
-  it("finds nothing in a file without events, and keeps the strict reader strict", () => {
+  it("finds nothing in a file without events", () => {
     expect(readICS("")).toEqual({ events: [], skipped: [] });
     expect(readICS("not a calendar\nat all")).toEqual({
       events: [],
@@ -515,6 +514,5 @@ describe("ICS import that takes what it can", () => {
       events: [],
       skipped: [],
     });
-    expect(() => importICS(file)).toThrow("Unsupported recurrence rule");
   });
 });

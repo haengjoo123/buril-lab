@@ -1,7 +1,7 @@
-import { Suspense, useLayoutEffect, type ReactNode } from 'react'
+import { useLayoutEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
-import { ArrowLeft, BarChart3, Building2, Inbox, LayoutDashboard, Loader2, LogOut, UserCircle } from 'lucide-react'
+import { ArrowLeft, BarChart3, Building2, Inbox, LayoutDashboard, LogOut, UserCircle } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import logo from '../../assets/burillab_app_icon.png'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
@@ -61,14 +61,6 @@ function getDescriptionKey(section: OpsSection): string {
   if (section === 'centers') return 'ops_console_desc_centers'
   if (section === 'feedback') return 'ops_console_desc_feedback'
   return 'ops_console_desc_overview'
-}
-
-function OpsFallback() {
-  return (
-    <div className="flex min-h-[18rem] items-center justify-center">
-      <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
-    </div>
-  )
 }
 
 function renderSection(
@@ -258,9 +250,7 @@ export function OpsConsoleView({ userEmail, onSignOut, onExitToApp }: OpsConsole
           </nav>
 
           <main className="min-h-0 flex-1 overflow-y-auto bg-slate-50">
-            <Suspense fallback={<OpsFallback />}>
-              {renderSection(activeSection, navigate, consoleData)}
-            </Suspense>
+            {renderSection(activeSection, navigate, consoleData)}
           </main>
         </div>
       </div>

@@ -143,7 +143,7 @@ describe('cabinet async and placement safety', () => {
     });
 
     it('clears pending placement and drag state when returning to view mode', () => {
-        useFridgeStore.setState({ draggedItem: { id: 'item', originalShelfId: 'shelf', originalPosition: 30 }, focusedShelfId: 'shelf' });
+        useFridgeStore.setState({ draggedItem: { id: 'item' }, focusedShelfId: 'shelf' });
         useFridgeStore.getState().setMode('VIEW');
         expect(useFridgeStore.getState().draggedItem).toBeNull();
         expect(useFridgeStore.getState().focusedShelfId).toBeNull();

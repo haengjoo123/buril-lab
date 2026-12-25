@@ -50,6 +50,19 @@ export const ReagentDateFields: React.FC<ReagentDateFieldsProps> = ({
         onChange(next);
     };
 
+    const dateField = (key: 'expiry_date' | 'received_date' | 'opened_date', label: string) => (
+        <div className="flex flex-col gap-1.5">
+            <label className={labelClassName}>{label}</label>
+            <input
+                type="date"
+                value={value[key] || ''}
+                onChange={(event) => emit({ [key]: event.target.value })}
+                lang={i18n.language.startsWith('ko') ? 'ko' : 'en-US'}
+                className={inputClassName}
+            />
+        </div>
+    );
+
     return (
         <div className={`flex flex-col gap-3 ${className}`}>
             <div className="flex flex-col gap-1.5">
@@ -68,42 +81,11 @@ export const ReagentDateFields: React.FC<ReagentDateFieldsProps> = ({
             </div>
 
             <div className={columnsClassName}>
-                {dateVisible && (
-                    <div className="flex flex-col gap-1.5">
-                        <label className={labelClassName}>
-                            {manufacturerDateType === 'minimum_shelf_life'
-                                ? t('manufacturer_date_type_minimum_shelf_life')
-                                : t('manufacturer_date_type_expiry')}
-                        </label>
-                        <input
-                            type="date"
-                            value={value.expiry_date || ''}
-                            onChange={(event) => emit({ expiry_date: event.target.value })}
-                            lang={i18n.language.startsWith('ko') ? 'ko' : 'en-US'}
-                            className={inputClassName}
-                        />
-                    </div>
-                )}
-                <div className="flex flex-col gap-1.5">
-                    <label className={labelClassName}>{t('inventory_received_date')}</label>
-                    <input
-                        type="date"
-                        value={value.received_date || ''}
-                        onChange={(event) => emit({ received_date: event.target.value })}
-                        lang={i18n.language.startsWith('ko') ? 'ko' : 'en-US'}
-                        className={inputClassName}
-                    />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                    <label className={labelClassName}>{t('inventory_opened_date')}</label>
-                    <input
-                        type="date"
-                        value={value.opened_date || ''}
-                        onChange={(event) => emit({ opened_date: event.target.value })}
-                        lang={i18n.language.startsWith('ko') ? 'ko' : 'en-US'}
-                        className={inputClassName}
-                    />
-                </div>
+                {dateVisible && dateField('expiry_date', manufacturerDateType === 'minimum_shelf_life'
+                    ? t('manufacturer_date_type_minimum_shelf_life')
+                    : t('manufacturer_date_type_expiry'))}
+                {dateField('received_date', t('inventory_received_date'))}
+                {dateField('opened_date', t('inventory_opened_date'))}
             </div>
         </div>
     );

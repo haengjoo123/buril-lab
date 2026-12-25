@@ -14,6 +14,7 @@ import {
   useText,
   useToolData,
   Panel,
+  Field,
   Select,
   ErrorMessage,
   download,
@@ -23,6 +24,7 @@ import {
   StoredNumberField,
   ToolContext,
   calculate,
+  canvasPng,
   format,
   need,
   report,
@@ -258,19 +260,6 @@ function plateDiagram({ rows, cols, fields, view, scale, roles, scaleText }: Dia
   background.setAttribute("height", String(height));
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   return svg;
-}
-function TextField({ label, value, onChange, placeholder }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-}) {
-  return (
-    <label className="tool-field">
-      <span>{label}</span>
-      <input type="text" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
-    </label>
-  );
 }
 const wellOf = (target: EventTarget | null) =>
   target instanceof Element ? target.closest("[data-well]")?.getAttribute("data-well") ?? null : null;
@@ -615,7 +604,7 @@ export default function PlateTool() {
           60
         );
       });
-      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r));
+      const blob = await canvasPng(canvas);
       if (!blob) throw Error("Could not create the image");
       await download(blob, exportName("png"), "image/png");
       setError("");
@@ -782,9 +771,9 @@ export default function PlateTool() {
             </p>
           )}
           <div className="plate-editor-fields">
-            <TextField label={fieldName.sample} value={shown.sample} placeholder={undecided("sample") ? t("여러 값", "Mixed") : undefined} onChange={(sample) => edit("sample", sample)} />
-            <TextField label={fieldName.condition} value={shown.condition} placeholder={undecided("condition") ? t("여러 값", "Mixed") : undefined} onChange={(condition) => edit("condition", condition)} />
-            <TextField label={fieldName.replicate} value={shown.replicate} placeholder={undecided("replicate") ? t("여러 값", "Mixed") : undefined} onChange={(replicate) => edit("replicate", replicate)} />
+            <Field type="text" label={fieldName.sample} value={shown.sample} placeholder={undecided("sample") ? t("여러 값", "Mixed") : undefined} onChange={(sample) => edit("sample", sample)} />
+            <Field type="text" label={fieldName.condition} value={shown.condition} placeholder={undecided("condition") ? t("여러 값", "Mixed") : undefined} onChange={(condition) => edit("condition", condition)} />
+            <Field type="text" label={fieldName.replicate} value={shown.replicate} placeholder={undecided("replicate") ? t("여러 값", "Mixed") : undefined} onChange={(replicate) => edit("replicate", replicate)} />
             <fieldset className="tool-plate-x-fieldset">
               <legend>{fieldName.role}</legend>
               <div className="tool-plate-x-seg">
@@ -857,7 +846,7 @@ export default function PlateTool() {
               </section>
               <section>
                 <h3>{t("반복 번호", "Sample numbers")}</h3>
-                <TextField label={t("접두어", "Prefix")} value={fill.prefix} onChange={(prefix) => setFill({ ...fill, prefix })} />
+                <Field type="text" label={t("접두어", "Prefix")} value={fill.prefix} onChange={(prefix) => setFill({ ...fill, prefix })} />
                 <NumberField label={t("시작 번호", "First number")} value={fill.first} onChange={(first) => setFill({ ...fill, first })} />
                 <NumberField label={t("시료당 반복 수", "Replicates per sample")} value={fill.replicates} onChange={(replicates) => setFill({ ...fill, replicates })} />
                 <p className="tool-muted">

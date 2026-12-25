@@ -120,12 +120,6 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   },
 ]
 
-export function getMetricDefinition(id: MetricId): MetricDefinition {
-  const definition = METRIC_DEFINITIONS.find((entry) => entry.id === id)
-  if (!definition) throw new Error(`Unknown metric ${id}`)
-  return definition
-}
-
 export function metricsInGroup(group: MetricGroup): MetricDefinition[] {
   return METRIC_DEFINITIONS.filter((entry) => entry.group === group)
 }

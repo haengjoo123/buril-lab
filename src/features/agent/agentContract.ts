@@ -34,7 +34,6 @@ export type AgentStatusCapabilityId = (typeof AGENT_STATUS_CAPABILITY_IDS)[numbe
  * The planner is offered these only while the runtime switch is `actions`.
  */
 export const AGENT_ACTION_CAPABILITY_IDS = ['log_usage', 'register_item', 'request_purchase'] as const
-export type AgentActionCapabilityId = (typeof AGENT_ACTION_CAPABILITY_IDS)[number]
 
 /** Capabilities the planner may choose. A build declares the ones it can run. */
 export const AGENT_CAPABILITY_IDS = [
@@ -116,10 +115,6 @@ export interface AgentQueryResponse {
 export interface AgentModeResponse {
   schemaVersion: typeof AGENT_SCHEMA_VERSION
   mode: 'off' | AgentMode
-}
-
-export function isAgentCapabilityId(value: unknown): value is AgentCapabilityId {
-  return typeof value === 'string' && (AGENT_CAPABILITY_IDS as readonly string[]).includes(value)
 }
 
 export function isAgentStatusCapabilityId(value: unknown): value is AgentStatusCapabilityId {

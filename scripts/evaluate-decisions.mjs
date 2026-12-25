@@ -1,5 +1,4 @@
 import { writeFile, readFile } from 'node:fs/promises'
-import { createServer } from 'vite'
 import { decisionFixtures } from './decisions-fixtures.mjs'
 
 export function summarize(rows) {
@@ -46,6 +45,7 @@ async function main() {
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_SAFETY_HMAC_SECRET) throw new Error('Server OPENAI_API_KEY and OPENAI_SAFETY_HMAC_SECRET are required; no secret is printed.')
   const rates = ['--responses-input-per-million', '--responses-output-per-million', '--responses-cached-input-per-million'].map(flag => Number(args.includes(flag) ? value(flag) : NaN))
   if (!rates.every(rate => Number.isFinite(rate) && rate >= 0)) throw new Error('Supply verified Responses input/output/cached-input rates for cost accounting.')
+  const { createServer } = await import('vite')
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   const rows = []
   try {

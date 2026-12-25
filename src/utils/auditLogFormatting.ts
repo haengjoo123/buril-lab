@@ -138,23 +138,7 @@ const FIELD_ORDER = [
     'memo',
     'notes',
 ] as const;
-
-const HIDDEN_FIELDS = new Set([
-    'id',
-    'lab_id',
-    'user_id',
-    'created_at',
-    'updated_at',
-    'product_id',
-    'request_id',
-    'actor_user_id',
-    'entity_id',
-    'template',
-    'shelf_id',
-    'width',
-    'position',
-    'depth_position',
-]);
+const FIELD_ORDER_INDEX = new Map<string, number>(FIELD_ORDER.map((key, index) => [key, index]));
 
 const localeText = (locale: string, ko: string, en: string): string =>
     locale.startsWith('ko') ? ko : en;
@@ -189,7 +173,7 @@ const getCabinetActivityActionType = (
 
 const shouldHideField = (key: string, value: unknown): boolean => {
     // Only fields with a user-facing label belong in an activity history.
-    if (HIDDEN_FIELDS.has(key) || (!Object.hasOwn(FIELD_KEY, key) && !FIELD_ORDER.some((field) => field === key))) {
+    if (!Object.hasOwn(FIELD_KEY, key) && !FIELD_ORDER_INDEX.has(key)) {
         return true;
     }
 
@@ -197,7 +181,7 @@ const shouldHideField = (key: string, value: unknown): boolean => {
         return true;
     }
 
-    if ((key === 'cabinet_id' || key === 'storage_location_id' || key.endsWith('_id')) && typeof value === 'string' && isUuidLike(value)) {
+    if (key.endsWith('_id') && typeof value === 'string' && isUuidLike(value)) {
         return true;
     }
 
@@ -230,7 +214,7 @@ const formatActivityAction = (value: string, t: TFunction): string => {
     return t('audit_change_summary');
 };
 
-const formatArrayValue = (key: string, value: unknown[], t: TFunction, locale: string): string => {
+const formatArrayValue = (value: unknown[], t: TFunction): string => {
     if (value.length === 0) {
         return '-';
     }
@@ -249,10 +233,6 @@ const formatArrayValue = (key: string, value: unknown[], t: TFunction, locale: s
 
     if (simpleValues.length === value.length) {
         return simpleValues.join(', ');
-    }
-
-    if (key === 'chemicals') {
-        return localeText(locale, `\uD56D\uBAA9 ${value.length}\uAC1C`, `${value.length} items`);
     }
 
     return t('audit_complex_data');
@@ -404,7 +384,7 @@ export const formatAuditValue = (
             return translateLocationName(value, t);
         }
 
-        if ((key === 'cabinet_id' || key === 'storage_location_id' || key.endsWith('_id')) && isUuidLike(value)) {
+        if (key.endsWith('_id') && isUuidLike(value)) {
             return '-';
         }
 
@@ -419,7 +399,7 @@ export const formatAuditValue = (
                 .map((entry) => t(`audit_override_field_${entry}`, { defaultValue: t('common_unknown') }));
             return labels.length > 0 ? labels.join(', ') : '-';
         }
-        return formatArrayValue(key, value, t, locale);
+        return formatArrayValue(value, t);
     }
 
     const record = toRecord(value);
@@ -434,11 +414,9 @@ export const formatAuditValue = (
 };
 
 const sortAuditEntries = (entries: Array<[string, unknown]>): Array<[string, unknown]> => {
-    const orderMap = new Map<string, number>(FIELD_ORDER.map((key, index) => [key, index]));
-
     return [...entries].sort(([keyA], [keyB]) => {
-        const orderA = orderMap.get(keyA) ?? Number.MAX_SAFE_INTEGER;
-        const orderB = orderMap.get(keyB) ?? Number.MAX_SAFE_INTEGER;
+        const orderA = FIELD_ORDER_INDEX.get(keyA) ?? Number.MAX_SAFE_INTEGER;
+        const orderB = FIELD_ORDER_INDEX.get(keyB) ?? Number.MAX_SAFE_INTEGER;
         if (orderA !== orderB) {
             return orderA - orderB;
         }
