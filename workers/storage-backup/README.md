@@ -149,19 +149,24 @@ switch has been reviewed and deployed.
 
 The live account was upgraded to Workers Paid on 2026-08-26 after the dashboard
 showed the exact recurring base fee and usage terms. Both committed configs use
-`WORKERS_USAGE_PLAN=paid`, declare `WORKERS_SUBREQUEST_LIMIT=4000`, and set
-Wrangler `limits.subrequests=4000`. The runtime KV switch remains fail-closed and
+`WORKERS_USAGE_PLAN=paid`, declare `WORKERS_SUBREQUEST_LIMIT=6500`, and set
+Wrangler `limits.subrequests=6500`. The runtime KV switch remains fail-closed and
 OFF by default, so the paid profile alone does not start a backup.
 
 The static worst
-case is 3,751, including one same-origin HTTPS redirect per source request,
+case is 6,171, including one same-origin HTTPS redirect per source request,
 retry attempts, KV reads, Supabase calls, every R2 write and verification, and
 the bounded reference-based content collector, plus two reserved lock-release
 calls. Redirects are handled manually: only 301/302
 for GET or HEAD and 307/308 for any existing method may stay on the exact same
 origin and the same path (apart from trailing slashes), and a second redirect is
 rejected. A run supports at most 50 referenced photos per lab or personal owner,
-250 total source objects, 5 database pages, and 25 recursive Storage-list pages.
+500 total source objects, 6 database pages, and 6 Storage-list pages of 100
+objects each. The total includes replaced, cleared, and deleted photos that are
+still in the bucket. A larger source fails the run with `source_limit_exceeded`
+and keeps the last completed snapshot. Every cabinet has its own folder, so the
+Worker lists the bucket without folders through the Storage `list-v2` endpoint.
+The number of list requests then depends on the photos, not on the cabinets.
 The collector accepts at most 512 snapshot documents, 128 complete snapshots in
 the 30-day reference window, and 10,000 content bodies. It retains at most 100
 pending candidates and deletes at most 10 confirmed bodies in one run. The
@@ -174,6 +179,22 @@ documented CPU and wall-time boundaries are both 15 minutes; that is why this
 Worker stops normal work at 14 minutes and reserves cleanup capacity. Its
 [Wrangler configuration reference](https://developers.cloudflare.com/workers/wrangler/configuration/#limits)
 limits custom execution settings to the Standard Usage Model.
+
+Runs against the unit-test doubles make this many Supabase, KV, and R2 requests
+in total:
+
+| Cabinets with a photo | Every photo is new | No photo changed |
+|---|---|---|
+| 21 | 164 | 86 |
+| 100 | 640 | 246 |
+| 250 | 1,548 | 554 |
+| 500 | 3,060 | 1,066 |
+
+A month of daily snapshots adds about 85 requests. The unit tests move a
+simulated clock by 250 ms per request. At that speed, 250 new photos take about
+7 minutes and 500 new photos about 13 minutes, so both finish before the
+14-minute stop. If a slower run reaches the stop, the bodies it already stored
+stay in R2 and the next run does not upload them again.
 
 ## Snapshot contract
 
@@ -278,9 +299,15 @@ larger; any request or manifest naming that bucket is a failed acceptance run.
   introduced before automated source deletion.
 - Stop activation if current live billing evidence does not show Workers Paid.
   Do not treat the committed profile variable as billing evidence. After the
-  upgrade is separately approved and completed, make the reviewed 4000-limit
+  upgrade is separately approved and completed, make the reviewed 6500-limit
   config changes described above and repeat both Wrangler dry-runs before any
   Staging flag change.
+- Before the first production deploy that uses the `list-v2` listing, complete
+  one Staging backup with synthetic photos. On 2026-12-25 the Staging endpoint
+  accepted the Worker's exact list request, but the bucket was empty, so photo
+  entries and page cursors are not confirmed there yet. The Supabase client
+  marks this endpoint as experimental. If its response changes, the run fails
+  with `source_contract_invalid` and keeps the last completed snapshot.
 - Confirm the live R2 settings satisfy the
   policy contract in `r2-policy.expected.json`: required user lifecycle
   `expire-snapshots-31-days` applies only to `snapshots/`, deletes after 31

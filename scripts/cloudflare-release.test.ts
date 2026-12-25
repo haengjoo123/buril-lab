@@ -292,7 +292,7 @@ function storageBackupBindingsFixture(environment: 'staging' | 'production' = 's
     { name: 'SUPABASE_URL', text: production ? 'https://zafxzidbtbryiksemlwc.supabase.co' : 'https://qpgnomuqdcucjmxrunnw.supabase.co', type: 'plain_text' },
     { name: 'SOURCE_POINTER_MODE', text: 'private_path', type: 'plain_text' },
     { name: 'SOURCE_STORAGE_BUCKET', text: 'cabinets', type: 'plain_text' },
-    { name: 'WORKERS_SUBREQUEST_LIMIT', text: '4000', type: 'plain_text' },
+    { name: 'WORKERS_SUBREQUEST_LIMIT', text: '6500', type: 'plain_text' },
     { name: 'WORKERS_USAGE_PLAN', text: 'paid', type: 'plain_text' },
   ]
 }
@@ -322,7 +322,7 @@ function validStorageBackupSurfaceRaw(environment: 'staging' | 'production' = 's
         handlers: ['scheduled'],
         named_handlers: [],
         tail_consumers: [],
-        limits: { subrequests: 4000 },
+        limits: { subrequests: 6500 },
         placement_mode: null,
       },
     }),
@@ -2698,7 +2698,7 @@ describe('Prep 0 Cloudflare release controls', () => {
         handlers: ['scheduled'],
         named_handlers: [],
         tail_consumers: [],
-        limits: { subrequests: 4000 },
+        limits: { subrequests: 6500 },
         placement_mode: null,
         ...scriptOverrides,
       },
@@ -2722,8 +2722,8 @@ describe('Prep 0 Cloudflare release controls', () => {
     expect(() => verify({ named_handlers: ['admin'] })).toThrow(/unapproved execution surface/)
     expect(() => verify({ tail_consumers: [{ service: 'collector' }] })).toThrow(/unapproved execution surface/)
     expect(() => verify({ limits: {} })).toThrow(/missing or unapproved fields/)
-    expect(() => verify({ limits: { subrequests: 3999 } })).toThrow(/subrequest limit has drifted/)
-    expect(() => verify({ limits: { subrequests: 4000, cpu_ms: 1000 } }))
+    expect(() => verify({ limits: { subrequests: 6499 } })).toThrow(/subrequest limit has drifted/)
+    expect(() => verify({ limits: { subrequests: 6500, cpu_ms: 1000 } }))
       .toThrow(/missing or unapproved fields/)
     expect(() => verify({ placement_mode: 'smart' })).toThrow(/unapproved execution surface/)
   })

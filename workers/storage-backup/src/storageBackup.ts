@@ -200,25 +200,27 @@ export interface BackupLimits {
   maxGcDeletesPerRun: number
 }
 
+// maxStorageObjects counts every file in the bucket, including replaced or removed photos that are
+// not deleted yet. Six pages of 100 reach photo 501, so the photo limits bind before the page limits.
 export const STORAGE_BACKUP_LIMITS: Readonly<BackupLimits> = Object.freeze({
   dbPageSize: 100,
   storagePageSize: 100,
-  maxDbPages: 5,
-  maxStoragePages: 25,
+  maxDbPages: 6,
+  maxStoragePages: 6,
   maxStorageDepth: 8,
-  maxPointers: 250,
+  maxPointers: 500,
   maxPointersPerOwner: 50,
-  maxStorageObjects: 250,
+  maxStorageObjects: 500,
   maxJsonBytes: 1_048_576,
   maxObjectBytes: 20 * 1_048_576,
-  maxTotalBytes: 250 * 20 * 1_048_576,
+  maxTotalBytes: 500 * 20 * 1_048_576,
   requestTimeoutMs: 5_000,
   retryCount: 2,
   retryDelayMs: 150,
   lockTtlMs: 30 * 60_000,
   maxLockClockSkewMs: 60_000,
   maxRunDurationMs: 14 * 60_000,
-  maxSubrequests: 4_000,
+  maxSubrequests: 6_500,
   r2ListPageSize: 1_000,
   maxSnapshotListPages: 4,
   maxSnapshotDocuments: 512,
@@ -1028,6 +1030,13 @@ function validateStorageSegment(value: unknown): string {
   return value
 }
 
+function parseStoragePath(value: unknown, maximumDepth: number): string {
+  if (typeof value !== 'string') fail('source_contract_invalid')
+  const segments = value.split('/').map((segment) => validateStorageSegment(segment))
+  if (segments.length - 1 > maximumDepth) fail('source_limit_exceeded')
+  return value
+}
+
 function normalizeEtag(value: unknown): string {
   if (typeof value !== 'string' || value.length < 1 || value.length > 256) return ''
   const trimmed = value.trim().replace(/^W\//, '').replace(/^"|"$/g, '')
@@ -1058,66 +1067,55 @@ async function listStorageObjects(
   config: SourceConfig,
   dependencies: BackupDependencies,
 ): Promise<StorageObject[]> {
-  const endpoint = `${config.origin}/storage/v1/object/list/${SOURCE_BUCKET}`
-  const queue: Array<{ prefix: string; depth: number }> = [{ prefix: '', depth: 0 }]
-  const visitedPrefixes = new Set<string>()
-  const objectIds = new Set<string>()
-  const objectPaths = new Set<string>()
+  // Every cabinet has its own folder, so listing folder by folder costs a request per cabinet.
+  // The flat listing returns full paths, so the request count depends only on the photo count.
+  const endpoint = `${config.origin}/storage/v1/object/list-v2/${SOURCE_BUCKET}`
+  const ids = new Set<string>()
+  const paths = new Set<string>()
   const objects: StorageObject[] = []
-  let pageCount = 0
+  let cursor: string | undefined
 
-  while (queue.length > 0) {
-    const current = queue.shift()
-    if (!current || visitedPrefixes.has(current.prefix)) fail('source_contract_invalid')
-    visitedPrefixes.add(current.prefix)
-    const entryNames = new Set<string>()
-
-    for (let offset = 0; ; offset += dependencies.limits.storagePageSize) {
-      pageCount += 1
-      if (pageCount > dependencies.limits.maxStoragePages) fail('source_limit_exceeded')
-
-      const raw = await requestJson(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          prefix: current.prefix,
-          limit: dependencies.limits.storagePageSize,
-          offset,
-          sortBy: { column: 'name', order: 'asc' },
-        }),
-      }, config, dependencies)
-      if (!Array.isArray(raw) || raw.length > dependencies.limits.storagePageSize) {
-        fail('source_contract_invalid')
-      }
-
-      for (const item of raw) {
-        if (!isRecord(item)) fail('source_contract_invalid')
-        const name = validateStorageSegment(item.name)
-        if (entryNames.has(name)) fail('source_drift')
-        entryNames.add(name)
-        const fullPath = current.prefix ? `${current.prefix}/${name}` : name
-
-        if (item.id === null) {
-          if (current.depth >= dependencies.limits.maxStorageDepth) fail('source_limit_exceeded')
-          queue.push({ prefix: fullPath, depth: current.depth + 1 })
-          if (queue.length + visitedPrefixes.size > dependencies.limits.maxStorageObjects) {
-            fail('source_limit_exceeded')
-          }
-          continue
-        }
-
-        if (!isUuid(item.id)) fail('source_contract_invalid')
-        if (objectIds.has(item.id) || objectPaths.has(fullPath)) fail('source_drift')
-        objectIds.add(item.id)
-        objectPaths.add(fullPath)
-        objects.push(parseStorageObject(item, fullPath))
-        if (objects.length > dependencies.limits.maxStorageObjects) fail('source_limit_exceeded')
-      }
-
-      if (raw.length < dependencies.limits.storagePageSize) break
+  for (let page = 0; page < dependencies.limits.maxStoragePages; page += 1) {
+    const raw = await requestJson(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({
+        with_delimiter: false,
+        limit: dependencies.limits.storagePageSize,
+        sortBy: { column: 'name', order: 'asc' },
+        cursor,
+      }),
+    }, config, dependencies)
+    if (
+      !isRecord(raw)
+      || !Array.isArray(raw.objects)
+      || raw.objects.length > dependencies.limits.storagePageSize
+      || !Array.isArray(raw.folders)
+      || raw.folders.length > 0
+    ) {
+      fail('source_contract_invalid')
     }
+
+    for (const item of raw.objects) {
+      if (!isRecord(item)) fail('source_contract_invalid')
+      const object = parseStorageObject(item, parseStoragePath(item.name, dependencies.limits.maxStorageDepth))
+      if (ids.has(object.id) || paths.has(object.path)) fail('source_drift')
+      ids.add(object.id)
+      paths.add(object.path)
+      objects.push(object)
+      if (objects.length > dependencies.limits.maxStorageObjects) fail('source_limit_exceeded')
+    }
+
+    if (raw.hasNext === false && !raw.nextCursor) {
+      return objects.sort((left, right) => left.path.localeCompare(right.path, 'en'))
+    }
+    // An unclear end of the listing must fail. Guessing could leave photos out of the backup.
+    if (raw.hasNext !== true || typeof raw.nextCursor !== 'string' || !raw.nextCursor) {
+      fail('source_contract_invalid')
+    }
+    cursor = raw.nextCursor
   }
 
-  return objects.sort((left, right) => left.path.localeCompare(right.path, 'en'))
+  fail('source_limit_exceeded')
 }
 
 function pointerFingerprint(rows: CabinetPointer[]): string {
