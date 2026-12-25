@@ -158,6 +158,38 @@ describe("calendar days", () => {
     ]);
   });
 
+  it.each(["daily", "weekly", "monthly"] as const)(
+    "finds a %s event once when a wrong year makes it outlast its repeats",
+    (repeat) => {
+      const from = new Date("2026-10-31T00:00:00.000Z"),
+        to = new Date("2026-12-14T00:00:00.000Z");
+      // Years left behind by typing 2026, and a mistyped one.
+      for (const year of ["0002", "0020", "0202", "1926"])
+        expect(
+          occurrencesTouching(
+            timed(`${year}-11-27T05:00:00.000Z`, "2026-11-27T06:00:00.000Z", {
+              repeat,
+            }),
+            from,
+            to
+          )
+        ).toHaveLength(1);
+    }
+  );
+
+  it("still finds every repeat of an event that overlaps the next ones", () => {
+    const month = timed("2026-11-01T00:00:00.000Z", "2026-12-02T00:00:00.000Z", {
+      repeat: "daily",
+    });
+    expect(
+      occurrencesTouching(
+        month,
+        new Date("2027-01-10T00:00:00.000Z"),
+        new Date("2027-01-10T12:00:00.000Z")
+      )
+    ).toHaveLength(31);
+  });
+
   it("moves a whole-day event's midnights with its timezone and keeps its dates", () => {
     const event = wholeDays("2026-11-27", "2026-11-28", SEOUL, {
       repeat: "weekly",

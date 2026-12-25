@@ -218,6 +218,11 @@ export async function recordSearchAction(input: RecordSearchActionInput): Promis
   }
 }
 
+/** Forgets the last search, so that the next one is not linked to it. */
+export function clearSearchAnalyticsSession(): void {
+  removeStored(SESSION_KEY)
+}
+
 export function hasGuestSearchAnalytics(): boolean {
   return Boolean(readJson<GuestIdentity>(GUEST_IDENTITY_KEY)?.subjectId)
 }

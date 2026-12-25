@@ -53,13 +53,16 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
                 .limit(limit)
             : null;
 
+        // Quoted, because names such as "1,4-dioxane" and "copper(II)" contain
+        // characters that would otherwise end the value inside or=(...).
+        const pattern = `"%${searchTerm.replace(/["\\]/g, '\\$&')}%"`;
+        const nameOrBrand = `product_name.ilike.${pattern},brand.ilike.${pattern}`;
+
         // Build product query
         let queryBuilder = supabase.from('products').select('*', { count: 'exact' });
 
         // Search condition
-        queryBuilder = queryBuilder.or(
-            `product_name.ilike.%${searchTerm}%,brand.ilike.%${searchTerm}%`
-        );
+        queryBuilder = queryBuilder.or(nameOrBrand);
 
         // Brand filter
         if (brandFilter && brandFilter !== 'all') {
@@ -90,9 +93,7 @@ export async function searchMediaProductsAdvanced(options: SearchOptions): Promi
         // Build separate query to get ALL brands matching the search term
         // This ensures the filter dropdown shows all relevant brands, not just those in the current page
         let brandQuery = supabase.from('products').select('brand');
-        brandQuery = brandQuery.or(
-            `product_name.ilike.%${searchTerm}%,brand.ilike.%${searchTerm}%`
-        );
+        brandQuery = brandQuery.or(nameOrBrand);
         brandQuery = brandQuery.not('brand', 'is', null);
         // We do NOT apply the brandFilter or limit to this query
 
