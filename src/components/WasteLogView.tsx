@@ -1,6 +1,7 @@
 ﻿/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import {
+    fetchAllWasteLogs,
     fetchWasteLogById,
     fetchWasteLogItemsV2,
     fetchWasteLogs,
@@ -1338,16 +1339,13 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
             customExportStartDate,
             customExportEndDate
         );
-        const result = await fetchWasteLogs(5000, 0, {
+        return fetchAllWasteLogs({
             search: searchQuery || undefined,
             sortBy,
             sortOrder,
             createdAfter: filters.createdAfter,
             createdBefore: filters.createdBefore,
-            withCount: false,
         });
-
-        return result.logs;
     }, [customExportEndDate, customExportStartDate, searchQuery, sortBy, sortOrder]);
 
     const handleExportExcel = async (scope: ExportScope) => {
@@ -1382,7 +1380,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
     const handleExportPDF = async (scope: ExportScope) => {
         setIsExporting(true);
         try {
-            const html2pdf = (await import('html2pdf.js')).default;
+            const { saveTablePdf } = await import('../utils/tablePdf');
             const allLogs = await fetchLogsForExport(scope);
 
             const container = document.createElement('div');
@@ -1431,7 +1429,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 jsPDF: { unit: 'mm' as const, format: 'a4' as const, orientation: 'landscape' as const }
             };
 
-            await html2pdf().set(opt).from(container).save();
+            await saveTablePdf(container, opt);
         } catch (e) {
             console.error(e);
             setError(t('dispose_error'));

@@ -275,21 +275,19 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
             return acc;
         }, {});
 
+        // Counted by the database: a response never holds more than 1,000 rows, too few to count them here.
+        const countPerCabinet = async (table: 'cabinet_items' | 'cabinet_activity_logs') => {
+            const query = supabase.from('cabinets').select(`id, rows:${table}(count)`);
+            const { data, error } = await (currentLabId ? query.eq('lab_id', currentLabId) : query.is('lab_id', null));
+            if (error) throw error;
+            return data as unknown as { id: string; rows: { count: number }[] }[];
+        };
+
         // The two counts are independent: load them together, each with its own failure handling.
         const loadInventoryCounts = async () => {
             try {
-                const { data, error } = await supabase
-                    .from('cabinet_items')
-                    .select('cabinet_id')
-                    .in('cabinet_id', cabinetIds);
-
-                if (error) throw error;
-
-                (data || []).forEach((row) => {
-                    const cabinetId = row.cabinet_id;
-                    if (cabinetId && nextStats[cabinetId]) {
-                        nextStats[cabinetId].inventoryCount += 1;
-                    }
+                (await countPerCabinet('cabinet_items')).forEach(({ id, rows }) => {
+                    if (nextStats[id]) nextStats[id].inventoryCount = rows[0].count;
                 });
             } catch (err) {
                 console.error('Failed to load cabinet inventory counts:', err);
@@ -298,18 +296,8 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
 
         const loadHistoryCounts = async () => {
             try {
-                const { data, error } = await supabase
-                    .from('cabinet_activity_logs')
-                    .select('cabinet_id')
-                    .in('cabinet_id', cabinetIds);
-
-                if (error) throw error;
-
-                (data || []).forEach((row) => {
-                    const cabinetId = row.cabinet_id;
-                    if (cabinetId && nextStats[cabinetId]) {
-                        nextStats[cabinetId].historyCount += 1;
-                    }
+                (await countPerCabinet('cabinet_activity_logs')).forEach(({ id, rows }) => {
+                    if (nextStats[id]) nextStats[id].historyCount = rows[0].count;
                 });
             } catch (err) {
                 console.error('Failed to load cabinet history counts:', err);
