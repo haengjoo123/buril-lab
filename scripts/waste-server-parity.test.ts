@@ -14,10 +14,11 @@ const rows = JSON.parse(readFileSync(path.join(dataDirectory, 'materials.json'),
 const scenarios = JSON.parse(
     readFileSync(path.join(dataDirectory, 'concentration-scenarios.json'), 'utf8'),
 ) as GoldenConcentrationScenario[];
+const cases = buildServerParityCases(rows, scenarios);
 
 describe('client/server waste analyzer parity fixture', () => {
     it('keeps the generated pgTAP parity test in step with the client analyzer', () => {
-        const expected = renderServerParityPgTap(buildServerParityCases(rows, scenarios));
+        const expected = renderServerParityPgTap(cases);
         if (process.env.WASTE_SERVER_PARITY_WRITE === '1') {
             writeFileSync(pgTapPath, expected, 'utf8');
         }
@@ -28,7 +29,6 @@ describe('client/server waste analyzer parity fixture', () => {
     });
 
     it('covers every golden row and concentration scenario', () => {
-        const cases = buildServerParityCases(rows, scenarios);
         expect(cases).toHaveLength(rows.length + scenarios.length);
         expect(new Set(cases.map(({ id }) => id)).size).toBe(cases.length);
     });

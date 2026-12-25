@@ -4,7 +4,7 @@ import { hazardRegisterCopy } from './copy';
 
 const item = (overrides: Partial<RegisterItem>): RegisterItem => ({
     name: 'Acetone', casNumber: '67-64-1', brand: 'Daejung', quantity: 1, capacity: '1 L', location: 'Cabinet A',
-    expiryDate: null, ghs: { hCodes: ['H319', 'H225', 'H225'], signalWord: 'Danger', pictograms: ['GHS07', 'GHS02'], classified: true },
+    expiryDate: null, ghs: { hCodes: ['H319', 'H225', 'H225'], signalWord: 'Danger', pictograms: ['GHS07', 'GHS02'] },
     hazardGroups: ['인화성'], hasSds: false, ...overrides,
 });
 
@@ -32,7 +32,7 @@ describe('prior hazard analysis list', () => {
     it('flags rows a person still has to check', () => {
         const rows = buildRegisterRows([
             item({ name: 'Unknown mixture', casNumber: null, ghs: null }),
-            item({ name: 'Water', casNumber: '7732-18-5', ghs: { hCodes: [], pictograms: [], classified: false } }),
+            item({ name: 'Water', casNumber: '7732-18-5', ghs: { hCodes: [], pictograms: [] } }),
             item({ name: 'Ethanol', casNumber: '64-17-5', ghs: null }),
         ], copy.row);
         expect(rows.map((row) => [row.name, row.ghsStatus])).toEqual([
@@ -44,7 +44,7 @@ describe('prior hazard analysis list', () => {
 
     it('keeps English statements as bare codes and leaves the manual columns to the lab', () => {
         const en = hazardRegisterCopy('en');
-        const [row] = buildRegisterRows([item({ ghs: { hCodes: ['H225'], signalWord: 'Warning', pictograms: [], classified: true } })], en.row);
+        const [row] = buildRegisterRows([item({ ghs: { hCodes: ['H225'], signalWord: 'Warning', pictograms: [] } })], en.row);
         expect(row).toMatchObject({ hazardStatements: 'H225', signalWord: 'Warning' });
         expect(en.sheet.headers).toHaveLength(13);
         expect(copy.sheet.manualHeaders.length).toBeGreaterThan(0);

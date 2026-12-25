@@ -119,8 +119,6 @@ export function buildVoiceUiAction(
         type: 'show_storage_location',
       }
     }
-
-    return { type: 'none' }
   }
 
   return { type: 'none' }

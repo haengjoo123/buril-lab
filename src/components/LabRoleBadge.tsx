@@ -10,10 +10,10 @@ const ROLE_TONE: Record<string, string> = {
 const DEFAULT_TONE = 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
 
 /** The single member-role badge used by lab management and the member panel. */
-export const LabRoleBadge: React.FC<{ role: string; className?: string }> = ({ role, className }) => {
+export const LabRoleBadge: React.FC<{ role: string }> = ({ role }) => {
     const { t } = useTranslation();
     return (
-        <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_TONE[role] ?? DEFAULT_TONE} ${className ?? ''}`}>
+        <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_TONE[role] ?? DEFAULT_TONE}`}>
             {t(`member_role_${role}`, { defaultValue: role })}
         </span>
     );

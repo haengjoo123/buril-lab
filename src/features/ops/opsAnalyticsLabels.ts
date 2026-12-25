@@ -1,6 +1,7 @@
 import i18n from '../../locales/i18n'
 import type { AnalyticsReviewType, AnalyticsSummary } from '../../services/opsAnalyticsService'
 import type { HandlingAction, WasteHazardFlag, WasteMatrix, WasteStreamCode } from '../../types'
+import { DAY_MS, kstDateString } from '../../utils/kstDate'
 
 export type OpsAnalyticsLabelMap = Readonly<Record<string, string>>
 
@@ -128,13 +129,9 @@ export function ingestionFailureStatus(ratePercent: number | undefined): Ingesti
   return ratePercent < INGESTION_FAILURE_BASELINE_PERCENT ? 'normal' : 'attention'
 }
 
-const DAY_MS = 86_400_000
-// Asia/Seoul is a fixed UTC+9 offset (no daylight saving time since 1988).
-const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1_000
-
 /** Calendar date (YYYY-MM-DD) in Asia/Seoul, the day boundary the analytics SQL groups by. */
 export function seoulDateString(date: Date): string {
-  return new Date(date.getTime() + SEOUL_OFFSET_MS).toISOString().slice(0, 10)
+  return kstDateString(date.getTime())
 }
 
 export type DailyTrendPoint = AnalyticsSummary['dailyTrend'][number]

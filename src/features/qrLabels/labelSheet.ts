@@ -1,5 +1,4 @@
 import { buildQrLink, spaceFor } from './qrPayload';
-import { qrSvgDataUrl } from './qrSvg';
 
 /**
  * A4 sheet of 21 labels (3 columns x 7 rows, 63.5 x 38.1 mm), the layout of
@@ -35,7 +34,6 @@ export interface LabelCell {
 export interface LabelSheetModel {
     pages: Array<Array<LabelCell | null>>;
     fileName: string;
-    labelCount: number;
 }
 
 const clip = (value: string, max: number): string => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
@@ -69,7 +67,7 @@ export function buildLabelSheetModel(
     }
     const date = options.printedAt ?? new Date();
     const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
-    return { pages, fileName: `buril-qr-labels-${stamp}.pdf`, labelCount: items.length };
+    return { pages, fileName: `buril-qr-labels-${stamp}.pdf` };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, style: Partial<CSSStyleDeclaration>, text?: string): HTMLElementTagNameMap[K] {
@@ -80,7 +78,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, style: Partial<CSSSty
 }
 
 /** Builds one element per A4 page with text nodes only, so item text cannot inject markup. */
-export function renderLabelSheetPages(model: LabelSheetModel): HTMLElement[] {
+export function renderLabelSheetPages(model: LabelSheetModel, qrImageUrl: (link: string) => string): HTMLElement[] {
     return model.pages.map((page, pageIndex) => {
         const sheet = el('div', {
             position: 'relative',
@@ -109,7 +107,7 @@ export function renderLabelSheetPages(model: LabelSheetModel): HTMLElement[] {
                 alignItems: 'center',
             });
             const image = el('img', { width: '27mm', height: '27mm', flexShrink: '0' });
-            image.src = qrSvgDataUrl(cell.link, { sizePx: 160 });
+            image.src = qrImageUrl(cell.link);
             image.alt = '';
             const text = el('div', { minWidth: '0', display: 'flex', flexDirection: 'column', gap: '1mm' });
             text.appendChild(el('p', {
@@ -128,10 +126,10 @@ export function renderLabelSheetPages(model: LabelSheetModel): HTMLElement[] {
 }
 
 export async function downloadLabelSheetPdf(model: LabelSheetModel): Promise<void> {
-    const html2pdf = (await import('html2pdf.js')).default;
+    const [{ default: html2pdf }, { qrSvgDataUrl }] = await Promise.all([import('html2pdf.js'), import('./qrSvg')]);
     const host = document.createElement('div');
     Object.assign(host.style, { position: 'fixed', left: '-10000px', top: '0', background: '#ffffff' });
-    renderLabelSheetPages(model).forEach((page) => host.appendChild(page));
+    renderLabelSheetPages(model, (link) => qrSvgDataUrl(link, { sizePx: 160 })).forEach((page) => host.appendChild(page));
     document.body.appendChild(host);
     try {
         // html2pdf supports pagebreak at runtime; its bundled types omit it.

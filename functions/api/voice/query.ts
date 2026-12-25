@@ -1,5 +1,5 @@
 import type { DecisionContext } from '../ai/_decisions'
-import { createClient } from '@supabase/supabase-js'
+import { createUserClient } from '../_shared/supabase'
 import { internalErrorResponse } from '../_shared/json'
 import { readLimitedJson, RequestBodyError, requestBodyErrorResponse } from '../_shared/requestBody'
 import { z } from 'zod'
@@ -17,7 +17,6 @@ import {
   type VoiceFailureReason,
   type VoiceLanguage,
   type VoiceMatch,
-  type VoiceMatchSource,
   type VoiceQueryRequest,
   type VoiceQueryResponse,
 } from '../../../src/utils/voiceAgent'
@@ -34,10 +33,11 @@ import {
   buildAliasMap,
   buildAliasUpsertRows,
   generateAliasesForMatch,
-  getMatchKeyForAlias,
+  getMatchKey,
   resolveCandidateWithOpenAI,
   type ReagentAliasRow,
 } from './_reagentAliases'
+import { VOICE_CANDIDATE_MIN_CONFIDENCE } from '../ai/_choiceResponses'
 import {
   createSafetyIdentifier,
   isOpenAIResponsesConfigured,
@@ -112,9 +112,7 @@ const MAX_QUERY_LENGTH = 200
 export const VOICE_INTENT_MAX_OUTPUT_TOKENS = 600
 const MATCH_LIMIT = 200
 const AMBIGUITY_SCORE_WINDOW = 15
-const VALID_INTENTS: VoiceAgentIntent[] = ['location', 'expiration', 'remaining', 'disposal']
 const MAX_QUERY_ALIASES = 6
-const CANDIDATE_ALIAS_CONFIDENCE_THRESHOLD = 0.72
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const DISPOSAL_SAFETY_PATTERNS = [
   /폐(?:기|액|시약)|버리|처리(?:법|방법|해|하)|혼합|섞|희석|묽게|중화|배수구|싱크대?|하수|폐액통|폐기통/i,
@@ -161,11 +159,6 @@ const INTENT_HINTS: Array<{ intent: VoiceAgentIntent; patterns: RegExp[] }> = [
     ],
   },
 ]
-const MANUAL_QUERY_ALIASES: Record<string, string[]> = {
-  '글루코즈': ['glucose', 'd-glucose', 'dextrose', '포도당', 'glucos'],
-  '글루코스': ['glucose', 'd-glucose', 'dextrose', '포도당', 'glucos'],
-  '포도당': ['glucose', 'd-glucose', 'dextrose', '글루코즈', '글루코스'],
-}
 
 const intentExtractionSchema = z.object({
   intent: z.enum(['location', 'expiration', 'remaining', 'disposal']),
@@ -181,56 +174,22 @@ function getRelationRow<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-function dedupeLookupTerms(values: Array<string | null | undefined>): string[] {
-  return dedupeAliasTerms(values)
-}
-
-function getManualQueryAliases(value: string): string[] {
-  void MANUAL_QUERY_ALIASES
-  void value
-  return []
-}
-
 function buildQueryVariants(extracted: IntentExtraction, rawInput: string): string[] {
-  return dedupeLookupTerms([
-    ...buildVoiceLookupVariants({
-      rawInput,
-      reagentQuery: extracted.reagentQuery,
-      queryAliases: extracted.queryAliases,
-      intent: extracted.intent,
-      limit: MAX_QUERY_ALIASES + 2,
-    }),
-    ...getManualQueryAliases(rawInput),
-  ]).slice(0, MAX_QUERY_ALIASES + 2)
-}
-
-function resolveSupabaseUrl(env: VoiceQueryEnv): string | null {
-  return env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim() || null
-}
-
-function resolveSupabaseAnonKey(env: VoiceQueryEnv): string | null {
-  return env.SUPABASE_ANON_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim() || null
+  return buildVoiceLookupVariants({
+    rawInput,
+    reagentQuery: extracted.reagentQuery,
+    queryAliases: extracted.queryAliases,
+    intent: extracted.intent,
+    limit: MAX_QUERY_ALIASES + 2,
+  })
 }
 
 function createSupabaseUserClient(env: VoiceQueryEnv, authHeader: string) {
-  const url = resolveSupabaseUrl(env)
-  const anonKey = resolveSupabaseAnonKey(env)
-
-  if (!url || !anonKey) {
+  const client = createUserClient(env, authHeader)
+  if (!client) {
     throw new Error('Supabase server environment variables are not configured.')
   }
-
-  return createClient(url, anonKey, {
-    global: {
-      headers: {
-        Authorization: authHeader,
-      },
-    },
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
+  return client
 }
 
 export function isDisposalSafetyQuery(input: string): boolean {
@@ -321,21 +280,14 @@ async function extractIntent(
       schemaName: 'voice_intent',
     })
     const extracted = response.data
-    const initialIntent = VALID_INTENTS.includes(extracted.intent as VoiceAgentIntent)
-      ? (extracted.intent as VoiceAgentIntent)
-      : 'location'
-    const intent = refineExtractedIntent(input, initialIntent)
+    const intent = refineExtractedIntent(input, extracted.intent)
     const reagentQuery = sanitizeVoiceReagentQuery(extracted.reagentQuery?.trim() || input.trim(), intent)
       || sanitizeVoiceReagentQuery(input, intent)
       || input.trim()
-    const language = extracted.language === 'en' ? 'en' : 'ko'
+    const language = extracted.language
     const queryAliases = dedupeAliasTerms(
-      (Array.isArray(extracted.queryAliases) ? extracted.queryAliases : [])
-        .map((value) => sanitizeVoiceReagentQuery(value, intent)),
+      extracted.queryAliases.map((value) => sanitizeVoiceReagentQuery(value, intent)),
     ).slice(0, MAX_QUERY_ALIASES)
-    const confidence = typeof extracted.confidence === 'number'
-      ? Math.max(0, Math.min(1, extracted.confidence))
-      : 0.5
 
     return {
       intent,
@@ -343,7 +295,7 @@ async function extractIntent(
       queryAliases,
       casNumber: normalizeCasNumber(extracted.casNumber) || undefined,
       language,
-      confidence,
+      confidence: extracted.confidence,
     }
   } catch (error) {
     console.warn('[voice/query] intent extraction fallback:', summarizeOpenAIError(error))
@@ -432,36 +384,27 @@ export function filterVoiceMatchesToLab(matches: VoiceMatch[], labId: string): V
   return matches.filter((match) => match.labId === labId)
 }
 
-function buildCandidateTerms(match: VoiceMatch, aliasMap: Map<string, string[]>): string[] {
-  return dedupeAliasTerms([
-    match.name,
-    ...(aliasMap.get(getMatchKeyForAlias(match)) || []),
-  ])
-}
-
 function scoreMatch(
   match: VoiceMatch,
-  reagentQueries: string[],
-  casNumber: string | undefined,
+  queries: Array<{ lookup: string; compact: string }>,
+  compactCas: string | undefined,
   contextCabinetId: string | undefined,
   aliasMap: Map<string, string[]>,
 ): ScoredMatch | null {
-  const normalizedProduct = normalizeCompactToken(match.productNumber)
   const normalizedCas = normalizeCompactToken(match.casNumber)
-  const candidateTerms = buildCandidateTerms(match, aliasMap)
-  const normalizedCandidateTerms = candidateTerms.map((term) => normalizeVoiceLookupText(term))
 
   let score = 0
   let matchedBy: VoiceMatch['matchedBy'] | null = null
 
-  if (casNumber && normalizedCas && normalizedCas === normalizeCompactToken(casNumber)) {
+  if (normalizedCas && normalizedCas === compactCas) {
     score = 1000
     matchedBy = 'cas'
   } else {
-    for (const reagentQuery of reagentQueries) {
-      const normalizedQuery = normalizeVoiceLookupText(reagentQuery)
-      const compactQuery = normalizeCompactToken(reagentQuery)
+    const normalizedProduct = normalizeCompactToken(match.productNumber)
+    const normalizedCandidateTerms = [match.name, ...(aliasMap.get(getMatchKey(match)) || [])]
+      .map((term) => normalizeVoiceLookupText(term))
 
+    for (const { lookup: normalizedQuery, compact: compactQuery } of queries) {
       if (
         normalizedQuery &&
         normalizedCandidateTerms.some((candidate) => candidate && candidate === normalizedQuery)
@@ -532,8 +475,14 @@ function selectMatches(
   contextCabinetId: string | undefined,
   aliasMap: Map<string, string[]>,
 ): ScoredMatch[] {
+  const queries = reagentQueries.map((query) => ({
+    lookup: normalizeVoiceLookupText(query),
+    compact: normalizeCompactToken(query),
+  }))
+  const compactCas = casNumber ? normalizeCompactToken(casNumber) : undefined
+
   return matches
-    .map((match) => scoreMatch(match, reagentQueries, casNumber, contextCabinetId, aliasMap))
+    .map((match) => scoreMatch(match, queries, compactCas, contextCabinetId, aliasMap))
     .filter((value): value is ScoredMatch => value !== null)
     .sort((left, right) => right.score - left.score)
 }
@@ -558,6 +507,21 @@ function buildClarification(
   }
 }
 
+function buildClarificationResponse(
+  extracted: IntentExtraction,
+  clarification: VoiceClarification,
+): VoiceQueryResponse {
+  return {
+    resolvedText: extracted.reagentQuery,
+    intent: extracted.intent,
+    answerText: clarification.message,
+    speech: { mode: 'none', text: clarification.message },
+    match: null,
+    uiAction: { type: 'clarify' },
+    clarification,
+  }
+}
+
 async function insertFeedback(
   supabase: ReturnType<typeof createSupabaseUserClient>,
   labId: string,
@@ -566,9 +530,6 @@ async function insertFeedback(
     normalizedQuery?: string
     intent?: VoiceAgentIntent
     failureReason: VoiceFailureReason
-    correctionText?: string
-    selectedMatchSource?: VoiceMatchSource
-    selectedMatchId?: string
     metadata?: Record<string, unknown>
   },
 ) {
@@ -577,9 +538,6 @@ async function insertFeedback(
     normalized_query: payload.normalizedQuery || null,
     intent: payload.intent || null,
     failure_reason: payload.failureReason,
-    correction_text: payload.correctionText || null,
-    selected_match_source: payload.selectedMatchSource || null,
-    selected_match_id: payload.selectedMatchId || null,
     metadata: payload.metadata || {},
     lab_id: labId,
   })
@@ -593,9 +551,12 @@ async function persistAliases(
   supabase: ReturnType<typeof createSupabaseUserClient>,
   match: VoiceMatch,
   aliases: string[],
+  storedKeys: ReadonlySet<string>,
   metadata?: Record<string, unknown>,
 ) {
+  // Stored names would only hit ON CONFLICT DO NOTHING, so they are not sent again.
   const rows = buildAliasUpsertRows(match, aliases, metadata)
+    .filter((row) => !storedKeys.has(row.normalized_alias))
   if (rows.length === 0) {
     return
   }
@@ -621,11 +582,11 @@ function buildRemainingAnswer(match: VoiceMatch, language: VoiceLanguage): strin
   return `For ${match.name}, ${remainingSpeech}`
 }
 
-async function buildAnswerText(
+function buildAnswerText(
   intent: VoiceAgentIntent,
   match: VoiceMatch,
   language: VoiceLanguage,
-): Promise<string> {
+): string {
   if (intent === 'location') {
     return buildLocationSummary(match, language)
   }
@@ -732,7 +693,7 @@ export const onRequestPost = async (context: {
       rawText,
       body.context?.language,
     )
-    const language = body.context?.language || extracted.language || detectVoiceLanguage(rawText)
+    const language = body.context?.language || extracted.language
 
     // A model may classify an indirect phrase as disposal even when the
     // deterministic pre-filter did not. Stop before any inventory query.
@@ -813,12 +774,13 @@ export const onRequestPost = async (context: {
       ...((cabinetItemsResult.data || []) as CabinetItemRow[]).map(mapCabinetItem),
       ...((inventoryResult.data || []) as InventoryRow[]).map(mapInventoryRow),
     ]), labId)
+    const aliasRows = (aliasRowsResult.data || []) as ReagentAliasRow[]
     const aliasMap = buildAliasMap(
       allMatches,
-      (aliasRowsResult.data || []) as ReagentAliasRow[],
+      aliasRows,
     )
 
-    let scoredMatches = selectMatches(
+    const scoredMatches = selectMatches(
       allMatches,
       queryVariants,
       extracted.casNumber,
@@ -844,10 +806,10 @@ export const onRequestPost = async (context: {
 
       if (
         candidateResolution?.candidateId &&
-        (candidateResolution.decisionAccepted || candidateResolution.confidence >= CANDIDATE_ALIAS_CONFIDENCE_THRESHOLD)
+        (candidateResolution.decisionAccepted || candidateResolution.confidence >= VOICE_CANDIDATE_MIN_CONFIDENCE)
       ) {
         const resolvedMatch = allMatches.find(
-          (match) => getMatchKeyForAlias(match) === candidateResolution.candidateId,
+          (match) => getMatchKey(match) === candidateResolution.candidateId,
         )
 
         if (resolvedMatch) {
@@ -857,17 +819,13 @@ export const onRequestPost = async (context: {
             ...candidateResolution.queryAliases,
           ]).slice(0, MAX_QUERY_ALIASES + 4)
 
-          scoredMatches = selectMatches(
-            allMatches,
+          topMatch = selectMatches(
+            [resolvedMatch],
             queryVariants,
             extracted.casNumber,
             body.context?.cabinetId,
             aliasMap,
-          )
-
-          topMatch = scoredMatches.find(
-            ({ match }) => getMatchKeyForAlias(match) === candidateResolution.candidateId,
-          ) || {
+          )[0] || {
             score: 920,
             match: {
               ...resolvedMatch,
@@ -897,20 +855,7 @@ export const onRequestPost = async (context: {
         },
       }))
 
-      const response: VoiceQueryResponse = {
-        resolvedText: extracted.reagentQuery,
-        intent: extracted.intent,
-        answerText: clarification.message,
-        speech: {
-          mode: 'none',
-          text: clarification.message,
-        },
-        match: null,
-        uiAction: { type: 'clarify' },
-        clarification,
-      }
-
-      return json(response)
+      return json(buildClarificationResponse(extracted, clarification))
     }
 
     if (closeMatches.length > 1) {
@@ -941,24 +886,11 @@ export const onRequestPost = async (context: {
         },
       }))
 
-      const response: VoiceQueryResponse = {
-        resolvedText: extracted.reagentQuery,
-        intent: extracted.intent,
-        answerText: clarification.message,
-        speech: {
-          mode: 'none',
-          text: clarification.message,
-        },
-        match: null,
-        uiAction: { type: 'clarify' },
-        clarification,
-      }
-
-      return json(response)
+      return json(buildClarificationResponse(extracted, clarification))
     }
 
     const chosenMatch = topMatch.match
-    const existingAliases = aliasMap.get(getMatchKeyForAlias(chosenMatch)) || []
+    const existingAliases = aliasMap.get(getMatchKey(chosenMatch)) || []
     // Alias learning calls PubChem, KOSHA and OpenAI and only feeds later
     // queries, so it runs after the response instead of holding it back.
     const learnAliases = async () => {
@@ -970,10 +902,16 @@ export const onRequestPost = async (context: {
         ...learnedQueryAliases,
         ...generatedAliases,
       ])
+      const storedKeys = new Set(
+        aliasRows
+          .filter((row) => row.source_item_type === chosenMatch.source && row.source_item_id === chosenMatch.id)
+          .map((row) => row.normalized_alias),
+      )
       await persistAliases(
         supabase,
         chosenMatch,
         aliasesToPersist,
+        storedKeys,
         {
           source: body.source,
           transcriptMeta: body.transcriptMeta || null,
@@ -981,7 +919,7 @@ export const onRequestPost = async (context: {
         },
       )
     }
-    const answerText = await buildAnswerText(extracted.intent, chosenMatch, language)
+    const answerText = buildAnswerText(extracted.intent, chosenMatch, language)
     const response: VoiceQueryResponse = {
       resolvedText: extracted.reagentQuery,
       intent: extracted.intent,

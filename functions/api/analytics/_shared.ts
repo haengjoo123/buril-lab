@@ -1,21 +1,17 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
+import { sha256Hex } from '../_shared/hash'
 import { internalErrorResponse, json } from '../_shared/json'
+import { createAdminClient, createUserClient } from '../_shared/supabase'
+import type { SupabaseEnv } from '../_shared/supabaseEnv'
 import { isUuid } from '../_shared/validation'
 
 export { internalErrorResponse, isUuid }
 
-export interface SearchAnalyticsEnv {
-  SUPABASE_URL?: string
-  VITE_SUPABASE_URL?: string
-  SUPABASE_ANON_KEY?: string
-  VITE_SUPABASE_ANON_KEY?: string
-  SUPABASE_SERVICE_ROLE_KEY?: string
-}
+export type SearchAnalyticsEnv = SupabaseEnv
 
 export interface SearchAnalyticsIdentity {
   userId: string | null
-  email: string | null
 }
 
 export type SearchAnalyticsClient = SupabaseClient
@@ -65,9 +61,7 @@ export function sanitizeSearchQuery(rawValue: unknown): string {
   return Array.from(value).slice(0, 200).join('').trim()
 }
 
-export function normalizeSearchQuery(value: string): string {
-  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US').replace(/\s+/g, ' ')
-}
+export { normalizeLookupText as normalizeSearchQuery } from '../_shared/text'
 
 export function classifySearchQuery(value: string): 'name' | 'cas' | 'formula' | 'unknown' {
   if (!value) return 'unknown'
@@ -108,21 +102,10 @@ export function sanitizeActionMetadata(value: unknown): Record<string, string | 
   return sanitized
 }
 
-function resolveSupabaseUrl(env: SearchAnalyticsEnv): string | null {
-  return env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim() || null
-}
-
-function resolveSupabaseAnonKey(env: SearchAnalyticsEnv): string | null {
-  return env.SUPABASE_ANON_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim() || null
-}
-
 export function createAnalyticsAdminClient(env: SearchAnalyticsEnv): SearchAnalyticsClient {
-  const url = resolveSupabaseUrl(env)
-  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  if (!url || !serviceRoleKey) throw new Error('Analytics database access is not configured.')
-  return createClient(url, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+  const client = createAdminClient(env)
+  if (!client) throw new Error('Analytics database access is not configured.')
+  return client
 }
 
 export async function resolveAnalyticsIdentity(
@@ -130,29 +113,20 @@ export async function resolveAnalyticsIdentity(
   env: SearchAnalyticsEnv,
 ): Promise<SearchAnalyticsIdentity | { error: Response }> {
   const authHeader = request.headers.get('Authorization')
-  if (!authHeader) return { userId: null, email: null }
+  if (!authHeader) return { userId: null }
   if (!authHeader.startsWith('Bearer ')) {
     return { error: analyticsJson({ error: 'Invalid authentication header.' }, { status: 401 }) }
   }
 
-  const url = resolveSupabaseUrl(env)
-  const anonKey = resolveSupabaseAnonKey(env)
-  if (!url || !anonKey) {
+  const userClient = createUserClient(env, authHeader)
+  if (!userClient) {
     return { error: internalErrorResponse('analytics.auth.initialize', null) }
   }
-
-  const userClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
   const { data, error } = await userClient.auth.getUser()
   if (error || !data.user) {
     return { error: analyticsJson({ error: 'Invalid authentication token.' }, { status: 401 }) }
   }
-  return {
-    userId: data.user.id,
-    email: data.user.email?.trim().toLowerCase() || null,
-  }
+  return { userId: data.user.id }
 }
 
 export async function verifyAnalyticsLabMembership(
@@ -168,11 +142,6 @@ export async function verifyAnalyticsLabMembership(
     .limit(1)
     .maybeSingle()
   return !error && Boolean(data)
-}
-
-export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export async function requireGuestSubject(

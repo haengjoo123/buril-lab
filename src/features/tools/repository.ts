@@ -16,7 +16,6 @@ type Local = {
   generation: number;
   status: SaveStatus;
   remote?: ToolDocument;
-  error?: string;
   draft?: boolean;
 };
 export type ToolRecord = Local;
@@ -87,6 +86,14 @@ const SYNC_MAX_WAIT_MS = 10000;
 // The API returns at most this many rows per request by default; a full page
 // may be a truncated answer.
 const PULL_ROW_CAP = 1000;
+// Above this many ids the request address would get too long.
+const PULL_ID_CAP = 100;
+type Head = Pick<ToolDocument, "id" | "revision" | "updated_at">;
+/** The server raises both on every save, so equal values mean equal content. */
+const isCurrent = (local: Local | undefined, row: Head) =>
+  local?.status === "synced" &&
+  local.doc.revision === row.revision &&
+  local.doc.updated_at === row.updated_at;
 const messageOf = (e: unknown) =>
   e && typeof e === "object" && "message" in e ? String(e.message) : String(e);
 const dbPromise = () =>
@@ -99,11 +106,14 @@ const dbPromise = () =>
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
-async function dbGet<T>(store: string, id: string): Promise<T | undefined> {
+async function dbAsk<T>(
+  store: string,
+  ask: (records: IDBObjectStore) => IDBRequest<T>
+): Promise<T> {
   const db = await dbPromise();
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(store).objectStore(store).get(id);
+      const request = ask(db.transaction(store).objectStore(store));
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -111,6 +121,12 @@ async function dbGet<T>(store: string, id: string): Promise<T | undefined> {
     db.close();
   }
 }
+const dbGet = <T>(store: string, id: string) =>
+  dbAsk<T | undefined>(store, (records) => records.get(id));
+const dbRead = <T>(store: string) =>
+  dbAsk<T[]>(store, (records) => records.getAll());
+const dbIds = (store: string) =>
+  dbAsk(store, (records) => records.getAllKeys());
 async function imagePreview(blob: Blob): Promise<Blob | undefined> {
   if (typeof document === "undefined" || typeof Image === "undefined") return;
   const url = URL.createObjectURL(blob);
@@ -130,18 +146,6 @@ async function imagePreview(blob: Blob): Promise<Blob | undefined> {
     );
   } finally {
     URL.revokeObjectURL(url);
-  }
-}
-async function dbRead<T>(store: string): Promise<T[]> {
-  const db = await dbPromise();
-  try {
-    return await new Promise((resolve, reject) => {
-      const r = db.transaction(store).objectStore(store).getAll();
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-  } finally {
-    db.close();
   }
 }
 async function dbWrite<T extends { id: string }>(
@@ -195,6 +199,8 @@ export class ToolRepository {
   private syncSince = 0;
   private closed = false;
   private writes: Promise<unknown> = Promise.resolve();
+  /** Image downloads under way, shared by requests for the same image. */
+  private downloads = new Map<string, Promise<Blob>>();
   readonly owner: string;
   constructor(owner: string) {
     this.owner = owner;
@@ -226,7 +232,6 @@ export class ToolRepository {
       await this.writes;
     } catch (e) {
       item.status = "error";
-      item.error = String(e);
       this.error = "Local storage failed";
       this.emit();
       throw e;
@@ -405,7 +410,7 @@ export class ToolRepository {
    * server's answer may be incomplete (the API's row cap) or is empty while
    * this device holds synced work, where a wrong guess would delete it.
    */
-  private async dropPurged(server: ToolDocument[]) {
+  private async dropPurged(server: { id: string }[]) {
     const present = new Set(server.map((doc) => doc.id));
     const gone = this.items.filter(
       (i) =>
@@ -519,7 +524,6 @@ export class ToolRepository {
     }
     if (error.code !== "40001") {
       current.status = "error";
-      current.error = error.message;
       await this.persist(current);
       return;
     }
@@ -532,7 +536,6 @@ export class ToolRepository {
     const remote = r.data as ToolDocument | null;
     if (!remote) {
       current.status = "error";
-      current.error = error.message;
     } else if (isPreferences(current.doc) && attempt < 2) {
       // Checked first: a preferences document is created already holding the
       // favorite the user just picked, so "never edited" does not mean empty.
@@ -604,16 +607,60 @@ export class ToolRepository {
         if (this.closed) return;
       }
       if (pull) {
-        const { data, error } = await supabase
-          .from("tool_documents")
-          .select("*")
-          .order("updated_at", { ascending: false });
+        const everything = () =>
+          supabase
+            .from("tool_documents")
+            .select("*")
+            .order("updated_at", { ascending: false });
+        // The first pull takes everything in one request. Later ones ask what
+        // changed and download only that.
+        const full = !this.hydrated;
+        const { data, error } = full
+          ? await everything()
+          : await supabase
+              .from("tool_documents")
+              .select("id,revision,updated_at")
+              .order("updated_at", { ascending: false });
         if (error) throw error;
         if (this.closed) return;
-        await this.dropPurged((data ?? []) as ToolDocument[]);
-        for (const doc of (data ?? []) as ToolDocument[]) {
-          const local = this.items.find((i) => i.doc.id === doc.id);
+        const heads = (data ?? []) as Head[];
+        await this.dropPurged(heads);
+        let fetched: ToolDocument[] = full ? (heads as ToolDocument[]) : [];
+        if (!full) {
+          const wanted = heads
+            .filter((head) => {
+              const local = this.items.find((i) => i.doc.id === head.id);
+              return !local?.dirty && !local?.remote && !isCurrent(local, head);
+            })
+            .map((head) => head.id);
+          if (wanted.length) {
+            const changed =
+              wanted.length > PULL_ID_CAP
+                ? await everything()
+                : await supabase
+                    .from("tool_documents")
+                    .select("*")
+                    .in("id", wanted);
+            if (changed.error) throw changed.error;
+            if (this.closed) return;
+            fetched = (changed.data ?? []) as ToolDocument[];
+          }
+        }
+        const rows = new Map(fetched.map((doc) => [doc.id, doc] as const));
+        // Site data can be cleared while the app is open, so a document the
+        // device no longer holds is written again even if it did not change.
+        const stored = new Set(await dbIds("documents"));
+        if (this.closed) return;
+        for (const head of heads) {
+          const local = this.items.find((i) => i.doc.id === head.id);
           if (local?.dirty || local?.remote) continue;
+          // Neither downloaded nor current here: deleted or changed between the
+          // two requests. The next pull settles it.
+          const doc =
+            rows.get(head.id) ??
+            (local && isCurrent(local, head) ? local.doc : undefined);
+          if (!doc) continue;
+          const unchanged = isCurrent(local, doc);
           const item: Local = {
             doc,
             dirty: false,
@@ -622,7 +669,7 @@ export class ToolRepository {
           };
           this.items = this.items.filter((i) => i.doc.id !== doc.id);
           this.items.push(item);
-          await this.persist(item);
+          if (!unchanged || !stored.has(doc.id)) await this.persist(item);
         }
       }
       for (const asset of await dbRead<Asset>("assets")) {
@@ -689,6 +736,24 @@ export class ToolRepository {
     void this.sync();
     return asset.id;
   }
+  /**
+   * An image from the server. A request made while it is arriving waits for
+   * that transfer and starts its own only if that one fails.
+   */
+  private async download(id: string): Promise<Blob> {
+    const running = this.downloads.get(id);
+    const shared = running && (await running.catch(() => undefined));
+    if (shared) return shared;
+    const transfer = (async () => {
+      const { data, error } = await supabase.storage
+        .from("tool-images")
+        .download(`${this.owner}/${id}`);
+      if (error) throw error;
+      return data;
+    })().finally(() => this.downloads.delete(id));
+    this.downloads.set(id, transfer);
+    return transfer;
+  }
   async getImage(id: string, preview = false) {
     const cached = await dbGet<Asset>("assets", id),
       local = cached?.owner === this.owner ? cached : undefined;
@@ -700,10 +765,7 @@ export class ToolRepository {
         await dbWrite("assets", { ...local, preview: generated });
       return generated ?? local.blob;
     }
-    const { data, error } = await supabase.storage
-      .from("tool-images")
-      .download(`${this.owner}/${id}`);
-    if (error) throw error;
+    const data = await this.download(id);
     if (this.closed) throw Error("Session ended");
     const generated = preview
       ? await imagePreview(data).catch(() => undefined)

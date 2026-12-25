@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from 'react';
-import type { AnalysisResult } from '../types';
+import type { AnalysisResult, ChemicalHazardLookupStatus } from '../types';
 import { AlertTriangle, Plus, FileText, Sparkles, ChevronDown, PackagePlus, Search } from 'lucide-react';
 import { useWasteStore } from '../store/useWasteStore';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +33,24 @@ interface ResultCardProps {
 const compactReasonKeyByCategory: Partial<Record<AnalysisResult['category'], string>> = {
     ORGANIC_NON_HALOGEN: 'result_reason_compact_organic_non_halogen',
     ORGANIC_HALOGEN: 'result_reason_compact_organic_halogen',
+};
+
+// Completed lookup states are internal metadata. Classified hazards are already
+// rendered in the GHS panel below, while not_classified must not be presented
+// as a safety claim, so neither has an entry here.
+const HAZARD_LOOKUP_PRESENTATION: Partial<Record<ChemicalHazardLookupStatus, { translationKey: string; className: string }>> = {
+    transient_error: {
+        translationKey: 'waste_component_hazard_pending',
+        className: 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100',
+    },
+    identity_ambiguous: {
+        translationKey: 'waste_component_hazard_identity_ambiguous',
+        className: 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
+    },
+    source_absent: {
+        translationKey: 'waste_component_hazard_source_absent',
+        className: 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
+    },
 };
 
 const HANGUL_PATTERN = /[ㄱ-ㆎ가-힣]/;
@@ -171,36 +189,8 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             ? t('ghs_signal_warning' as any)
             : ghsSignal;
     const displayName = React.useMemo(() => splitChemicalDisplayName(chemical.name), [chemical.name]);
-    const hazardLookupPresentation = React.useMemo(() => {
-        const status = chemical.hazardLookup?.status;
-        if (!status) return null;
-
-        switch (status) {
-            case 'classified':
-            case 'not_classified':
-                // Completed lookup states are internal metadata. Classified
-                // hazards are already rendered in the GHS panel below, while
-                // not_classified must not be presented as a safety claim.
-                return null;
-            case 'transient_error':
-                return {
-                    translationKey: 'waste_component_hazard_pending',
-                    className: 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100',
-                };
-            case 'identity_ambiguous':
-                return {
-                    translationKey: 'waste_component_hazard_identity_ambiguous',
-                    className: 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
-                };
-            case 'source_absent':
-                return {
-                    translationKey: 'waste_component_hazard_source_absent',
-                    className: 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
-                };
-            default:
-                return null;
-        }
-    }, [chemical.hazardLookup?.status]);
+    const hazardLookupStatus = chemical.hazardLookup?.status;
+    const hazardLookupPresentation = hazardLookupStatus ? HAZARD_LOOKUP_PRESENTATION[hazardLookupStatus] ?? null : null;
     return (
         <div
             data-onboarding-target="result-card"
@@ -275,7 +265,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
                     {t('result_solution_notice_short' as any)}
                 </p>
 
-                {hazardLookupPresentation && (chemical.hazardLookup?.status === 'identity_ambiguous' ? (
+                {hazardLookupPresentation && (hazardLookupStatus === 'identity_ambiguous' ? (
                     // 경고만 하지 않고 다음 행동(CAS 재검색, MSDS 확인)을 바로 누를 수 있게 둔다.
                     <div role="status" className={`mb-4 w-full rounded-xl border p-4 text-left ${hazardLookupPresentation.className}`}>
                         <p className="flex items-center gap-2 text-sm font-semibold">

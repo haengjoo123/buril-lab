@@ -2,12 +2,13 @@ import {
   internalErrorResponse,
   json,
   requireFeedbackAdmin,
+  rpcRecord,
   type FeedbackAdminContext,
   type FeedbackAdminEnv,
 } from '../feedback/_shared'
 
 export type AnalyticsAdminEnv = FeedbackAdminEnv
-export { json, internalErrorResponse }
+export { json, internalErrorResponse, rpcRecord }
 
 export function parseBoundedDays(value: unknown, fallback: number): number {
   const numeric = Number(value)

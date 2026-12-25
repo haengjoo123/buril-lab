@@ -13,6 +13,7 @@ import {
   CopyButton,
   EmptyState,
   csv,
+  tsv,
   download,
   useExportName,
   useUndo,
@@ -179,16 +180,14 @@ function LapTable({ clock }: { clock: Clock }) {
         </h3>
         <CopyButton
           text={() =>
-            [
-              headers.join("\t"),
-              ...rows.map((row) =>
-                [
-                  row.number,
-                  stopwatchText(row.lap),
-                  stopwatchText(row.total),
-                ].join("\t")
-              ),
-            ].join("\n")
+            tsv([
+              headers,
+              ...rows.map((row) => [
+                row.number,
+                stopwatchText(row.lap),
+                stopwatchText(row.total),
+              ]),
+            ])
           }
         >
           {t("복사", "Copy")}
@@ -559,14 +558,19 @@ export default function TimerTool({
   const endText = (end: number) => {
     const date = new Date(end),
       locale = t("ko-KR", "en-US");
-    return date.toDateString() === new Date(now).toDateString()
-      ? date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
-      : date.toLocaleString(locale, {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        });
+    const at =
+      date.toDateString() === new Date(now).toDateString()
+        ? date.toLocaleTimeString(locale, {
+            hour: "numeric",
+            minute: "2-digit",
+          })
+        : date.toLocaleString(locale, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          });
+    return t(`${at}에 종료`, `Ends at ${at}`);
   };
   const countdown = (clock: ListedClock, over: boolean) => (
     <>
@@ -617,7 +621,7 @@ export default function TimerTool({
             )}
           </>
         ) : clock.running && clock.end ? (
-          t(`${endText(clock.end)}에 종료`, `Ends at ${endText(clock.end)}`)
+          endText(clock.end)
         ) : clock.remaining < clock.duration ? (
           `${t("일시정지", "Paused")} · ${durationLabel(clock.duration, t)}`
         ) : (

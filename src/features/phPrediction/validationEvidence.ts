@@ -29,7 +29,7 @@ export interface PhCatalogValidationEvidence {
     catalogVersion: string;
     modelVersion: string;
     predictorSourceSha256: string;
-    /** SHA-256 of the complete scientific/identity payload produced by catalogApproval.ts. */
+    /** SHA-256 of the complete scientific/identity payload produced by catalogApprovalRules.ts. */
     catalogFingerprintSha256: string;
     upstreamReleaseCommit: string;
     goldenInputSha256: string;

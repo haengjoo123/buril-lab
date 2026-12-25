@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { readBoundedJson } from './read-bounded-json.mjs'
 
 const STAGING_KOSHA_PROBE_URL = 'https://staging.burillab.com/api/kosha/msds'
 const KOSHA_REFERENCE_URL = 'https://msds.kosha.or.kr/MSDSInfo/kcic/msdssearchMsds.do'
@@ -11,43 +12,6 @@ function requireAccessValue(environment, name, minimumLength) {
     throw new Error(`${name} is missing or malformed.`)
   }
   return value
-}
-
-async function readBoundedJson(response) {
-  const contentLength = Number(response.headers.get('content-length') || 0)
-  if (contentLength > MAX_RESPONSE_BYTES) {
-    throw new Error('Staging KOSHA probe response is too large.')
-  }
-  if (!response.body) throw new Error('Staging KOSHA probe response is empty.')
-
-  const reader = response.body.getReader()
-  const chunks = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) {
-        throw new Error('Staging KOSHA probe response is too large.')
-      }
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new Error('Staging KOSHA probe response is not JSON.')
-  }
 }
 
 export function verifyStagingKoshaLinkOnlyPayload(payload) {
@@ -70,14 +34,10 @@ export async function verifyStagingKoshaLinkOnly({
   environment = process.env,
   fetchImplementation = fetch,
   retries = 5,
-  retryDelayMs = 5_000,
 } = {}) {
   const clientId = requireAccessValue(environment, 'STAGING_ACCESS_CLIENT_ID', 10)
   const clientSecret = requireAccessValue(environment, 'STAGING_ACCESS_CLIENT_SECRET', 20)
   if (!Number.isInteger(retries) || retries < 0) throw new Error('Staging KOSHA retries are invalid.')
-  if (!Number.isInteger(retryDelayMs) || retryDelayMs < 0) {
-    throw new Error('Staging KOSHA retry delay is invalid.')
-  }
 
   let lastError
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -101,10 +61,10 @@ export async function verifyStagingKoshaLinkOnly({
         await response.body?.cancel()
         throw new Error('Staging KOSHA probe response is not JSON.')
       }
-      return verifyStagingKoshaLinkOnlyPayload(await readBoundedJson(response))
+      return verifyStagingKoshaLinkOnlyPayload(await readBoundedJson(response, { label: 'Staging KOSHA probe', maxBytes: MAX_RESPONSE_BYTES }))
     } catch (error) {
       lastError = error
-      if (attempt < retries) await delay(retryDelayMs)
+      if (attempt < retries) await delay(5_000)
     }
   }
   throw lastError

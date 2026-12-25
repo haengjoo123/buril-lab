@@ -15,6 +15,7 @@ import {
   ErrorMessage,
   CopyButton,
   HandoffBanner,
+  ToggleGroup,
   calculate,
   format,
   need,
@@ -179,23 +180,18 @@ export default function UnitTool() {
     });
   return (
     <div className="tool-unit-layout">
-      <div
+      <ToggleGroup
         className="tool-choice-grid"
-        role="group"
-        aria-label={t("변환 종류", "Conversion type")}
-      >
-        {unitCategories.map((row) => (
-          <button
-            key={row.id}
-            aria-pressed={row.id === category.id}
-            onClick={() =>
-              change({ category: row.id, from: row.units[0], to: row.units[1] })
-            }
-          >
-            {t(row.ko, row.en)}
-          </button>
-        ))}
-      </div>
+        label={t("변환 종류", "Conversion type")}
+        value={category.id}
+        options={unitCategories.map(
+          (row) => [row.id, t(row.ko, row.en)] as const
+        )}
+        onChange={(id) => {
+          const [from, to] = unitCategories.find((row) => row.id === id)!.units;
+          change({ category: id, from, to });
+        }}
+      />
       <section className="tool-unit-conversion">
         <HandoffBanner
           accepts={["molecular-weight"]}

@@ -74,6 +74,7 @@ export const agentDataSources: AgentDataSources = {
         sortOrder: 'desc',
         createdAfter,
         ...(createdBefore ? { createdBefore } : {}),
+        amountsOnly: true,
       })
       logs.push(...page.logs)
       total = page.count

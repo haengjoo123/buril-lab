@@ -11,13 +11,12 @@ import { InventoryRegistrationModal } from './InventoryRegistrationModal';
 
 interface MediaProductCardProps {
     product: MediaProduct;
-    onClose?: () => void;
     onSelected?: (product: MediaProduct) => void;
     /** Called when user wants to navigate to a cabinet to see placed item */
     onNavigateToCabinet?: (cabinetId: string, itemId: string) => void;
 }
 
-export const MediaProductCard: React.FC<MediaProductCardProps> = ({ product, onClose, onSelected, onNavigateToCabinet }) => {
+export const MediaProductCard: React.FC<MediaProductCardProps> = ({ product, onSelected, onNavigateToCabinet }) => {
     const { t } = useTranslation();
     const [showInventoryModal, setShowInventoryModal] = useState(false);
 
@@ -28,16 +27,8 @@ export const MediaProductCard: React.FC<MediaProductCardProps> = ({ product, onC
                 <div className="bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Package className="w-4 h-4 text-white" />
-                        <span className="text-white text-sm font-medium">{t('media_product_label') || '배지/시약 제품'}</span>
+                        <span className="text-white text-sm font-medium">{t('media_product_label')}</span>
                     </div>
-                    {onClose && (
-                        <button
-                            onClick={onClose}
-                            className="text-white/80 hover:text-white transition-colors"
-                        >
-                            ✕
-                        </button>
-                    )}
                 </div>
 
                 {/* Product Info */}
@@ -120,5 +111,3 @@ export const MediaProductCard: React.FC<MediaProductCardProps> = ({ product, onC
         </>
     );
 };
-
-export default MediaProductCard;

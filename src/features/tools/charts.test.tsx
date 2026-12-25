@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi } from "vitest";
 import {
-  foldParts,
   heatStep,
   logTicks,
   nearestIndex,
@@ -52,27 +51,6 @@ describe("chart scales", () => {
     expect(shares([1, 9])).toEqual([0.1, 0.9]);
     expect(shares([2, 0, -3, 2])).toEqual([0.5, 0, 0, 0.5]);
     expect(shares([0, 0])).toEqual([0, 0]);
-  });
-  it("folds the smallest parts into one when there are too many", () => {
-    const parts = [5, 1, 30, 2, 20, 3, 10, 4].map((value, i) => ({
-      label: `p${i}`,
-      value,
-    }));
-    const folded = foldParts(parts, 6, (value, count) => ({
-      label: `other(${count})`,
-      value,
-    }));
-    // The five largest keep their order; 1 + 2 + 3 = 6 goes to "other".
-    expect(folded.map((p) => p.label)).toEqual([
-      "p0",
-      "p2",
-      "p4",
-      "p6",
-      "p7",
-      "other(3)",
-    ]);
-    expect(folded[5].value).toBe(6);
-    expect(foldParts(parts.slice(0, 3), 6, () => parts[0])).toHaveLength(3);
   });
   it("assigns heat steps across a range and clamps outside it", () => {
     expect(heatStep(0, 0, 70)).toBe(0);
@@ -179,7 +157,7 @@ describe("chart parts", () => {
               ],
             },
           ]}
-          rules={[{ axis: "y", at: 80, label: "Target 80%" }]}
+          rules={[{ at: 80, label: "Target 80%" }]}
           marks={[{ x: 48, y: 80, label: "48 h" }]}
         />
       </ChartFrame>

@@ -155,13 +155,7 @@ export function sanitizeVoiceReagentQuery(
     end -= 1
   }
 
-  const trimmed = tokens.slice(start, end + 1)
-  if (trimmed.length > 0) {
-    return trimmed.join(' ')
-  }
-
-  const fallback = tokens.filter((token) => !stopWords.has(token))
-  return fallback.join(' ') || normalized
+  return tokens.slice(start, end + 1).join(' ') || normalized
 }
 
 export function buildVoiceLookupVariants(params: {

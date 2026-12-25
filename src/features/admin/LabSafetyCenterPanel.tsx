@@ -18,6 +18,7 @@ import { safetyCenterService } from '../../services/safetyCenterService';
 import { useLabStore } from '../../store/useLabStore';
 import { invalidateLabAdminAttention } from '../../store/useLabAdminAttentionStore';
 import { LabManagementModal } from '../../components/LabManagementModal';
+import { formatMediumDateTime } from '../../utils/dateText';
 import type {
   LabSafetyCenterLinkRequest,
   LabSafetyCenterRequest,
@@ -27,7 +28,7 @@ import {
   getLinkScopeLabel,
   getPriorityLabel,
   getRequestStatusLabel,
-} from '../safety-center/safetyCenterUtils';
+} from '../safety-center/safetyCenterLabels';
 import {
   formatDueDate,
   getRequestDueState,
@@ -35,6 +36,7 @@ import {
   type RequestDueState,
 } from './safetyRequestDue';
 import { canLabCloseRequest, nextLabRequestStatus } from './labRequestFlow';
+import { dueLabel } from './labAdminTaskText';
 
 type UpdatingState =
   | { type: 'link'; id: string }
@@ -43,20 +45,6 @@ type UpdatingState =
 
 const REQUEST_PRIMARY_BUTTON = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white';
 const REQUEST_SECONDARY_BUTTON = 'inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
-
-function formatDateTime(value: string | null | undefined, locale: string): string {
-  if (!value) return '-';
-  return new Date(value).toLocaleString(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-}
-
-function dueChipLabel({ daysLeft }: RequestDueState, t: TFunction): string {
-  if (daysLeft > 0) return t('cmp_lsc_due_in_days', { days: daysLeft });
-  if (daysLeft === 0) return t('cmp_lsc_due_today');
-  return t('cmp_lsc_overdue_days', { days: -daysLeft });
-}
 
 function dueChipTone(tone: RequestDueState['tone']): string {
   if (tone === 'overdue') return 'bg-red-50 text-red-700 border-red-100 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300';
@@ -278,7 +266,7 @@ export function LabSafetyCenterPanel() {
                           </span>
                         </div>
                         <p className="mt-1 text-sm text-slate-500">
-                          {link.institution_name} · {link.institution_domain} · {t('cmp_lsc_requested_at', { date: formatDateTime(link.requested_at, locale), defaultValue: '요청 {{date}}' })}
+                          {link.institution_name} · {link.institution_domain} · {t('cmp_lsc_requested_at', { date: formatMediumDateTime(link.requested_at, locale), defaultValue: '요청 {{date}}' })}
                         </p>
                         <p className="mt-2 text-xs font-semibold text-slate-500">{t('cmp_lsc_link_scope', { scope: link.link_scope.map(getLinkScopeLabel).join(', '), defaultValue: '공개 범위: {{scope}}' })}</p>
                       </div>
@@ -352,7 +340,7 @@ export function LabSafetyCenterPanel() {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <h3 className="font-bold text-slate-900 dark:text-white">{request.title}</h3>
-                          <p className="mt-1 text-xs text-slate-500">{request.center_name} · {formatDateTime(request.created_at, locale)}</p>
+                          <p className="mt-1 text-xs text-slate-500">{request.center_name} · {formatMediumDateTime(request.created_at, locale)}</p>
                         </div>
                         <span className={`rounded border px-2 py-0.5 text-xs font-bold ${priorityTone(request.priority)}`}>
                           {getPriorityLabel(request.priority)}
@@ -371,7 +359,7 @@ export function LabSafetyCenterPanel() {
                         </span>
                         {dueState && (
                           <span className={`rounded border px-2 py-0.5 text-xs font-bold ${dueChipTone(dueState.tone)}`}>
-                            {dueChipLabel(dueState, t)}
+                            {dueLabel(dueState.daysLeft, t)}
                           </span>
                         )}
                       </div>

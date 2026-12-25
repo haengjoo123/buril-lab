@@ -14,7 +14,7 @@ import {
 } from "./library";
 import properties from "./data/amino-properties.json";
 import { BarList, ChartFrame } from "./charts";
-import { Field, Select, useText } from "./ui";
+import { Field, Select, ToggleGroup, useText } from "./ui";
 const families = [
   ["basic", "염기성 곁사슬", "Basic side chains"],
   ["acidic", "산성 곁사슬", "Acidic side chains"],
@@ -297,24 +297,16 @@ function AminoScreen({
               ]}
             />
           </div>
-          <div
+          <ToggleGroup
             className="tool-actions tool-lib-x-switch"
-            role="group"
-            aria-label={t("아미노산 보기", "Amino acid view")}
-          >
-            <button
-              aria-pressed={view === "cards"}
-              onClick={() => setView("cards")}
-            >
-              {t("구조식 카드", "Structure cards")}
-            </button>
-            <button
-              aria-pressed={view === "compare"}
-              onClick={() => setView("compare")}
-            >
-              {t("성질 비교", "Compare properties")}
-            </button>
-          </div>
+            label={t("아미노산 보기", "Amino acid view")}
+            value={view}
+            options={[
+              ["cards", t("구조식 카드", "Structure cards")],
+              ["compare", t("성질 비교", "Compare properties")],
+            ]}
+            onChange={setView}
+          />
           {!listed.length ? (
             <p className="tool-empty">
               {t("검색 결과가 없습니다.", "No matching amino acids.")}

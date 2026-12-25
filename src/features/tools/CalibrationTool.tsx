@@ -41,6 +41,8 @@ import {
   csv,
   tsv,
   report,
+  svgCanvas,
+  canvasPng,
 } from "./ui";
 
 type Standard = {
@@ -572,29 +574,11 @@ export default function CalibrationTool() {
   const svgImage = async () => {
     const svg = plotRef.current;
     if (!svg) return;
-    const blob = new Blob([new XMLSerializer().serializeToString(svg)], {
-      type: "image/svg+xml",
-    });
-    const url = URL.createObjectURL(blob);
     try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = 1440;
-      canvas.height = 1050;
-      const c = canvas.getContext("2d")!;
-      c.fillStyle = "white";
-      c.fillRect(0, 0, canvas.width, canvas.height);
-      c.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const out = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve)
-      );
+      const out = await canvasPng(await svgCanvas(svg, 1440, 1050));
       if (out) await download(out, exportName("png"), "image/png");
     } catch (e) {
       setError(String(e));
-    } finally {
-      URL.revokeObjectURL(url);
     }
   };
   const standardsCsv = () => {
@@ -1400,7 +1384,7 @@ export default function CalibrationTool() {
                       : undefined
                   }
                   yDomain={[-residualLimit, residualLimit]}
-                  rules={[{ axis: "y", at: 0 }]}
+                  rules={[{ at: 0 }]}
                   series={[
                     {
                       name: t("잔차", "Residual"),

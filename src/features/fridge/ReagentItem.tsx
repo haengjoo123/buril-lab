@@ -9,25 +9,23 @@ import { useSpring, animated } from '@react-spring/three';
 import { useFridgeStore } from '../../store/fridgeStore';
 import * as THREE from 'three';
 import { useGLTF, Text } from '@react-three/drei';
-import { getExpiryStatus, type ExpiryLevel } from '../../utils/expiryStatus';
-import { hasManufacturerDate } from '../../utils/manufacturerDate';
-import { CONTAINER_BASE_WIDTHS, MESH_BASE_WIDTHS, TEMPLATE_DEPTHS } from '../../utils/reagentPlacementMetrics';
+import { useTranslation } from 'react-i18next';
+import type { ExpiryLevel } from '../../utils/expiryStatus';
+import { getItemScale, MESH_BASE_WIDTHS, TEMPLATE_DEPTHS } from '../../utils/reagentPlacementMetrics';
 import type { StorageCompatMark } from '../../utils/storageCompatibilityChecker';
 
 interface ReagentItemProps {
     item: ReagentPlacement;
     shelfWidth: number;
     shelfDepth?: number;
-    isGhost?: boolean;
-    isValid?: boolean;
     /** PLACE 모드에서 비선택 선반의 시약 비활성화 시각 처리 */
     dimmed?: boolean;
     isDarkMode?: boolean;
     /** 보관 호환성: danger/warning은 실선 링, review(확인 필요)는 점선 링 */
     compatMark?: StorageCompatMark;
+    /** Computed by the shelf, so the tint follows the date although the bottle is memoised. */
+    expiryLevel?: ExpiryLevel;
 }
-
-export { CONTAINER_BASE_WIDTHS } from '../../utils/reagentPlacementMetrics';
 
 /** 라벨 글자 크기와 줄 너비 (월드 유닛). 두 줄까지 감싼다. */
 const LABEL_FONT_SIZE = 0.16;
@@ -215,7 +213,8 @@ export const ItemGeometry: React.FC<GeometryProps> = props => {
     </group>;
 };
 
-export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shelfDepth = 2, isGhost, isValid = true, dimmed = false, isDarkMode = false, compatMark }) => {
+export const ReagentItem = React.memo(function ReagentItem({ item, shelfWidth, shelfDepth = 2, dimmed = false, isDarkMode = false, compatMark, expiryLevel }: ReagentItemProps) {
+    useTranslation(); // ModelLoadBoundary below reads i18n directly, so a language change must re-render the bottle
     const setDraggedItem = useFridgeStore(s => s.setDraggedItem);
     const mode = useFridgeStore(s => s.mode);
     // Select the answers, not the values: a drag or a highlight then re-renders
@@ -239,22 +238,19 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
     }, [isHighlighted, setHighlightedItemId]);
 
     const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-        if (isGhost) return;
         e.stopPropagation();
         clickStart.current = Date.now();
 
         // VIEW mode: only allow click (no drag)
         if (mode === 'VIEW') return;
 
-        setDraggedItem({ id: item.id, originalShelfId: item.shelfId, originalPosition: item.position, originalDepthPosition: item.depthPosition });
+        setDraggedItem({ id: item.id });
 
         // 시각적 피드백
         document.body.style.cursor = 'grabbing';
     };
 
     const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
-        if (isGhost) return;
-
         // Click Detection
         const elapsed = Date.now() - clickStart.current;
         if (elapsed < 200) {
@@ -278,7 +274,6 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
     };
 
     const handlePointerEnter = (e: ThreeEvent<PointerEvent>) => {
-        if (isGhost) return;
         e.stopPropagation();
         if (mode !== 'VIEW') {
             document.body.style.cursor = 'grab';
@@ -286,7 +281,6 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
     };
 
     const handlePointerLeave = () => {
-        if (isGhost) return;
         document.body.style.cursor = 'default';
     };
 
@@ -300,11 +294,11 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
         config: { mass: 1, tension: 170, friction: 26 }
     });
 
-    const defaultColor = isGhost ? (isValid ? '#4ade80' : '#ef4444') : MODEL_BY_TYPE[item.template].color;
-    let opacity = isGhost ? 0.6 : isBeingDragged ? 0.4 : 1;
+    const defaultColor = MODEL_BY_TYPE[item.template].color;
+    let opacity = isBeingDragged ? 0.4 : 1;
     if (dimmed) opacity *= 0.5;
 
-    const scale = item.width / (CONTAINER_BASE_WIDTHS[item.template] || 10);
+    const scale = getItemScale(item.template, item.width);
 
     // 라벨 표시 텍스트 — 두 줄(영문 약 12자)까지 표시, 초과 시 말줄임
     const labelText = useMemo(() => formatBottleLabel(item.name || ''), [item.name]);
@@ -318,7 +312,7 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
     // 병 높이에 따른 텍스트 Y 위치 (병 상단 약간 위)
     const labelY = MODEL_BY_TYPE[item.template].y * scale + 0.05;
 
-    const showLabel = !isGhost && !isBeingDragged && !dimmed;
+    const showLabel = !isBeingDragged && !dimmed;
     const labelColor = isDarkMode ? '#e2e8f0' : '#1e293b';
     const labelOutlineColor = isDarkMode ? '#020617' : '#ffffff';
 
@@ -352,18 +346,14 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
                     opacity={opacity}
                     scale={scale}
                     isHighlighted={isHighlighted}
-                    expiryLevel={(() => {
-                        if (isGhost || dimmed) return undefined;
-                        const status = getExpiryStatus(hasManufacturerDate(item.manufacturerDateType) ? item.expiryDate : null);
-                        return status?.level ?? undefined;
-                    })()}
+                    expiryLevel={dimmed ? undefined : expiryLevel}
                 />
             </group>
-            {compatMark && !isGhost && !isBeingDragged && (
+            {compatMark && !isBeingDragged && (
                 <CompatRing mark={compatMark} radius={compatRingRadius} dimmed={dimmed} />
             )}
             {/* 시약명 3D 텍스트 라벨 */}
-            {isHighlighted && !isGhost && (
+            {isHighlighted && (
                 <mesh position={[0, labelY + 0.5, 0]}>
                     <sphereGeometry args={[0.08, 24, 24]} />
                     <meshBasicMaterial color="#a5f3fc" transparent opacity={0.95} toneMapped={false} />
@@ -391,4 +381,4 @@ export const ReagentItem: React.FC<ReagentItemProps> = ({ item, shelfWidth, shel
             )}
         </animated.group>
     );
-};
+});

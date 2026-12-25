@@ -62,7 +62,7 @@ export interface GoldenSetReport {
     mismatches: GoldenSetMismatch[];
 }
 
-const amount = (matrix: WasteMatrix) => {
+export const amountFor = (matrix: WasteMatrix) => {
     const unit = matrix === 'solid_slurry' ? 'g' : 'mL';
     const normalized = normalizeWasteAmount(100, unit);
     if (!normalized) throw new Error('Golden-set amount must normalize.');
@@ -102,7 +102,7 @@ export const batchForGoldenRow = (
         })],
         matrix: row.scenario.matrix,
         matrixSource: row.scenario.matrixSource,
-        totalAmount: amount(row.scenario.matrix),
+        totalAmount: amountFor(row.scenario.matrix),
     };
 };
 

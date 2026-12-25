@@ -1,7 +1,5 @@
 export interface AudioRecordingResult {
   file: File
-  mimeType: string
-  durationMs?: number
 }
 
 export interface AudioRecorderAdapter {
@@ -18,7 +16,6 @@ interface ActiveRecordingSession {
   chunks: BlobPart[]
   mimeType: string
   recorder: MediaRecorder
-  startedAt: number
   stream: MediaStream
   sourceNode: MediaStreamAudioSourceNode | null
 }
@@ -133,7 +130,6 @@ export function createAudioRecorderAdapter(): AudioRecorderAdapter {
         chunks,
         mimeType: mimeType || recorder.mimeType || 'audio/webm',
         recorder,
-        startedAt: Date.now(),
         stream,
       }
     },
@@ -146,7 +142,6 @@ export function createAudioRecorderAdapter(): AudioRecorderAdapter {
 
       return await new Promise<AudioRecordingResult>((resolve, reject) => {
         const finalize = () => {
-          const durationMs = Date.now() - session.startedAt
           const blob = new Blob(session.chunks, { type: session.mimeType })
           const file = new File(
             [blob],
@@ -158,11 +153,7 @@ export function createAudioRecorderAdapter(): AudioRecorderAdapter {
           disposeAudioAnalysisSession(session)
           activeSession = null
 
-          resolve({
-            file,
-            mimeType: session.mimeType,
-            durationMs,
-          })
+          resolve({ file })
         }
 
         const handleError = () => {

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { wasteStreamLabel } from '../../utils/wasteLabels';
-import { getLinkScopeLabel } from '../safety-center/safetyCenterUtils';
+import { getLinkScopeLabel } from '../safety-center/safetyCenterLabels';
 import { EXPIRY_NAME_PREVIEW, type LabAdminTask } from './labAdminTasks';
 
 /**
@@ -13,7 +13,7 @@ export interface LabAdminTaskText {
     detail?: string;
 }
 
-function dueLabel(daysLeft: number, t: TFunction): string {
+export function dueLabel(daysLeft: number, t: TFunction): string {
     if (daysLeft > 0) return t('cmp_lsc_due_in_days', { days: daysLeft });
     if (daysLeft === 0) return t('cmp_lsc_due_today');
     return t('cmp_lsc_overdue_days', { days: -daysLeft });

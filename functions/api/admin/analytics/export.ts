@@ -4,6 +4,8 @@ import {
   requireAnalyticsExportAdmin,
   type AnalyticsAdminEnv,
 } from './_shared'
+import { sha256Hex } from '../../_shared/hash'
+import { readJsonObject } from '../../_shared/json'
 
 interface ExportBody {
   from?: unknown
@@ -58,10 +60,14 @@ interface ExportEventRow {
 const MAX_EXPORT_ROWS = 50000
 const VALID_OUTCOMES = new Set(['matched', 'no_result', 'invalid_query', 'technical_error', 'legacy_success_unknown'])
 
+let kstDateFormat: Intl.DateTimeFormat | undefined
+
 function kstDate(value: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
+  // Created on first use, so the other routes in the same Worker bundle do not pay for it at start-up.
+  kstDateFormat ??= new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(value))
+  })
+  return kstDateFormat.format(new Date(value))
 }
 
 export function csvCell(value: unknown): string {
@@ -88,24 +94,15 @@ function measuredPh(snapshot: Record<string, unknown> | null): string {
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
 }
 
-async function sha256(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 export const onRequestPost = async (context: {
   request: Request; env: AnalyticsAdminEnv; data?: { requestId?: unknown }
 }) => {
   const auth = await requireAnalyticsExportAdmin(context.request, context.env, context.data?.requestId)
   if (!auth.ok) return auth.response
 
-  let body: ExportBody
-  try { body = await context.request.json() as ExportBody } catch {
-    return json({ error: 'A valid JSON body is required.' }, { status: 400 })
-  }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return json({ error: 'A JSON object is required.' }, { status: 400 })
-  }
+  const parsed = await readJsonObject<ExportBody>(context.request)
+  if (!parsed.ok) return parsed.response
+  const { body } = parsed
   // Only omission requests all outcomes. Do not broaden a malformed filter.
   const { outcome } = body
   if (outcome !== undefined && (typeof outcome !== 'string' || !VALID_OUTCOMES.has(outcome))) {
@@ -203,7 +200,7 @@ export const onRequestPost = async (context: {
     }
   }
   const csv = `\ufeff${rows.join('\r\n')}\r\n`
-  const hash = await sha256(csv)
+  const hash = await sha256Hex(csv)
   const filters = { from: from.toISOString(), to: to.toISOString(), ...(outcome ? { outcome } : {}) }
   const { error: auditError } = await auth.context.adminClient.from('analytics_export_audits').insert({
     operator_user_id: auth.context.identity.id,

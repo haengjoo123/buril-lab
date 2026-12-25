@@ -2,13 +2,6 @@ import { supabase } from './supabaseClient';
 import { postJson } from './internalApi';
 import { getSessionUserId } from './sessionUser';
 
-export interface SearchHistoryEntry {
-    id: string;
-    user_id: string;
-    query: string;
-    searched_at: string;
-}
-
 export const searchHistoryService = {
     async getRecentSearches(limit: number = 5): Promise<string[]> {
         const userId = await getSessionUserId();

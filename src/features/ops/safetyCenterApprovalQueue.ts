@@ -1,8 +1,5 @@
 import type { SafetyCenterStatus } from '../safety-center/types'
-
-const DAY_MS = 24 * 60 * 60 * 1000
-/** Asia/Seoul is UTC+9 all year (no daylight saving). */
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000
+import { kstDayNumber } from '../../utils/kstDate'
 
 /** A pending request older than this many days is shown in orange so it gets picked up first. */
 export const APPROVAL_WAIT_WARNING_DAYS = 3
@@ -21,10 +18,6 @@ function toTime(value: string): number {
   return Number.isFinite(time) ? time : 0
 }
 
-function seoulDayNumber(time: number): number {
-  return Math.floor((time + KST_OFFSET_MS) / DAY_MS)
-}
-
 /**
  * Days a request has waited, counted on the Asia/Seoul calendar: 0 = created today, 1 = yesterday
  * (even at 23:00), never negative. Matches the dates shown next to each request.
@@ -32,7 +25,7 @@ function seoulDayNumber(time: number): number {
 export function getWaitingDays(createdAt: string, now: number): number {
   const created = Date.parse(createdAt)
   if (!Number.isFinite(created)) return 0
-  return Math.max(0, seoulDayNumber(now) - seoulDayNumber(created))
+  return Math.max(0, kstDayNumber(now) - kstDayNumber(created))
 }
 
 export function countApprovalsByStatus(items: ReadonlyArray<{ status: SafetyCenterStatus }>): ApprovalStatusCounts {
@@ -46,16 +39,12 @@ export function countApprovalsByStatus(items: ReadonlyArray<{ status: SafetyCent
  * Decided requests keep the newest-first order the server returns.
  */
 export function sortApprovalQueue<T extends ApprovalQueueItem>(items: readonly T[]): T[] {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => {
-      const aPending = a.item.status === 'pending'
-      const bPending = b.item.status === 'pending'
-      if (aPending !== bPending) return aPending ? -1 : 1
-      const diff = aPending
-        ? toTime(a.item.created_at) - toTime(b.item.created_at)
-        : toTime(b.item.created_at) - toTime(a.item.created_at)
-      return diff || a.index - b.index
-    })
-    .map(({ item }) => item)
+  return [...items].sort((a, b) => {
+    const aPending = a.status === 'pending'
+    const bPending = b.status === 'pending'
+    if (aPending !== bPending) return aPending ? -1 : 1
+    return aPending
+      ? toTime(a.created_at) - toTime(b.created_at)
+      : toTime(b.created_at) - toTime(a.created_at)
+  })
 }

@@ -1,4 +1,5 @@
-import { internalErrorResponse, json, requireFeedbackAdmin, type FeedbackAdminEnv, type FeedbackRow } from './_shared'
+import { internalErrorResponse, json, requireFeedbackAdmin, rpcRecord, type FeedbackAdminEnv, type FeedbackRow } from './_shared'
+import { readJsonObject } from '../../_shared/json'
 import { isUuid } from '../../_shared/validation'
 
 const VALID_STATUSES = new Set(['new', 'in_progress', 'resolved'])
@@ -18,16 +19,9 @@ export const onRequestPost = async (context: {
     return auth.response
   }
 
-  let body: UpdateFeedbackStatusBody
-  try {
-    body = await context.request.json() as UpdateFeedbackStatusBody
-  } catch {
-    return json({ error: 'A valid JSON body is required.' }, { status: 400 })
-  }
-
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return json({ error: 'A JSON object is required.' }, { status: 400 })
-  }
+  const parsed = await readJsonObject<UpdateFeedbackStatusBody>(context.request)
+  if (!parsed.ok) return parsed.response
+  const { body } = parsed
   const feedbackId = typeof body.feedbackId === 'string' ? body.feedbackId.trim() : null
   const status = typeof body.status === 'string' ? body.status.trim() : null
 
@@ -51,11 +45,8 @@ export const onRequestPost = async (context: {
   if (error) {
     return internalErrorResponse('admin.feedback.status', error)
   }
-  const result = Array.isArray(data) && data.length === 1 ? data[0] : data
-  if (!result || typeof result !== 'object' || Array.isArray(result)) {
-    return internalErrorResponse('admin.feedback.status.result', null)
-  }
-  const record = result as Record<string, unknown>
+  const record = rpcRecord(data)
+  if (!record) return internalErrorResponse('admin.feedback.status.result', null)
   if (record.success !== true) {
     if (record.code === 'feedback_not_found') {
       return json({ error: 'Feedback was not found.' }, { status: 404 })

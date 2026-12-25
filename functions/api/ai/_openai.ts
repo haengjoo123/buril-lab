@@ -12,7 +12,6 @@ export interface OpenAIResponsesEnv {
 export interface ParsedOpenAIResponse<T> {
   data: T
   model: string
-  responseId: string
   usage?: { inputTokens: number; outputTokens: number }
 }
 
@@ -141,7 +140,6 @@ export async function parseOpenAIResponse<T>(
   return {
     data,
     model: response.model || model,
-    responseId: response.id,
     ...(response.usage ? { usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } } : {}),
   }
 }

@@ -16,8 +16,10 @@ import {
   format,
   plainNumber,
   csv,
+  tsv,
   download,
 } from "./ui";
+import { nameList, plain } from "./format";
 import ReagentLookup from "./ReagentLookup";
 import {
   ChartFrame,
@@ -46,8 +48,6 @@ import {
 } from "./dilution";
 
 const empty = (value: unknown) => value == null || !String(value).trim();
-/** A number inside a sentence or a copied table: as the screen shows it, without grouping. */
-const plain = (value: number) => plainNumber(value, 7);
 
 export default function DilutionTool() {
   const t = useText(),
@@ -483,13 +483,7 @@ export default function DilutionTool() {
             {missing.length
               ? t(
                   `${missing.join(", ")} 값을 입력하면 계산됩니다.`,
-                  `Enter the ${
-                    missing.length > 1
-                      ? `${missing.slice(0, -1).join(", ")} and ${missing.at(
-                          -1
-                        )}`
-                      : missing[0]
-                  } to calculate.`
+                  `Enter the ${nameList(missing)} to calculate.`
                 )
               : t(
                   "비어 있는 값을 입력하면 계산됩니다.",
@@ -715,19 +709,7 @@ export default function DilutionTool() {
             >
               CSV
             </button>
-            <CopyButton
-              text={() =>
-                tableExport()
-                  .map((row) =>
-                    row
-                      .map((cell) =>
-                        typeof cell === "number" ? plainNumber(cell) : cell
-                      )
-                      .join("\t")
-                  )
-                  .join("\n")
-              }
-            >
+            <CopyButton text={() => tsv(tableExport())}>
               {t("표 복사", "Copy table")}
             </CopyButton>
           </div>

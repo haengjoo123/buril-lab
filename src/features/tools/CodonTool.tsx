@@ -15,7 +15,7 @@ import {
   type Codon,
 } from "./library";
 import { translateSequence, type ReadingFrame } from "./translate";
-import { CheckButton, CopyButton, Field, useText } from "./ui";
+import { CheckButton, CopyButton, Field, ToggleGroup, useText } from "./ui";
 
 /** Translation of a pasted sequence in the three reading frames of each strand. */
 function Translator() {
@@ -191,43 +191,28 @@ function CodonScreen({
         </div>
       )}
       <div className="tool-codon-controls">
-        <div
+        <ToggleGroup
           className="tool-actions"
-          role="group"
-          aria-label={t("코돈 보기", "Codon view")}
-        >
-          <button
-            aria-pressed={view === "table"}
-            onClick={() => setView("table")}
-          >
-            {t("코돈 표", "Codon table")}
-          </button>
-          <button
-            aria-pressed={view === "wheel"}
-            onClick={() => setView("wheel")}
-          >
-            {t("코돈 휠", "Codon wheel")}
-          </button>
-          <button
-            aria-pressed={translating}
-            onClick={() => setView("translate")}
-          >
-            {t("서열 번역", "Translate")}
-          </button>
-        </div>
+          label={t("코돈 보기", "Codon view")}
+          value={view}
+          options={[
+            ["table", t("코돈 표", "Codon table")],
+            ["wheel", t("코돈 휠", "Codon wheel")],
+            ["translate", t("서열 번역", "Translate")],
+          ]}
+          onChange={setView}
+        />
         {!translating && (
-          <div
+          <ToggleGroup
             className="tool-actions"
-            role="group"
-            aria-label={t("염기 표기", "Base notation")}
-          >
-            <button aria-pressed={!dna} onClick={() => setDna(false)}>
-              RNA
-            </button>
-            <button aria-pressed={dna} onClick={() => setDna(true)}>
-              DNA
-            </button>
-          </div>
+            label={t("염기 표기", "Base notation")}
+            value={dna ? "DNA" : "RNA"}
+            options={[
+              ["RNA", "RNA"],
+              ["DNA", "DNA"],
+            ]}
+            onChange={(base) => setDna(base === "DNA")}
+          />
         )}
       </div>
       {translating ? (

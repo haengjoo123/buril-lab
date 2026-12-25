@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { resolveRuntimeConfig, type RuntimeConfigEnv } from '../_runtimeConfig'
-import { internalErrorResponse, json } from '../_shared/json'
-import { readLimitedJson, readLimitedRequestBytes, RequestBodyError } from '../_shared/requestBody'
+import { internalErrorResponse } from '../_shared/json'
+import { readLimitedJson, RequestBodyError } from '../_shared/requestBody'
+import { supabaseAnonKey, supabaseUrl, type SupabaseEnv } from '../_shared/supabaseEnv'
+import { bearerJwtHeader, bufferUpstreamResponse, noStoreJson as response, signedInUser, unauthenticatedResponse } from '../_shared/userRequest'
 import { isUuid } from '../_shared/validation'
 
 export const DELETION_INTAKE_BODY_BYTES = 2 * 1024
@@ -9,13 +11,7 @@ export const DELETION_INTAKE_TIMEOUT_MS = 8_000
 const AUTH_RESPONSE_BYTES = 256 * 1024
 const RPC_RESPONSE_BYTES = 16 * 1024
 
-export interface DeletionIntakeEnv extends RuntimeConfigEnv {
-  SUPABASE_URL?: string
-  VITE_SUPABASE_URL?: string
-  SUPABASE_ANON_KEY?: string
-  VITE_SUPABASE_ANON_KEY?: string
-  SUPABASE_SERVICE_ROLE_KEY?: string
-}
+export interface DeletionIntakeEnv extends RuntimeConfigEnv, SupabaseEnv {}
 
 interface DeletionInput {
   requestId: string
@@ -23,12 +19,6 @@ interface DeletionInput {
 }
 
 type DeletionKind = 'account' | 'lab'
-
-function response(data: unknown, status = 200, headers?: HeadersInit): Response {
-  const merged = new Headers(headers)
-  merged.set('Cache-Control', 'no-store')
-  return json(data, { status, headers: merged })
-}
 
 function parseInput(value: unknown, kind: DeletionKind): DeletionInput | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -48,19 +38,7 @@ function boundedFetch(signal: AbortSignal, maxResponseBytes: number): typeof fet
     if (requested || signal.aborted) throw new Error('DELETION_UPSTREAM_REFUSED')
     requested = true
     const upstream = await fetch(input, { ...init, signal, redirect: 'manual' })
-    try {
-      if (upstream.status >= 300 && upstream.status < 400) throw new Error('DELETION_REDIRECT_REFUSED')
-      const bytes = await readLimitedRequestBytes(upstream, maxResponseBytes)
-      if (signal.aborted) throw new Error('DELETION_UPSTREAM_REFUSED')
-      const headers = new Headers(upstream.headers)
-      headers.delete('Content-Encoding')
-      headers.delete('Transfer-Encoding')
-      headers.set('Content-Length', String(bytes.byteLength))
-      return new Response(bytes, { status: upstream.status, statusText: upstream.statusText, headers })
-    } catch {
-      void upstream.body?.cancel().catch(() => undefined)
-      throw new Error('DELETION_RESPONSE_REFUSED')
-    }
+    return bufferUpstreamResponse(upstream, signal, maxResponseBytes, 'DELETION_RESPONSE_REFUSED')
   }
 }
 
@@ -90,11 +68,8 @@ export async function enqueueDeletionRequest(context: {
   env: DeletionIntakeEnv
   data?: Record<string, unknown>
 }, kind: DeletionKind): Promise<Response> {
-  const authHeader = context.request.headers.get('Authorization')
-  if (!authHeader || authHeader.length > 8192
-    || !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i.test(authHeader)) {
-    return response({ error: 'Authentication is required.', code: 'UNAUTHENTICATED' }, 401)
-  }
+  const authHeader = bearerJwtHeader(context.request)
+  if (!authHeader) return unauthenticatedResponse()
   if (!/^application\/json(?:\s*;.*)?$/i.test(context.request.headers.get('Content-Type') ?? '')) {
     return response({ error: 'A JSON request is required.', code: 'UNSUPPORTED_MEDIA_TYPE' }, 415)
   }
@@ -113,8 +88,8 @@ export async function enqueueDeletionRequest(context: {
     return response({ error: 'Deletion intake is temporarily unavailable.', code: 'DELETION_DISABLED' }, 503)
   }
 
-  const url = context.env.SUPABASE_URL?.trim() || context.env.VITE_SUPABASE_URL?.trim()
-  const anonKey = context.env.SUPABASE_ANON_KEY?.trim() || context.env.VITE_SUPABASE_ANON_KEY?.trim()
+  const url = supabaseUrl(context.env)
+  const anonKey = supabaseAnonKey(context.env)
   const serviceKey = context.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!url || !anonKey || !serviceKey) {
     return response({ error: 'Deletion intake is temporarily unavailable.', code: 'DELETION_UNAVAILABLE' }, 503)
@@ -132,13 +107,8 @@ export async function enqueueDeletionRequest(context: {
     })
     const { data: userData, error: userError } = await userClient.auth.getUser(authHeader.slice(7))
     if (controller.signal.aborted) throw new Error('DELETION_TIMEOUT')
-    if (userError && (userError.status === undefined || userError.status < 400 || userError.status === 429 || userError.status >= 500)) {
-      return internalErrorResponse(`deletions.${kind}.authentication`, userError, 503)
-    }
-    if (userError || !userData.user || !isUuid(userData.user.id) || userData.user.is_anonymous === true
-      || (context.data?.userId !== undefined && context.data.userId !== userData.user.id)) {
-      return response({ error: 'Authentication is required.', code: 'UNAUTHENTICATED' }, 401)
-    }
+    const session = signedInUser(userData.user, userError, context.data?.userId, `deletions.${kind}.authentication`)
+    if ('response' in session) return session.response
 
     const adminClient = createClient(url, serviceKey, {
       global: { fetch: boundedFetch(controller.signal, RPC_RESPONSE_BYTES) },
@@ -146,8 +116,8 @@ export async function enqueueDeletionRequest(context: {
     })
     const rpc = kind === 'account' ? 'enqueue_account_deletion_v1' : 'enqueue_lab_deletion_v1'
     const params = kind === 'account'
-      ? { p_user_id: userData.user.id, p_request_id: input.requestId }
-      : { p_user_id: userData.user.id, p_lab_id: input.labId, p_request_id: input.requestId }
+      ? { p_user_id: session.userId, p_request_id: input.requestId }
+      : { p_user_id: session.userId, p_lab_id: input.labId, p_request_id: input.requestId }
     const { data, error } = await adminClient.rpc(rpc, params)
     if (controller.signal.aborted) throw new Error('DELETION_TIMEOUT')
     if (error) return internalErrorResponse(`deletions.${kind}.enqueue`, error, 503)

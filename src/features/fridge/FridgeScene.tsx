@@ -10,6 +10,7 @@ import { ResponsiveCamera } from './ResponsiveCamera';
 import { Eye, EyeOff, Scan } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useThemeMode } from '../../hooks/useThemeMode';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer';
 import { CabinetEnvironment } from './CabinetEnvironment';
 import { CabinetModelReadyContext } from './cabinetModelReadyContext';
 import type { StorageCompatMark } from '../../utils/storageCompatibilityChecker';
@@ -51,7 +52,6 @@ function useCabinetCamera(
                 minDistance: distance * 0.3,
                 maxDistance: distance * 2.5,
                 target: [0, targetY, 0] as [number, number, number],
-                isPlaceMode: false,
                 baseDistance: distance
             };
         }
@@ -88,7 +88,6 @@ function useCabinetCamera(
             minDistance,
             maxDistance,
             target,
-            isPlaceMode: true,
             baseDistance: distance
         };
     }, [cabinetWidth, cabinetHeight, cabinetDepth, mode, aspect]);
@@ -98,10 +97,12 @@ interface FridgeSceneProps {
     children?: React.ReactNode;
     /** 보관 호환성 표시 (병 둘레 링): 확정 충돌은 실선, 확인 필요는 점선 */
     compatMarks?: Map<string, StorageCompatMark>;
+    /** Local date. A new day re-renders the memoised scene, because the bottles' expiry colours are computed during render. */
+    today?: string;
 }
 
-export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks }) => {
-    const [shadowRevision, setShadowRevision] = useState(0);
+export const FridgeScene = React.memo(function FridgeScene({ children, compatMarks }: FridgeSceneProps) {
+    const [, setShadowRevision] = useState(0); // the re-render alone restarts drei's 30-frame shadow bake
     const onModelReady = useCallback(() => setShadowRevision(revision => revision + 1), []);
     const { t } = useTranslation();
     const { isDarkMode } = useThemeMode();
@@ -137,7 +138,7 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
     const draggedItem = useFridgeStore((state) => state.draggedItem);
     const draggedTemplate = useFridgeStore((state) => state.draggedTemplate);
     const setDraggedItem = useFridgeStore((state) => state.setDraggedItem);
-    const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+    const isCoarsePointer = useCoarsePointer();
 
     useEffect(() => {
         if (!draggedItem) return;
@@ -149,35 +150,15 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
         return () => window.removeEventListener('pointerup', onPointerUp);
     }, [draggedItem, setDraggedItem]);
 
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const mediaQuery = window.matchMedia('(pointer: coarse)');
-        const syncPointerType = () => {
-            const hasTouchSupport = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-            const isMobileViewport = window.innerWidth <= 768;
-            setIsCoarsePointer(mediaQuery.matches || (hasTouchSupport && isMobileViewport));
-        };
-        syncPointerType();
-
-        if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', syncPointerType);
-            window.addEventListener('resize', syncPointerType);
-            return () => {
-                mediaQuery.removeEventListener('change', syncPointerType);
-                window.removeEventListener('resize', syncPointerType);
-            };
-        }
-
-        mediaQuery.addListener(syncPointerType);
-        window.addEventListener('resize', syncPointerType);
-        return () => {
-            mediaQuery.removeListener(syncPointerType);
-            window.removeEventListener('resize', syncPointerType);
-        };
-    }, []);
     const cabinetWidth = useFridgeStore((state) => state.cabinetWidth);
     const cabinetHeight = useFridgeStore((state) => state.cabinetHeight);
     const cabinetDepth = useFridgeStore((state) => state.cabinetDepth);
+
+    // On a fast display the 30 frames end before a moved bottle has come to rest, so bake once more afterwards.
+    useEffect(() => {
+        const timer = window.setTimeout(onModelReady, 1000);
+        return () => window.clearTimeout(timer);
+    }, [shelves, cabinetWidth, cabinetHeight, cabinetDepth, onModelReady]);
 
     const shelfLayout = useMemo(() => getShelfLayout(shelves, cabinetHeight), [shelves, cabinetHeight]);
 
@@ -222,7 +203,6 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
 
     // Show "fit view" only when there is something to fit back from: a hand-moved camera or a focused shelf.
     const isCameraOffFit = manualCameraStateId === cameraStateId || shelfFocusTarget != null;
-    const effectiveTarget = shelfFocusTarget ?? cameraConfig.target;
     const isPlaceMode = mode === 'PLACE';
     const isTouchPlacementSelection = isPlaceMode && isCoarsePointer && !!draggedTemplate;
 
@@ -236,11 +216,11 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
             setIsTopDownView(false);
         } else {
             // 다른 선반으로 포커스 변경 시 탑뷰 해제
-            if (focusedShelfId !== shelfId) setIsTopDownView(false);
+            setIsTopDownView(false);
             setShelfFocusTarget([0, GROUP_OFFSET_Y + localY, 0]);
             setFocusedShelfId(shelfId);
         }
-    }, [mode, focusedShelfId, setFocusedShelfId]);
+    }, [focusedShelfId, setFocusedShelfId]);
 
     // Auto-focus when navigated from search, or after auto-placement in PLACE mode
     useEffect(() => {
@@ -337,8 +317,8 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                 target: [0, targetY, 0] as [number, number, number],
             };
         }
-        return { ...cameraConfig, target: effectiveTarget };
-    }, [shelfFocusTarget, effectiveTarget, cameraConfig, isPlaceMode, isTopDownView, cabinetWidth, cabinetDepth, containerAspect]);
+        return cameraConfig;
+    }, [shelfFocusTarget, cameraConfig, isPlaceMode, isTopDownView, cabinetWidth, cabinetDepth, containerAspect]);
 
     return (
         <div className="h-full min-h-0 w-full relative bg-gray-100 transition-colors dark:bg-slate-950">
@@ -355,8 +335,6 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                 <Suspense fallback={null}>
                     <color attach="background" args={[sceneTheme.background]} />
                     <ResponsiveCamera
-                        cabinetWidth={cabinetWidth}
-                        cabinetHeight={cabinetHeight}
                         config={effectiveCameraConfig}
                         cameraStateId={cameraStateId}
                         layoutAspect={containerAspect}
@@ -419,7 +397,6 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
                     </group>
 
                     <ContactShadows
-                        key={shadowRevision}
                         position={[0, -1.06, 0]}
                         opacity={sceneTheme.shadowOpacity}
                         color={sceneTheme.shadowColor}
@@ -501,4 +478,4 @@ export const FridgeScene: React.FC<FridgeSceneProps> = ({ children, compatMarks 
             )}
         </div>
     );
-};
+});

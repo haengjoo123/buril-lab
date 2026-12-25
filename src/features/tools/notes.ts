@@ -68,13 +68,15 @@ interface NoteLike {
   updated_at: string;
   data: Record<string, unknown>;
 }
+// One shared collator: localeCompare with options builds a new one for every
+// comparison of a sort.
+const names = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
 /** Notes ordered by last edit (newest first) or by title. */
 export function sortNotes<T extends NoteLike>(notes: T[], by: NoteSort): T[] {
-  const byTitle = (a: T, b: T) =>
-    a.title.localeCompare(b.title, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    });
+  const byTitle = (a: T, b: T) => names.compare(a.title, b.title);
   return [...notes].sort(
     by === "title"
       ? (a, b) => byTitle(a, b) || b.updated_at.localeCompare(a.updated_at)
@@ -90,17 +92,18 @@ export function tagCounts(notes: NoteLike[]): { tag: string; count: number }[] {
       if (entry) entry.count++;
       else counts.set(tag.toLowerCase(), { tag, count: 1 });
     }
-  return [...counts.values()].sort((a, b) =>
-    a.tag.localeCompare(b.tag, undefined, { numeric: true, sensitivity: "base" })
-  );
+  return [...counts.values()].sort((a, b) => names.compare(a.tag, b.tag));
 }
 /** Whether a note has the tag (when one is chosen) and contains the search text. */
 export function matchesNote(note: NoteLike, query: string, tag: string) {
+  const wanted = query.trim().toLowerCase();
+  if (!tag && !wanted) return true;
   const tags = parseTags(note.data.tags);
   if (tag && !tags.some((own) => own.toLowerCase() === tag.toLowerCase()))
     return false;
+  if (!wanted) return true;
   const body = typeof note.data.body === "string" ? note.data.body : "";
   return `${note.title} ${body} ${tags.join(" ")}`
     .toLowerCase()
-    .includes(query.trim().toLowerCase());
+    .includes(wanted);
 }

@@ -62,7 +62,7 @@ const stamp = (s: string) =>
     .toISOString()
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}/, "");
-// Building a formatter is slow and a recurring event asks for thousands of
+// Building a formatter is slow and every date shown asks for several
 // readings, so there is one per timezone.
 const formats = new Map<string, Intl.DateTimeFormat>();
 const wallParts = (date: Date, timezone: string) => {
@@ -84,7 +84,7 @@ const wallParts = (date: Date, timezone: string) => {
     format.formatToParts(date).map((p) => [p.type, p.value])
   );
 };
-const isTimeZone = (timezone: string) => {
+export const isTimeZone = (timezone: string) => {
   try {
     wallParts(new Date(0), timezone);
     return timezone.trim() !== "";
@@ -101,10 +101,18 @@ const wallTime = (instant: number, timezone: string) => {
   const p = wallParts(new Date(instant), timezone);
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
 };
-/** The instant at which clocks in a timezone show `wall` (given as if UTC). */
-const zonedInstant = (wall: number, timezone: string) => {
+/**
+ * The instant at which clocks in a timezone show `wall` (given as if UTC). A
+ * time skipped by a clock change has no such instant; the result then depends
+ * on `rounds`, so each caller keeps its own number.
+ */
+const zonedInstant = (wall: number, timezone: string, rounds = 4) => {
   let utc = wall;
-  for (let i = 0; i < 4; i++) utc += wall - wallTime(utc, timezone);
+  for (let i = 0; i < rounds; i++) {
+    const off = wall - wallTime(utc, timezone);
+    if (off === 0) break; // settled: further rounds would add zero
+    utc += off;
+  }
   return utc;
 };
 
@@ -542,25 +550,6 @@ export function readICS(
   }
   return { events, skipped };
 }
-const strictMessages: Record<IcsSkipReason, string> = {
-  start: "Unsupported timezone or all-day ICS format",
-  end: "Unsupported timezone or all-day ICS format",
-  timezone: "Unsupported timezone or all-day ICS format",
-  recurrence: "Unsupported recurrence rule",
-  override: "Unsupported recurrence rule",
-  dates: "Invalid event dates",
-  duplicate: "Invalid event dates",
-};
-/**
- * The events of an ICS file, all or nothing: throws when any event cannot be
- * imported. The calendar screen uses `readICS`, which imports what it can.
- */
-export function importICS(text: string): CalendarEvent[] {
-  const { events, skipped } = readICS(text);
-  const failed = skipped.find((entry) => entry.reason !== "duplicate");
-  if (failed) throw Error(strictMessages[failed.reason]);
-  return events;
-}
 /**
  * Adds imported events to a calendar. An event that is already there (same id)
  * is replaced in place and keeps its reminder lead time, which ICS does not
@@ -579,6 +568,28 @@ export function mergeImported(
   });
   return [...merged, ...incoming.values()];
 }
+/**
+ * The first step of a series worth looking at for a window opening at `from`.
+ * Two periods of margin cover every timezone offset and clock change.
+ */
+const firstStep = (
+  repeat: CalendarEvent["repeat"],
+  wall: number,
+  from: Date
+) => {
+  const first = new Date(wall);
+  const passed =
+    repeat === "daily"
+      ? Math.floor((+from - wall) / DAY)
+      : repeat === "weekly"
+      ? Math.floor((+from - wall) / (7 * DAY))
+      : repeat === "monthly"
+      ? (from.getUTCFullYear() - first.getUTCFullYear()) * 12 +
+        from.getUTCMonth() -
+        first.getUTCMonth()
+      : 0;
+  return Math.max(0, passed - 2);
+};
 export function occurrences(
   event: CalendarEvent,
   from: Date,
@@ -588,39 +599,19 @@ export function occurrences(
     start = new Date(event.start),
     duration = +new Date(event.end) - +start;
   // Recurrence preserves local wall-clock time via Intl parts; DST changes must not shift meetings.
-  const parts = (date: Date) => wallParts(date, event.timezone);
-  const base = parts(start);
-  const wall = Date.UTC(
-    +base.year,
-    +base.month - 1,
-    +base.day,
-    +base.hour,
-    +base.minute,
-    +base.second
-  );
-  for (let i = 0; i < 10000; i++) {
+  const wall = wallTime(+start, event.timezone),
+    day = new Date(wall).getUTCDate(),
+    until = event.until ? new Date(event.until) : null;
+  for (let i = firstStep(event.repeat, wall, from); i < 10000; i++) {
     const local = new Date(wall);
     if (event.repeat === "daily") local.setUTCDate(local.getUTCDate() + i);
     if (event.repeat === "weekly") local.setUTCDate(local.getUTCDate() + 7 * i);
     if (event.repeat === "monthly") {
       local.setUTCMonth(local.getUTCMonth() + i);
-      if (local.getUTCDate() !== +base.day) continue;
+      if (local.getUTCDate() !== day) continue;
     }
-    let candidate = +local;
-    for (let j = 0; j < 3; j++) {
-      const p = parts(new Date(candidate)),
-        actual = Date.UTC(
-          +p.year,
-          +p.month - 1,
-          +p.day,
-          +p.hour,
-          +p.minute,
-          +p.second
-        );
-      candidate += +local - actual;
-    }
-    const d = new Date(candidate);
-    if (d > to || (event.until && d > new Date(event.until))) break;
+    const d = new Date(zonedInstant(+local, event.timezone, 3));
+    if (d > to || (until && d > until)) break;
     if (d >= from && !event.exceptions.includes(d.toISOString()))
       result.push({
         ...event,

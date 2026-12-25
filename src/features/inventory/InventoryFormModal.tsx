@@ -9,7 +9,7 @@ import { inventoryService, type InventoryItem, type CreateInventoryInput, type S
 import { cabinetService, type Cabinet } from '../../services/cabinetService';
 import { auditService, type AuditLog } from '../../services/auditService';
 import { useFridgeStore } from '../../store/fridgeStore';
-import type { ReagentPlacement, ReagentTemplateType } from '../../types/fridge';
+import type { ReagentTemplateType, ShelfData } from '../../types/fridge';
 import { supabase } from '../../services/supabaseClient';
 import { AppSelect } from '../../components/AppSelect';
 import { StorageLocationIcon } from '../../components/StorageLocationIcon';
@@ -19,11 +19,13 @@ import { readableImportAttributes } from './import/sourceAttributes';
 import { QuantityStepper } from './QuantityStepper';
 import { INVENTORY_REMAINING_LEVELS, getInventoryRemainingStage } from './remainingLevels';
 import { readLastInventoryLocation, writeLastInventoryLocation } from './inventoryFormPrefs';
+import { placementFromInventory } from './placementFields';
 import { useLabStore } from '../../store/useLabStore';
 import type { ManufacturerDateType } from '../../utils/manufacturerDate';
 
 import { translateLocationName } from '../../utils/i18nUtils';
 import { guessTemplateFromCapacity, getWidthForTemplate } from '../../utils/guessReagentTemplate';
+import { trackInBackground } from '../../utils/trackInBackground';
 import { getSuggestedCasInputMethod, useCasSuggestion } from '../../hooks/useCasSuggestion';
 
 export interface InventoryFormSaveResult {
@@ -62,13 +64,6 @@ function enqueueCabinetPlacement(task: () => Promise<boolean>): Promise<boolean>
         });
     cabinetPlacementQueue = run;
     return run;
-}
-
-/** Analytics must never delay or fail a save. */
-function trackInBackground(task: Promise<unknown>): void {
-    void task.catch((trackingError: unknown) => {
-        console.warn('[Inventory] Background tracking failed:', trackingError);
-    });
 }
 
 export const InventoryFormModal: React.FC<Props> = ({
@@ -142,7 +137,7 @@ export const InventoryFormModal: React.FC<Props> = ({
             const knownCabinets = initialCabinetsRef.current ?? [];
             if (knownCabinets.length > 0) setCabinets(knownCabinets);
             // Fetch cabinets when modal opens
-            cabinetService.getCabinets().then(setCabinets).catch(console.error);
+            cabinetService.getCabinets({ photos: false }).then(setCabinets).catch(console.error);
             // Resolve the actor (session + display name) while the user is typing.
             inventoryService.prefetchActorContext();
 
@@ -356,6 +351,17 @@ export const InventoryFormModal: React.FC<Props> = ({
                     || (payload.storage_type === 'other' && (initialData.storage_location_id || '') !== (payload.storage_location_id || ''));
                 const shouldTrackCommerceUpdate = hasCommerceSignalChange(initialData, payload);
                 const casChanged = (initialData.cas_number || '').trim() !== (payload.cas_number || '').trim();
+                const syncLinkedCas = () => inventoryService.syncLinkedCabinetCas({
+                    source: initialData._source || 'inventory',
+                    sourceId: initialData.id,
+                    cabinetId: initialData.cabinet_id,
+                    name: initialData.name,
+                    brand: initialData.brand,
+                    productNumber: initialData.product_number,
+                    capacity: initialData.capacity,
+                    previousCasNumber: initialData.cas_number,
+                    nextCasNumber: payload.cas_number,
+                });
 
                 if (isStorageChanged) {
                     await moveItemStorage(initialData, payload);
@@ -368,17 +374,7 @@ export const InventoryFormModal: React.FC<Props> = ({
                             updates: payload,
                         });
                         if (!synced && casChanged) {
-                            await inventoryService.syncLinkedCabinetCas({
-                                source: initialData._source || 'inventory',
-                                sourceId: initialData.id,
-                                cabinetId: initialData.cabinet_id,
-                                name: initialData.name,
-                                brand: initialData.brand,
-                                productNumber: initialData.product_number,
-                                capacity: initialData.capacity,
-                                previousCasNumber: initialData.cas_number,
-                                nextCasNumber: payload.cas_number,
-                            });
+                            await syncLinkedCas();
                         }
                     } else if (initialData._source === 'cabinet_item' && initialData.linked_inventory_item_id) {
                         await inventoryService.updateItem(initialData.linked_inventory_item_id, {
@@ -387,17 +383,7 @@ export const InventoryFormModal: React.FC<Props> = ({
                             cabinet_id: initialData.cabinet_id || undefined,
                         }, 'inventory');
                     } else if (casChanged && (initialData.storage_type === 'cabinet' || initialData._source === 'cabinet_item')) {
-                        await inventoryService.syncLinkedCabinetCas({
-                            source: initialData._source || 'inventory',
-                            sourceId: initialData.id,
-                            cabinetId: initialData.cabinet_id,
-                            name: initialData.name,
-                            brand: initialData.brand,
-                            productNumber: initialData.product_number,
-                            capacity: initialData.capacity,
-                            previousCasNumber: initialData.cas_number,
-                            nextCasNumber: payload.cas_number,
-                        });
+                        await syncLinkedCas();
                     }
                 }
                 if (shouldTrackCommerceUpdate) {
@@ -482,25 +468,9 @@ export const InventoryFormModal: React.FC<Props> = ({
             );
 
             const placed = targetStore.autoPlaceReagent({
-                id: '',
-                reagentId: sourceItem.id,
-                linkedInventoryItemId: needsDeferredLink ? undefined : (targetLinkId || undefined),
-                name: input.name.trim(),
+                ...placementFromInventory(sourceItem.id, input, geometry.template),
                 width: geometry.width,
-                template: geometry.template,
-                isAcidic: false,
-                isBasic: false,
-                hCodes: [],
-                notes: input.memo || undefined,
-                casNo: input.cas_number || undefined,
-                capacity: input.capacity || undefined,
-                productNumber: input.product_number || undefined,
-                brand: input.brand || undefined,
-                expiryDate: input.expiry_date || undefined,
-                manufacturerDateType: input.manufacturer_date_type,
-                receivedDate: input.received_date || undefined,
-                openedDate: input.opened_date || undefined,
-                remaining_percent: input.remaining_percent,
+                linkedInventoryItemId: needsDeferredLink ? undefined : (targetLinkId || undefined),
             });
             if (!placed) {
                 throw new Error(t('inv_err_move_no_space'));
@@ -606,21 +576,7 @@ export const InventoryFormModal: React.FC<Props> = ({
         if (sourceItem.storage_type === 'cabinet' && sourceItem.cabinet_id) {
             const store = useFridgeStore.getState();
             await store.loadCabinet(sourceItem.cabinet_id);
-            const placement = store.shelves
-                .flatMap(shelf => shelf.items)
-                .find((placed) => (
-                    (sourceItem._source === 'cabinet_item' && placed.id === sourceItem.id)
-                    || (sourceItem._source === 'inventory' && placed.linkedInventoryItemId === sourceItem.id)
-                    || (sourceItem._source === 'inventory' && placed.reagentId === sourceItem.id)
-                    || (
-                        normalizeText(placed.name) === normalizeText(sourceItem.name)
-                        && normalizeText(placed.brand) === normalizeText(sourceItem.brand)
-                        && normalizeText(placed.productNumber) === normalizeText(sourceItem.product_number)
-                        && normalizeText(placed.capacity) === normalizeText(sourceItem.capacity)
-                        && normalizeText(placed.casNo) === normalizeText(sourceItem.cas_number)
-                        && !placed.linkedInventoryItemId
-                    )
-                ));
+            const placement = findSourcePlacement(store.shelves, sourceItem);
             if (placement) {
                 return {
                     template: placement.template as ReagentTemplateType,
@@ -657,21 +613,7 @@ export const InventoryFormModal: React.FC<Props> = ({
 
         const store = useFridgeStore.getState();
         await store.loadCabinet(sourceCabinetId);
-        const placement = store.shelves
-            .flatMap(shelf => shelf.items)
-            .find((placed) =>
-                (sourceItem._source === 'cabinet_item' && placed.id === sourceItem.id)
-                || (sourceItem._source === 'inventory' && placed.linkedInventoryItemId === sourceItem.id)
-                || (sourceItem._source === 'inventory' && placed.reagentId === sourceItem.id)
-                || (
-                    normalizeText(placed.name) === normalizeText(sourceItem.name)
-                    && normalizeText(placed.brand) === normalizeText(sourceItem.brand)
-                    && normalizeText(placed.productNumber) === normalizeText(sourceItem.product_number)
-                    && normalizeText(placed.capacity) === normalizeText(sourceItem.capacity)
-                    && normalizeText(placed.casNo) === normalizeText(sourceItem.cas_number)
-                    && !placed.linkedInventoryItemId
-                )
-            );
+        const placement = findSourcePlacement(store.shelves, sourceItem);
         if (!placement) return false;
 
         store.removeReagent(placement.id);
@@ -702,6 +644,22 @@ export const InventoryFormModal: React.FC<Props> = ({
         return (value || '').trim().toLowerCase();
     }
 
+    function findSourcePlacement(shelves: ShelfData[], sourceItem: InventoryItem) {
+        return shelves.flatMap((shelf) => shelf.items).find((placed) => (
+            (sourceItem._source === 'cabinet_item' && placed.id === sourceItem.id)
+            || (sourceItem._source === 'inventory' && placed.linkedInventoryItemId === sourceItem.id)
+            || (sourceItem._source === 'inventory' && placed.reagentId === sourceItem.id)
+            || (
+                normalizeText(placed.name) === normalizeText(sourceItem.name)
+                && normalizeText(placed.brand) === normalizeText(sourceItem.brand)
+                && normalizeText(placed.productNumber) === normalizeText(sourceItem.product_number)
+                && normalizeText(placed.capacity) === normalizeText(sourceItem.capacity)
+                && normalizeText(placed.casNo) === normalizeText(sourceItem.cas_number)
+                && !placed.linkedInventoryItemId
+            )
+        ));
+    }
+
     const resolveLocationLabel = (storageType: 'cabinet' | 'other', cabinetId?: string | null, locationId?: string | null): string => {
         if (storageType === 'cabinet') {
             const cabinetName = cabinets.find(cab => cab.id === (cabinetId || ''))?.name || t('inventory_unspecified');
@@ -717,7 +675,7 @@ export const InventoryFormModal: React.FC<Props> = ({
 
     const currentLocationLabel = initialData
         ? resolveLocationLabel(initialData.storage_type, initialData.cabinet_id, initialData.storage_location_id)
-        : t('inventory_new_registration');
+        : '';
     const targetLocationLabel = resolveLocationLabel(
         formData.storage_type,
         formData.cabinet_id,
@@ -749,8 +707,6 @@ export const InventoryFormModal: React.FC<Props> = ({
 
 
     return (
-        <>
-            {isOpen && (
                 <div className="adaptive-overlay fixed inset-0 z-[200] flex items-center justify-center p-4">
                     <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
 
@@ -849,17 +805,9 @@ export const InventoryFormModal: React.FC<Props> = ({
                                         placeholder={t('inventory_cas_placeholder')}
                                         className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-mono text-slate-900 dark:text-slate-100"
                                     />
-                                    {casSuggestion.shouldRenderCard && (
+                                    {casSuggestion.cardState && (
                                         <CasSuggestionCard
-                                            state={
-                                                casSuggestion.state === 'checking'
-                                                    ? 'checking'
-                                                    : casSuggestion.state === 'suggestion'
-                                                        ? 'suggestion'
-                                                        : casSuggestion.state === 'applied'
-                                                            ? 'applied'
-                                                            : 'unavailable'
-                                            }
+                                            state={casSuggestion.cardState}
                                             suggestion={casSuggestion.state === 'applied' ? casSuggestion.appliedSuggestion : casSuggestion.suggestion}
                                             inputName={formData.name}
                                             onApply={casSuggestion.applySuggestion}
@@ -1078,9 +1026,6 @@ export const InventoryFormModal: React.FC<Props> = ({
                         </div>
                     </div>
                 </div>
-            )}
-
-        </>
     );
 
     async function placeToCabinet(inventoryId: string, input: CreateInventoryInput): Promise<boolean> {
@@ -1090,27 +1035,7 @@ export const InventoryFormModal: React.FC<Props> = ({
         await fridgeStore.loadCabinet(input.cabinet_id);
 
         const template = guessTemplateFromCapacity(input.capacity || '');
-        const placeResult = useFridgeStore.getState().autoPlaceReagent({
-            id: '',
-            reagentId: inventoryId,
-            linkedInventoryItemId: inventoryId,
-            name: input.name,
-            width: getWidthForTemplate(template),
-            template,
-            isAcidic: false,
-            isBasic: false,
-            hCodes: [],
-            notes: input.memo || undefined,
-            casNo: input.cas_number || undefined,
-            capacity: input.capacity || undefined,
-            productNumber: input.product_number || undefined,
-            brand: input.brand || undefined,
-            expiryDate: input.expiry_date || undefined,
-            manufacturerDateType: input.manufacturer_date_type,
-            receivedDate: input.received_date || undefined,
-            openedDate: input.opened_date || undefined,
-            remaining_percent: input.remaining_percent,
-        } as Omit<ReagentPlacement, 'shelfId' | 'position' | 'depthPosition'>);
+        const placeResult = useFridgeStore.getState().autoPlaceReagent(placementFromInventory(inventoryId, input, template));
 
         if (!placeResult) return false;
 
