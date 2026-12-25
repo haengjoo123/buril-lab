@@ -269,5 +269,14 @@ export function sortAlarms<T extends Alarm>(alarms: readonly T[], now: number) {
     .sort((a, b) => (a.next === b.next ? 0 : a.next - b.next))
     .map((entry) => entry.alarm);
 }
+const digits = (value: number, length = 2) =>
+  String(value).padStart(length, "0");
+/**
+ * A date as the value of a date and time field, on this device. Taken from its
+ * parts: the offset from UTC is given in whole minutes, which loses a minute
+ * in years when it had seconds as well (in Seoul, before 1908).
+ */
 export const localDateInput = (date: Date) =>
-  new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  `${digits(date.getFullYear(), 4)}-${digits(date.getMonth() + 1)}-${digits(
+    date.getDate()
+  )}T${digits(date.getHours())}:${digits(date.getMinutes())}`;

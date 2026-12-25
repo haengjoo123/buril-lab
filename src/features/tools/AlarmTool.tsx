@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import {
   ToolContext,
   Field,
+  DateField,
   Panel,
   useText,
   useToolData,
@@ -218,7 +219,7 @@ export default function AlarmTool() {
                 }}
                 onBlur={release}
               >
-                <Field
+                <DateField
                   label={t(
                     "날짜와 시각 (현재 기기 시간대)",
                     "Date and time (device timezone)"

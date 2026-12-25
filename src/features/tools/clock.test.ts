@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Alarm,
   type Clock,
@@ -12,6 +12,7 @@ import {
   isPastOneOff,
   lapRows,
   lastAlarm,
+  localDateInput,
   nextAlarm,
   nextRegularAlarm,
   overtime,
@@ -265,4 +266,25 @@ describe("alarms", () => {
     ]);
     expect(list[0].id).toBe("noon");
   });
+});
+
+describe("a date as the value of a date and time field", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is the time on this device", () => {
+    expect(localDateInput(new Date(2026, 10, 9, 5, 3, 59))).toBe(
+      "2026-11-09T05:03"
+    );
+  });
+  // Seoul was 8:27:52 ahead of UTC until 1908. Left out, the 52 seconds took a
+  // minute off the time each time a year such as 0027 was saved and shown.
+  it.each(["2026", "1907", "0202", "0027"])(
+    "gives back the minute that was typed for the year %s",
+    (year) => {
+      vi.stubEnv("TZ", "Asia/Seoul");
+      expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(-540);
+      const typed = `${year}-12-25T16:17`;
+      expect(localDateInput(new Date(typed))).toBe(typed);
+    }
+  );
 });
