@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { TFunction } from 'i18next';
@@ -428,6 +428,10 @@ export function useSearchFlow({
       clearTimeout(referencePhRetryRef.current);
       referencePhRetryRef.current = null;
     }
+    // The search just dropped no longer unlocks the box, so this does. The router
+    // changes the address in a transition; doing both in one keeps a search that
+    // was waiting for the dropped one from starting in between.
+    startTransition(() => setIsLoading(false));
     navigate(labAppRoute());
   }, [navigate]);
 

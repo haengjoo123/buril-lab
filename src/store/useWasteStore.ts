@@ -81,6 +81,15 @@ const removeStorage = (key: string): boolean => {
     }
 };
 
+const storedKeys = (): string[] => {
+    if (!canUseLocalStorage()) return [];
+    try {
+        return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
+    } catch {
+        return [];
+    }
+};
+
 const readPreviousMatrix = (scopeKey: string): WasteMatrix | null => {
     const value = readStorage(previousMatrixKeyForScope(scopeKey));
     return value === 'aqueous' || value === 'organic_non_halogenated' ||
@@ -802,6 +811,8 @@ export interface WasteState {
     rememberCurrentMatrix: () => void;
     applyPreviousMatrix: () => void;
     clearCart: () => void;
+    /** Empty this account's cart in every lab, with the batches set aside there. */
+    clearAllCarts: () => void;
     /** Move the current draft into scoped storage; false means nothing changed. */
     parkCurrentBatch: () => boolean;
     /** Restore only when the current draft contains no user or component data. */
@@ -812,7 +823,8 @@ export interface WasteState {
     loadSearchHistory: () => Promise<void>;
     addSearchHistory: (query: string) => void;
     removeSearchHistory: (query: string) => void;
-    clearSearchHistory: () => void;
+    /** Settles once the server has answered. */
+    clearSearchHistory: () => Promise<void>;
 }
 
 const initialScopeKey = buildScopeKey(null, null);
@@ -1281,6 +1293,22 @@ export const useWasteStore = create<WasteState>((set, get) => ({
         return { batch, cart: batch.components };
     }),
 
+    clearAllCarts: () => set((state) => {
+        // How every scope key of this account starts, whichever lab follows.
+        const account = buildScopeKey(state.batch.userId ?? null, '');
+        storedKeys()
+            .filter((key) => key === LEGACY_STORAGE_KEY
+                || key.startsWith(storageKeyForScope(account))
+                || key.startsWith(previousMatrixKeyForScope(account)))
+            .forEach((key) => removeStorage(key));
+        const batch = createEmptyWasteBatch({
+            scopeKey: state.scopeKey,
+            userId: state.batch.userId,
+            labId: state.batch.labId,
+        });
+        return { batch, cart: batch.components, parkedBatches: [], previousMatrix: null };
+    }),
+
     parkCurrentBatch: () => {
         const state = get();
         if (!state.batch.userId || !hasBatchContent(state.batch)) return false;
@@ -1381,6 +1409,6 @@ export const useWasteStore = create<WasteState>((set, get) => ({
     },
     clearSearchHistory: () => {
         set({ recentSearches: [] });
-        searchHistoryService.clearHistory().catch(console.error);
+        return searchHistoryService.clearHistory().catch(console.error);
     },
 }));

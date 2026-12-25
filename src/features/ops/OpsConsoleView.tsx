@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { ArrowLeft, BarChart3, Building2, Inbox, LayoutDashboard, LogOut, UserCircle } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import logo from '../../assets/burillab_app_icon.png'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { FeedbackInboxView } from '../admin/FeedbackInboxView'
 import { OpsAnalyticsView } from './OpsAnalyticsView'
 import { OpsHomeView } from './OpsHomeView'
@@ -67,11 +68,13 @@ function renderSection(
   navigate: (path: string) => void,
   consoleData: OpsConsoleData,
 ): ReactNode {
-  if (section === 'analytics') return <OpsAnalyticsView />
+  let screen: ReactNode
+  if (section === 'analytics') screen = <OpsAnalyticsView />
   // Both screens hand their list to the console, so the badges follow each approval or status change.
-  if (section === 'centers') return <SafetyCenterApprovalsView onItemsChange={consoleData.replaceCenters} />
-  if (section === 'feedback') return <FeedbackInboxView onItemsChange={consoleData.replaceFeedback} />
-  return <OpsHomeView data={consoleData} onNavigate={navigate} />
+  else if (section === 'centers') screen = <SafetyCenterApprovalsView onItemsChange={consoleData.replaceCenters} />
+  else if (section === 'feedback') screen = <FeedbackInboxView onItemsChange={consoleData.replaceFeedback} />
+  else screen = <OpsHomeView data={consoleData} onNavigate={navigate} />
+  return <ErrorBoundary placement="content" resetKey={section}>{screen}</ErrorBoundary>
 }
 
 /**

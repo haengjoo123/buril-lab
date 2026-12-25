@@ -1,8 +1,9 @@
-import React, { Suspense, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLabStore } from '../store/useLabStore';
 import { LAB_MEMBERSHIP_LIMIT, labService } from '../services/labService';
 import { Check, ChevronDown, Plus, Users, User, X } from 'lucide-react';
 import type { EnteredLab, LabEnteredKind } from './LabManagementModal';
+import { LazyPart } from './ErrorBoundary';
 import { LabInviteButton } from './LabInviteButton';
 import { useTranslation } from 'react-i18next';
 import { resolveLabSegmentAction } from './labContextSegment';
@@ -244,14 +245,14 @@ export const LabContextSwitcher: React.FC = () => {
             )}
 
             {manage && (
-                <Suspense fallback={null}>
+                <LazyPart suggestFeedback onClose={() => setManage(null)}>
                     <LabManagementModal
                         initialView={manage.initialView}
                         joinTarget={manage.joinTarget}
                         onClose={() => setManage(null)}
                         onLabEntered={(lab, kind) => setEntered({ lab, kind, at: Date.now() })}
                     />
-                </Suspense>
+                </LazyPart>
             )}
         </div>
     );

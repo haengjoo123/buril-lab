@@ -366,6 +366,75 @@ describe("calendar days", () => {
   });
 });
 
+// Typing 2025 into the year of a date field reports the years 2, 20, 202 and
+// then 2025, each as a finished date.
+describe("calendar dates typed one digit at a time", () => {
+  const open = async (more: Partial<CalendarEvent> = {}) => {
+    const calendar = await mount([event(more)]);
+    await click(calendar.element.querySelector(".tool-calendar-x-event")!);
+    return calendar;
+  };
+  const leave = (element: Element) =>
+    act(() => {
+      element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+
+  it.each([
+    ["Start (device timezone)", "start", 14],
+    ["End (device timezone)", "end", 15],
+  ] as const)("saves %s when its year is complete", async (label, key, hour) => {
+    const { element, events } = await open();
+    const input = field(element, label) as HTMLInputElement;
+    for (const year of ["0002", "0020", "0202"]) {
+      await type(input, `${year}-11-28T${hour}:00`);
+      // What is typed stays in the field; the event keeps its date.
+      expect(input.value).toBe(`${year}-11-28T${hour}:00`);
+      expect(events()[0][key]).toBe(local(27, hour));
+    }
+    await type(input, `2025-11-28T${hour}:00`);
+    expect(events()[0][key]).toBe(new Date(2025, 10, 28, hour).toISOString());
+  });
+
+  it("keeps the start of a whole-day event while the year of its end is typed", async () => {
+    const { element, events } = await open({
+      start: local(27),
+      end: local(28),
+      allDay: true,
+    });
+    const end = field(element, "End date (inclusive)") as HTMLInputElement;
+    for (const year of ["0002", "0020", "0202", "2026"])
+      await type(end, `${year}-11-29`);
+    expect(events()[0]).toMatchObject({ start: local(27), end: local(30) });
+    const start = field(element, "Start date") as HTMLInputElement;
+    for (const year of ["0002", "0020", "0202"]) await type(start, `${year}-11-27`);
+    expect(events()[0]).toMatchObject({ start: local(27), end: local(30) });
+  });
+
+  it("ends the repeats on a complete date, and drops the end when emptied", async () => {
+    const { element, events } = await open({ repeat: "weekly" });
+    const until = field(element, "Repeat until (optional)") as HTMLInputElement;
+    await type(until, "0202-12-18T14:00");
+    expect(events()[0].until).toBeUndefined();
+    await type(until, "2026-12-18T14:00");
+    expect(events()[0].until).toBe(local(18, 14, 0, 11));
+    await type(until, "");
+    expect(events()[0].until).toBeUndefined();
+  });
+
+  it("shows the saved date again when the field is left half typed", async () => {
+    const { element, events } = await open();
+    const start = field(element, "Start (device timezone)") as HTMLInputElement;
+    await type(start, "0202-11-27T14:00");
+    await leave(start);
+    expect(start.value).toBe("2026-11-27T14:00");
+    await type(start, "");
+    expect(start.value).toBe("");
+    await leave(start);
+    expect(start.value).toBe("2026-11-27T14:00");
+    expect(events()[0].start).toBe(local(27, 14));
+  });
+});
+
 describe("calendar ICS import and export", () => {
   const file = [
     "BEGIN:VCALENDAR",

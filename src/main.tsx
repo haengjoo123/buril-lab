@@ -1,10 +1,11 @@
-import { StrictMode, Suspense, lazy } from 'react'
+import { StrictMode, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import './index.css'
 import App from './App.tsx'
 import { AdaptiveViewportProvider } from './components/AdaptiveViewportProvider'
+import { ErrorBoundary, LazyPart } from './components/ErrorBoundary'
 import { NativeLaunchSplash } from './components/NativeLaunchSplash.tsx'
 const ReloadPrompt = lazy(() => import('./components/ReloadPrompt'))
 
@@ -48,16 +49,18 @@ cleanupNativeServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <ErrorBoundary placement="page">
     <AdaptiveViewportProvider>
     <BrowserRouter>
       <App />
       {shouldShowLaunchSplash ? <NativeLaunchSplash /> : null}
     </BrowserRouter>
     </AdaptiveViewportProvider>
+    </ErrorBoundary>
     {shouldEnablePwaPrompt ? (
-      <Suspense fallback={null}>
+      <LazyPart>
         <ReloadPrompt />
-      </Suspense>
+      </LazyPart>
     ) : null}
   </StrictMode>,
 )
