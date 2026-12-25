@@ -49,6 +49,8 @@ function readDividers(value: PreviewRow['dividers']): number[] {
 }
 
 export interface CabinetTrashEntry { id: string; deleted_at: string; expires_at: string; payload: { shelves: unknown[]; items: { name: string }[] } }
+/** `/api/cabinets/image-urls` refuses a request for more. */
+const MAX_IMAGE_URLS_PER_REQUEST = 50;
 const loadedSnapshots = new Map<string, { revision: number; shelves: Set<string>; items: Set<string> }>();
 const readRequests = new Map<string, number>();
 const serializeCabinetShelves = (shelves: ShelfData[]) => shelves.map((shelf) => ({
@@ -81,6 +83,19 @@ const serializeCabinetShelves = (shelves: ShelfData[]) => shelves.map((shelf) =>
     })),
 }));
 
+async function signCabinetImages(cabinetIds: string[]): Promise<Record<string, string | null>> {
+    const result = await postJson<{ success: true; urls: Record<string, string | null> }>(
+        '/api/cabinets/image-urls', { cabinetIds },
+    );
+    if (result?.success !== true || !result.urls || typeof result.urls !== 'object'
+        || Array.isArray(result.urls) || Object.keys(result.urls).length !== cabinetIds.length
+        || cabinetIds.some((id) => !(id in result.urls)
+            || !(result.urls[id] === null || typeof result.urls[id] === 'string'))) {
+        throw new Error('Invalid private cabinet image response');
+    }
+    return result.urls;
+}
+
 export const cabinetService = {
     async getCabinets(): Promise<Cabinet[]> {
         const { currentLabId } = useLabStore.getState();
@@ -108,22 +123,18 @@ export const cabinetService = {
         // legacy public path.
         const privateCabinets = cabinets.map((cabinet) => cabinet.image_path
             ? { ...cabinet, image_url: undefined } : cabinet);
-        try {
-            const result = await postJson<{ success: true; urls: Record<string, string | null> }>(
-                '/api/cabinets/image-urls', { cabinetIds: privateIds },
-            );
-            if (result?.success !== true || !result.urls || typeof result.urls !== 'object'
-                || Array.isArray(result.urls) || Object.keys(result.urls).length !== privateIds.length
-                || privateIds.some((id) => !(id in result.urls)
-                    || !(result.urls[id] === null || typeof result.urls[id] === 'string'))) {
-                throw new Error('Invalid private cabinet image response');
-            }
-            return privateCabinets.map((cabinet) => cabinet.image_path
-                ? { ...cabinet, image_url: result.urls[cabinet.id] || undefined } : cabinet);
-        } catch {
-            console.error('Private cabinet image URLs are temporarily unavailable');
-            return privateCabinets;
+        const urls: Record<string, string | null> = {};
+        const requests: Promise<void>[] = [];
+        for (let start = 0; start < privateIds.length; start += MAX_IMAGE_URLS_PER_REQUEST) {
+            // A request that fails hides only its own photos.
+            requests.push(signCabinetImages(privateIds.slice(start, start + MAX_IMAGE_URLS_PER_REQUEST)).then(
+                (signed) => { Object.assign(urls, signed); },
+                () => { console.error('Private cabinet image URLs are temporarily unavailable'); },
+            ));
         }
+        await Promise.all(requests);
+        return privateCabinets.map((cabinet) => cabinet.image_path
+            ? { ...cabinet, image_url: urls[cabinet.id] || undefined } : cabinet);
     },
 
     // A list preview needs only geometry. In particular, it must never replace the

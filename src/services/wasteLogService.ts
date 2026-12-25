@@ -1028,6 +1028,10 @@ export interface FetchWasteLogsParams {
     search?: string;
     sortBy?: WasteLogSortBy;
     sortOrder?: 'asc' | 'desc';
+    /** Orders records with the same sort value by id, so that consecutive pages never repeat or miss one. */
+    stableOrder?: boolean;
+    /** Reads this lab (null: the personal space) instead of the one selected at the time of the request. */
+    labId?: string | null;
     createdAfter?: string;
     createdBefore?: string;
 }
@@ -1073,7 +1077,7 @@ export async function fetchWasteLogs(
     offset: number = 0,
     params?: Partial<FetchWasteLogsParams>,
 ): Promise<{ logs: WasteLogRecord[]; count: number }> {
-    const { currentLabId } = useLabStore.getState();
+    const currentLabId = params?.labId === undefined ? useLabStore.getState().currentLabId : params.labId;
     const searchFilter = buildWasteLogSearchFilter(params?.search);
     const sortBy = params?.sortBy ?? 'created_at';
     const sortOrder = params?.sortOrder ?? 'desc';
@@ -1097,9 +1101,10 @@ export async function fetchWasteLogs(
     if (createdAfter) query = query.gte('created_at', createdAfter);
     if (createdBefore) query = query.lte('created_at', createdBefore);
 
-    const { data, error, count } = await query
-        .order(sortBy, { ascending: sortOrder === 'asc', nullsFirst: false })
-        .range(offset, offset + limit - 1);
+    query = query.order(sortBy, { ascending: sortOrder === 'asc', nullsFirst: false });
+    if (params?.stableOrder) query = query.order('id');
+
+    const { data, error, count } = await query.range(offset, offset + limit - 1);
 
     if (error) {
         const status = (error as { status?: number }).status;
@@ -1119,6 +1124,42 @@ export async function fetchWasteLogs(
         logs: (data || []).map(normalizeWasteLogRow),
         count: count || 0,
     };
+}
+
+const EXPORT_PAGE_SIZE = 1000;
+const MAX_EXPORT_RESTARTS = 3;
+
+/**
+ * Fetch every matching record for an export. A response never holds more than 1,000 rows (`max_rows`), so
+ * the pages are read until the exact count is reached. A record added meanwhile shifts the later pages, so
+ * the read starts over. Anything else that does not add up, such as lost access, fails: these are legal
+ * records, and no export is better than one with records missing.
+ */
+export async function fetchAllWasteLogs(
+    params?: Pick<FetchWasteLogsParams, 'search' | 'sortBy' | 'sortOrder' | 'createdAfter' | 'createdBefore'>,
+): Promise<WasteLogRecord[]> {
+    const pageParams = { ...params, stableOrder: true, labId: useLabStore.getState().currentLabId };
+    const logs = new Map<string, WasteLogRecord>();
+    let total: number | undefined;
+    let read = 0;
+    let restarts = 0;
+    do {
+        const page = await fetchWasteLogs(EXPORT_PAGE_SIZE, read, pageParams);
+        total ??= page.count;
+        if (page.count > total && restarts < MAX_EXPORT_RESTARTS) {
+            restarts += 1;
+            total = page.count;
+            read = 0;
+            logs.clear();
+            continue;
+        }
+        page.logs.forEach((log) => logs.set(log.id, log));
+        read += page.logs.length;
+        if (page.count !== total || (page.logs.length === 0 && read < total)) break;
+    } while (read < total);
+
+    if (logs.size !== total) throw new Error('Waste logs changed during the export');
+    return [...logs.values()];
 }
 
 /** Fetch one waste log by its stable link id without widening the active lab scope. */

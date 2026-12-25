@@ -56,12 +56,18 @@ interface ExportEventRow {
 }
 
 const MAX_EXPORT_ROWS = 50000
+/** `max_rows`: a response never holds more rows, whatever limit is asked for. */
+const PAGE_SIZE = 1000
 const VALID_OUTCOMES = new Set(['matched', 'no_result', 'invalid_query', 'technical_error', 'legacy_success_unknown'])
 
+let kstDateFormat: Intl.DateTimeFormat | undefined
+
 function kstDate(value: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
+  // Created on first use, so the other routes in the same Worker bundle do not pay for it at start-up.
+  kstDateFormat ??= new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(value))
+  })
+  return kstDateFormat.format(new Date(value))
 }
 
 export function csvCell(value: unknown): string {
@@ -124,32 +130,31 @@ export const onRequestPost = async (context: {
     return json({ error: 'Export reason must contain 5 to 1000 characters.' }, { status: 400 })
   }
 
-  let query = auth.context.adminClient
-    .from('search_analytics_events')
-    .select(`
-      id, session_id, created_at, query_sanitized, query_type, search_channel,
-      outcome, chemical_result_count, product_result_count, cabinet_result_count,
-      latency_ms, matched_cas, matched_standard_name,
-      search_analytics_actions(action_type, target_type),
-      waste_log_items(
-        waste_log_id, chemical_name, cas_number, concentration_value, concentration_unit,
-        solution_volume_value, solution_volume_unit, solution_volume_normalized_ml,
-        waste_logs(id, matrix_code, stream_code, handling_action, confirmation_snapshot)
-      )
-    `)
-    .gte('created_at', from.toISOString())
-    .lt('created_at', to.toISOString())
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(MAX_EXPORT_ROWS + 1)
-  if (outcome) query = query.eq('outcome', outcome)
-  const { data, error } = await query
-  if (error) return internalErrorResponse('admin.analytics.export.read', error)
-  if ((data || []).length > MAX_EXPORT_ROWS) {
-    return json({ error: 'Export exceeds 50,000 events. Narrow the filters.' }, { status: 413 })
+  /** The events after `last`, or the first ones together with the exact number of all. */
+  const readPage = (last: ExportEventRow | undefined) => {
+    let query = auth.context.adminClient
+      .from('search_analytics_events')
+      .select(`
+        id, session_id, created_at, query_sanitized, query_type, search_channel,
+        outcome, chemical_result_count, product_result_count, cabinet_result_count,
+        latency_ms, matched_cas, matched_standard_name,
+        search_analytics_actions(action_type, target_type),
+        waste_log_items(
+          waste_log_id, chemical_name, cas_number, concentration_value, concentration_unit,
+          solution_volume_value, solution_volume_unit, solution_volume_normalized_ml,
+          waste_logs(id, matrix_code, stream_code, handling_action, confirmation_snapshot)
+        )
+      `, last ? undefined : { count: 'exact' })
+      .gte('created_at', last?.created_at ?? from.toISOString())
+      .lt('created_at', to.toISOString())
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(PAGE_SIZE)
+    if (last) query = query.or(`created_at.gt.${last.created_at},id.gt.${last.id}`)
+    if (outcome) query = query.eq('outcome', outcome)
+    return query
   }
 
-  const events = (data || []) as unknown as ExportEventRow[]
   const eventTokens = new Map<string, string>()
   const sessionTokens = new Map<string, string>()
   const batchTokens = new Map<string, string>()
@@ -161,47 +166,61 @@ export const onRequestPost = async (context: {
     'solution_volume_unit', 'solution_volume_ml', 'batch_ph', 'matrix', 'waste_stream', 'handling_action',
   ]
   const rows: string[] = [header.map(csvCell).join(',')]
-  for (const event of events) {
-    const actions = Array.from(new Set((event.search_analytics_actions || []).map((action) => (
-      action.target_type ? `${action.action_type}:${action.target_type}` : action.action_type
-    )))).sort().join(';')
-    const items = event.waste_log_items?.length ? event.waste_log_items : [null]
-    for (const item of items) {
-      if (rows.length > MAX_EXPORT_ROWS) {
-        return json({ error: 'Expanded export exceeds 50,000 rows. Narrow the filters.' }, { status: 413 })
-      }
-      const rawLog = item?.waste_logs
-      const log = Array.isArray(rawLog) ? rawLog[0] : rawLog
-      rows.push([
-        kstDate(event.created_at),
-        tokenFor(eventTokens, 'event', event.id),
-        tokenFor(sessionTokens, 'session', event.session_id),
-        event.query_sanitized,
-        event.query_type,
-        event.search_channel,
-        event.outcome,
-        event.chemical_result_count,
-        event.product_result_count,
-        event.cabinet_result_count,
-        event.latency_ms,
-        actions,
-        event.matched_cas,
-        event.matched_standard_name,
-        tokenFor(batchTokens, 'batch', item?.waste_log_id),
-        item?.chemical_name,
-        item?.cas_number,
-        item?.concentration_value,
-        item?.concentration_unit,
-        item?.solution_volume_value,
-        item?.solution_volume_unit,
-        item?.solution_volume_normalized_ml,
-        measuredPh(log?.confirmation_snapshot || null),
-        log?.matrix_code,
-        log?.stream_code,
-        log?.handling_action,
-      ].map(csvCell).join(','))
+  let read = 0
+  let total = Infinity
+  let last: ExportEventRow | undefined
+  do {
+    const { data, error, count } = await readPage(last)
+    if (error) return internalErrorResponse('admin.analytics.export.read', error)
+    const events = (data || []) as unknown as ExportEventRow[]
+    read += events.length
+    total = count ?? total
+    if (Math.max(read, count ?? 0) > MAX_EXPORT_ROWS) {
+      return json({ error: 'Export exceeds 50,000 events. Narrow the filters.' }, { status: 413 })
     }
-  }
+    for (const event of events) {
+      const actions = Array.from(new Set((event.search_analytics_actions || []).map((action) => (
+        action.target_type ? `${action.action_type}:${action.target_type}` : action.action_type
+      )))).sort().join(';')
+      const items = event.waste_log_items?.length ? event.waste_log_items : [null]
+      for (const item of items) {
+        if (rows.length > MAX_EXPORT_ROWS) {
+          return json({ error: 'Expanded export exceeds 50,000 rows. Narrow the filters.' }, { status: 413 })
+        }
+        const rawLog = item?.waste_logs
+        const log = Array.isArray(rawLog) ? rawLog[0] : rawLog
+        rows.push([
+          kstDate(event.created_at),
+          tokenFor(eventTokens, 'event', event.id),
+          tokenFor(sessionTokens, 'session', event.session_id),
+          event.query_sanitized,
+          event.query_type,
+          event.search_channel,
+          event.outcome,
+          event.chemical_result_count,
+          event.product_result_count,
+          event.cabinet_result_count,
+          event.latency_ms,
+          actions,
+          event.matched_cas,
+          event.matched_standard_name,
+          tokenFor(batchTokens, 'batch', item?.waste_log_id),
+          item?.chemical_name,
+          item?.cas_number,
+          item?.concentration_value,
+          item?.concentration_unit,
+          item?.solution_volume_value,
+          item?.solution_volume_unit,
+          item?.solution_volume_normalized_ml,
+          measuredPh(log?.confirmation_snapshot || null),
+          log?.matrix_code,
+          log?.stream_code,
+          log?.handling_action,
+        ].map(csvCell).join(','))
+      }
+    }
+    last = events.at(-1)
+  } while (last && read < total)
   const csv = `\ufeff${rows.join('\r\n')}\r\n`
   const hash = await sha256(csv)
   const filters = { from: from.toISOString(), to: to.toISOString(), ...(outcome ? { outcome } : {}) }
