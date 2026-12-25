@@ -1,7 +1,9 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Menu, Settings, ShoppingBag } from 'lucide-react';
 import logo from '../assets/burillab_app_icon.png';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
+import { ErrorBoundary, LazyPart } from './ErrorBoundary';
 import { LabContextSwitcher } from './LabContextSwitcher';
 import { DesktopSideNav } from './DesktopSideNav';
 import { MobileSideNav } from './MobileSideNav';
@@ -50,6 +52,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     onRemoveRecentSearch,
 }) => {
     const { t } = useTranslation();
+    const location = useLocation();
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -153,13 +156,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 </div>
                 <div ref={attachContainer} className="adaptive-content relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <AdaptiveContentContext.Provider value={contentBounds}>
-                        <main className="h-full min-h-0 min-w-0 overflow-y-auto">{children}</main>
+                        <main className="h-full min-h-0 min-w-0 overflow-y-auto">
+                            <ErrorBoundary placement="content" suggestFeedback resetKey={`${location.pathname}${location.search}`}>
+                                {children}
+                            </ErrorBoundary>
+                        </main>
                     </AdaptiveContentContext.Provider>
                 </div>
             </div>
             {isMenuOpen && mode === 'bottom' && onTabClick && <MobileSideNav activeTab={activeTab} isAdmin={isAdmin} adminAttentionCount={adminAttentionCount} userEmail={userEmail} recentSearches={recentSearches} onTabClick={onTabClick} onRecentSearchClick={onRecentSearchClick} onRemoveRecentSearch={onRemoveRecentSearch} onSettingsClick={() => setIsSettingsOpen(true)} onClose={closeMenu} triggerRef={menuButtonRef} />}
             {isSettingsOpen && (
-                <Suspense fallback={null}>
+                <LazyPart onClose={() => setIsSettingsOpen(false)}>
                     <SettingsModal
                         isAuthenticated={Boolean(userEmail)}
                         userEmail={userEmail}
@@ -167,7 +174,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                         onClose={() => setIsSettingsOpen(false)}
                         feedbackSourceScreen={onTabClick ? activeTab : undefined}
                     />
-                </Suspense>
+                </LazyPart>
             )}
         </div>
     );

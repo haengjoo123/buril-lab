@@ -631,11 +631,23 @@ export function occurrences(
   }
   return result;
 }
+/** The most repeats of one event that may be going on at the same time. */
+const MAX_OVERLAP = 31;
+const PERIOD: Record<CalendarEvent["repeat"], number> = {
+  none: Infinity,
+  daily: DAY,
+  weekly: 7 * DAY,
+  monthly: 31 * DAY,
+};
 /**
  * The occurrences that are still going on at `from` or begin before `to`.
  * `occurrences` goes by the start alone, which leaves out an event that
  * began before the window and runs into it (the last days of a week-long
  * trip, seen from the next month).
+ *
+ * An event with a wrong year can last far longer than the time between its
+ * repeats: a daily one from the year 2 to 2026 is on every day thousands of
+ * times over. It is given once, which is enough to see it and correct it.
  */
 export function occurrencesTouching(
   event: CalendarEvent,
@@ -643,7 +655,11 @@ export function occurrencesTouching(
   to: Date
 ): CalendarEvent[] {
   const length = Math.max(0, +new Date(event.end) - +new Date(event.start));
-  return occurrences(event, new Date(+from - length), to).filter(
+  const series: CalendarEvent =
+    length > MAX_OVERLAP * PERIOD[event.repeat]
+      ? { ...event, repeat: "none" }
+      : event;
+  return occurrences(series, new Date(+from - length), to).filter(
     (occurrence) =>
       +new Date(occurrence.end) > +from || +new Date(occurrence.start) >= +from
   );

@@ -5,6 +5,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { requestAdaptiveBack } from './utils/adaptiveLayout';
 import { MainLayout } from './components/MainLayout';
 import { AccountBoundary } from './components/AccountBoundary';
+import { ErrorBoundary, LazyPart } from './components/ErrorBoundary';
 import { SearchTabView } from './components/SearchTabView';
 import { VoiceAgentSheet } from './components/VoiceAgentSheet';
 import { openVoiceAgentSheet } from './components/openVoiceAgentSheet';
@@ -949,9 +950,11 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
           onSignOut={signOut}
           onExitToLab={() => navigate(labAppRoute())}
         >
-          <Suspense fallback={<TabContentFallback />}>
-            <SafetyCenterWorkspace />
-          </Suspense>
+          <ErrorBoundary placement="content" resetKey={location.pathname}>
+            <Suspense fallback={<TabContentFallback />}>
+              <SafetyCenterWorkspace />
+            </Suspense>
+          </ErrorBoundary>
         </SafetyCenterShell>
       </>
     );
@@ -962,10 +965,10 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
       <SafetyDisclaimer />
 
       {appToastElement}
-      {user?.id && (isLabToolsEnabled) && <Suspense fallback={null}><ToolsRuntime ownerId={user.id}/></Suspense>}
+      {user?.id && (isLabToolsEnabled) && <LazyPart><ToolsRuntime ownerId={user.id}/></LazyPart>}
 
       {isWelcomeOpen && isOnboardingRemoteChecked && !isScanning && (
-        <Suspense fallback={null}>
+        <LazyPart>
           <OnboardingMissionPanel
             activeTab={activeTab}
             cartCount={cart.length}
@@ -978,11 +981,11 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
             onOpenScanner={() => setIsScanning(true)}
             onNavigateTab={handleOnboardingNavigateTab}
           />
-        </Suspense>
+        </LazyPart>
       )}
 
       {isScanning && (
-        <Suspense fallback={
+        <LazyPart suggestFeedback onClose={() => setIsScanning(false)} fallback={
           <div className="adaptive-overlay fixed inset-0 z-50 bg-black flex items-center justify-center">
             <Loader2 className="w-10 h-10 text-white animate-spin" />
           </div>
@@ -996,12 +999,12 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
               requestSearchInputFocus();
             }}
           />
-        </Suspense>
+        </LazyPart>
       )}
 
       {isCartOpen && isAuthenticated && (
         isWasteV2Enabled ? (
-          <Suspense fallback={null}>
+          <LazyPart suggestFeedback onClose={() => setIsCartOpen(false)}>
             <CartView
               onClose={() => setIsCartOpen(false)}
               onDisposed={incrementLogRefreshKey}
@@ -1022,7 +1025,7 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
                 handleTabClick('search');
               }}
             />
-          </Suspense>
+          </LazyPart>
         ) : (
           <WasteV2DisabledCartView
             onClose={() => setIsCartOpen(false)}
@@ -1254,16 +1257,20 @@ function AppContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
  * Route screens load on demand. One boundary above the whole app means a
  * navigation keeps the current screen until the next one is ready, and the
  * first load shows the same full-screen loader as session restore does.
+ * A page that fails gives way to a notice, until another address is opened.
  */
 function App() {
   const auth = useAuth();
+  const { pathname } = useLocation();
   if (auth.isLoading) return <FullScreenLoader />;
   return (
-    <Suspense fallback={<FullScreenLoader />}>
-      <AccountBoundary userId={auth.user?.id ?? null}>
-        <AppContent auth={auth} />
-      </AccountBoundary>
-    </Suspense>
+    <ErrorBoundary placement="page" resetKey={pathname}>
+      <Suspense fallback={<FullScreenLoader />}>
+        <AccountBoundary userId={auth.user?.id ?? null}>
+          <AppContent auth={auth} />
+        </AccountBoundary>
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

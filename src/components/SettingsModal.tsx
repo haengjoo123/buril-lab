@@ -14,6 +14,8 @@ import type { AppTab } from '../hooks/useAppUiState';
 import { useLabStore } from '../store/useLabStore';
 import { buildFeedbackInsert } from '../utils/feedbackPayload';
 import { analyticsService } from '../services/analyticsService';
+import { clearSearchAnalyticsSession } from '../services/searchAnalyticsService';
+import { reloadPage } from '../utils/reloadPage';
 import {
     LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY,
     SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY,
@@ -24,6 +26,13 @@ import { ReminderSettingsPanel } from '../features/reminders/ReminderSettingsPan
 import { isDailyInspectionEnabled, isDeviceRemindersEnabled } from '../config/featureFlags';
 
 const onboardingPlatform = Capacitor.isNativePlatform() ? 'native' : 'web';
+/** How long reloading waits for the server to delete the search history. */
+const HISTORY_DELETE_WAIT_MS = 3000;
+
+const forgetSafetyAcknowledgement = () => {
+    localStorage.removeItem(SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+};
 
 interface SettingsModalProps {
     isAuthenticated?: boolean;
@@ -36,7 +45,7 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: authenticatedFromLayout, userEmail, onSignOut, onClose, feedbackSourceScreen }) => {
-        const clearCart = useWasteStore((state) => state.clearCart);
+        const clearAllCarts = useWasteStore((state) => state.clearAllCarts);
         const clearSearchHistory = useWasteStore((state) => state.clearSearchHistory);
         const resetOnboarding = useOnboardingStore((state) => state.resetOnboarding);
     const dialogRef = React.useRef<HTMLDivElement>(null);
@@ -92,18 +101,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
             description: t('settings_reset_confirm_desc'),
             isDestructive: true,
             onConfirm: () => {
-                clearCart();
-                clearSearchHistory();
-                const currentLang = i18n.language;
-                localStorage.clear();
-                localStorage.setItem('i18nextLng', currentLang);
+                // Only what the notice names. The rest of what this browser keeps,
+                // the login first of all, stays.
+                clearAllCarts();
+                const historyDeleted = clearSearchHistory();
+                clearSearchAnalyticsSession();
+                forgetSafetyAcknowledgement();
 
                 setDialogConfig({
                     isOpen: true,
                     type: 'alert',
                     title: t('settings_reset_complete_title'),
                     description: t('settings_reset_complete_desc'),
-                    onConfirm: () => window.location.reload()
+                    // Reloading at once would cut the deletion on the server short.
+                    onConfirm: () => {
+                        const limit = new Promise((resolve) => setTimeout(resolve, HISTORY_DELETE_WAIT_MS));
+                        void Promise.race([historyDeleted, limit]).then(reloadPage);
+                    }
                 });
             }
         });
@@ -116,8 +130,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
             title: t('settings_view_guide'),
             description: t('settings_view_guide_confirm_desc'),
             onConfirm: () => {
-                localStorage.removeItem(SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
-                localStorage.removeItem(LEGACY_SAFETY_ACKNOWLEDGEMENT_STORAGE_KEY);
+                forgetSafetyAcknowledgement();
                 setDialogConfig({
                     isOpen: true,
                     type: 'alert',

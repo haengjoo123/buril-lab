@@ -117,6 +117,41 @@ function TimezoneField({
   );
 }
 /**
+ * A date field reports a date for every digit of the year: typing 2026 gives
+ * the years 2, 20 and 202 on the way. What is typed is kept here and passed on
+ * once the year has four digits, or when the field is emptied. Leaving the
+ * field before that brings the saved date back.
+ */
+function DateField({
+  label,
+  type,
+  value,
+  onChange,
+}: {
+  label: string;
+  type: "date" | "datetime-local";
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <label className="tool-field">
+      <span>{label}</span>
+      <input
+        type={type}
+        value={typed ?? value}
+        onChange={(e) => {
+          const next = e.target.value,
+            complete = /^[1-9]\d{3}-/.test(next);
+          setTyped(complete ? null : next);
+          if (complete || !next) onChange(next);
+        }}
+        onBlur={() => setTyped(null)}
+      />
+    </label>
+  );
+}
+/**
  * A date-time field reports a change for every part typed, so excluding on
  * change added one exclusion per keystroke. The value is collected here and
  * added once, on request. A whole-day event is excluded by its date.
@@ -669,7 +704,7 @@ export default function CalendarTool() {
             <div className="tool-grid">
               {event.allDay ? (
                 <>
-                  <Field
+                  <DateField
                     type="date"
                     label={t("시작일", "Start date")}
                     value={span.first}
@@ -685,7 +720,7 @@ export default function CalendarTool() {
                         );
                     }}
                   />
-                  <Field
+                  <DateField
                     type="date"
                     label={t("종료일 (포함)", "End date (inclusive)")}
                     value={span.last}
@@ -704,7 +739,7 @@ export default function CalendarTool() {
                 </>
               ) : (
                 <>
-                  <Field
+                  <DateField
                     type="datetime-local"
                     label={t("시작 (기기 시간대)", "Start (device timezone)")}
                     value={localDateInput(new Date(event.start))}
@@ -713,7 +748,7 @@ export default function CalendarTool() {
                         update({ start: new Date(start).toISOString() });
                     }}
                   />
-                  <Field
+                  <DateField
                     type="datetime-local"
                     label={t("종료 (기기 시간대)", "End (device timezone)")}
                     value={localDateInput(new Date(event.end))}
@@ -751,7 +786,7 @@ export default function CalendarTool() {
                 options={["none", "daily", "weekly", "monthly"]}
               />
               {event.allDay ? (
-                <Field
+                <DateField
                   type="date"
                   label={t("반복 종료일 (선택)", "Repeat until (optional)")}
                   value={
@@ -766,7 +801,7 @@ export default function CalendarTool() {
                   }
                 />
               ) : (
-                <Field
+                <DateField
                   type="datetime-local"
                   label={t("반복 종료 (선택)", "Repeat until (optional)")}
                   value={
