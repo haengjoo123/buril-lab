@@ -590,10 +590,17 @@ const firstStep = (
       : 0;
   return Math.max(0, passed - 2);
 };
+/**
+ * The occurrences that begin from `from` to `to`. With `every`, the repeats are
+ * taken in groups of that many and one stands for each group: the first that is
+ * not excluded. Groups count from the start of the series, whatever the window,
+ * so an occurrence given for a month is also the one given for a week in it.
+ */
 export function occurrences(
   event: CalendarEvent,
   from: Date,
-  to: Date
+  to: Date,
+  every = 1
 ): CalendarEvent[] {
   const result: CalendarEvent[] = [],
     start = new Date(event.start),
@@ -602,7 +609,8 @@ export function occurrences(
   const wall = wallTime(+start, event.timezone),
     day = new Date(wall).getUTCDate(),
     until = event.until ? new Date(event.until) : null;
-  for (let i = firstStep(event.repeat, wall, from); i < 10000; i++) {
+  let i = firstStep(event.repeat, wall, from);
+  for (i -= i % every; i < 10000 * every; i++) {
     const local = new Date(wall);
     if (event.repeat === "daily") local.setUTCDate(local.getUTCDate() + i);
     if (event.repeat === "weekly") local.setUTCDate(local.getUTCDate() + 7 * i);
@@ -619,6 +627,9 @@ export function occurrences(
         end: new Date(+d + duration).toISOString(),
       });
     if (event.repeat === "none") break;
+    // The group has its occurrence: on to the next one.
+    if (every > 1 && !event.exceptions.includes(d.toISOString()))
+      i += every - 1 - (i % every);
   }
   return result;
 }
@@ -636,21 +647,20 @@ const PERIOD: Record<CalendarEvent["repeat"], number> = {
  * began before the window and runs into it (the last days of a week-long
  * trip, seen from the next month).
  *
- * An event with a wrong year can last far longer than the time between its
- * repeats: a daily one from the year 2 to 2026 is on every day thousands of
- * times over. It is given once, which is enough to see it and correct it.
+ * An event can last far longer than the time between its repeats, if the last
+ * day of the repeats was entered as its end, or a wrong year: a daily one from
+ * the year 2 to 2026 is on every day thousands of times over. Its repeats are
+ * given one after another instead: the next one begins as the last one ends.
  */
 export function occurrencesTouching(
   event: CalendarEvent,
   from: Date,
   to: Date
 ): CalendarEvent[] {
-  const length = Math.max(0, +new Date(event.end) - +new Date(event.start));
-  const series: CalendarEvent =
-    length > MAX_OVERLAP * PERIOD[event.repeat]
-      ? { ...event, repeat: "none" }
-      : event;
-  return occurrences(series, new Date(+from - length), to).filter(
+  const length = Math.max(0, +new Date(event.end) - +new Date(event.start)),
+    overlap = length / PERIOD[event.repeat],
+    every = overlap > MAX_OVERLAP ? Math.floor(overlap) : 1;
+  return occurrences(event, new Date(+from - length), to, every).filter(
     (occurrence) =>
       +new Date(occurrence.end) > +from || +new Date(occurrence.start) >= +from
   );
