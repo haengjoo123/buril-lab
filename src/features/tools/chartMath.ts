@@ -63,30 +63,6 @@ export function shares(values: readonly number[]): number[] {
     total = positive.reduce((sum, value) => sum + value, 0);
   return positive.map((value) => (total > 0 ? value / total : 0));
 }
-/**
- * Keeps the largest `limit − 1` parts and folds the rest into one "other"
- * part, so a part-to-whole bar never needs more colours than can be told
- * apart. Order of the kept parts is unchanged.
- */
-export function foldParts<T extends { value: number }>(
-  parts: readonly T[],
-  limit: number,
-  other: (value: number, count: number) => T
-): T[] {
-  const shown = parts.filter((part) => part.value > 0);
-  if (shown.length <= limit) return [...shown];
-  const keep = new Set(
-    [...shown].sort((a, b) => b.value - a.value).slice(0, limit - 1)
-  );
-  const rest = shown.filter((part) => !keep.has(part));
-  return [
-    ...shown.filter((part) => keep.has(part)),
-    other(
-      rest.reduce((sum, part) => sum + part.value, 0),
-      rest.length
-    ),
-  ];
-}
 export const HEAT_STEPS = 7;
 /**
  * Step (0 … HEAT_STEPS − 1) of the one-hue ramp for a value within

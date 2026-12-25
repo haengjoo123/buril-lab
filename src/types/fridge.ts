@@ -4,13 +4,6 @@ export type { ReagentTemplateType } from '../utils/reagentModels';
 export interface ReagentTemplate {
     type: ReagentTemplateType;
     width: number; // Percentage width on shelf (0-100)
-    height: number;
-    depth: number;
-    modelPath?: string; // Path to GLB model if available
-    color: string; // Fallback color
-
-    // Optional data for dragging new items
-    chemicalData?: Record<string, unknown>; // Should be the full Chemical type
     name?: string;
 }
 
@@ -37,7 +30,6 @@ export interface ReagentPlacement {
     // User notes and additional info
     notes?: string;
     casNo?: string;
-    chemId?: number;
     expiryDate?: string; // ISO date string (YYYY-MM-DD)
     manufacturerDateType?: import('../utils/manufacturerDate').ManufacturerDateType;
     receivedDate?: string; // ISO date string (YYYY-MM-DD)
@@ -52,9 +44,6 @@ export interface ReagentPlacement {
 
 export interface DragItem {
     id: string; // placement ID
-    originalShelfId: string;
-    originalPosition: number;
-    originalDepthPosition?: number;
 }
 
 export interface PendingPlacement {
@@ -64,7 +53,6 @@ export interface PendingPlacement {
     depthPosition: number;
     width: number;
     template: ReagentTemplateType;
-    chemicalData?: Record<string, unknown>;
 }
 
 export interface ShelfData {
@@ -127,7 +115,6 @@ export interface CompatibilityPlanIssue {
     itemId: string;
     itemName: string;
     group: StoragePlacementGroup;
-    confidence: StorageClassificationConfidence;
     messageKey: string;
 }
 
@@ -149,7 +136,6 @@ export interface FridgeState {
     mode: 'VIEW' | 'EDIT' | 'PLACE';
     draggedItem: DragItem | null;
     pendingPlacement: PendingPlacement | null;
-    searchQuery: string;
 
     /** 시약장 가로 길이 (월드 유닛) */
     cabinetWidth: number;
@@ -166,18 +152,14 @@ export interface FridgeState {
     addShelf: () => void;
     adjustShelfHeight: (upperShelfId: string, direction: 'up' | 'down' | 'reset') => boolean;
     removeShelf: (shelfId: string) => void;
-    addDivider: (shelfId: string, position: number) => void;
     addVerticalPanel: (position?: number) => void;
     removeVerticalPanel: () => void;
-    moveDivider: (shelfId: string, index: number, position: number) => void;
-    removeDivider: (shelfId: string, index: number) => void;
     placeReagent: (shelfId: string, item: Omit<ReagentPlacement, 'shelfId'>) => boolean;
     moveReagent: (id: string, newShelfId: string, newPosition: number, newDepthPosition?: number) => boolean;
     removeReagent: (id: string) => void;
     undoCabinetLayout: () => boolean;
     redoCabinetLayout: () => boolean;
     setMode: (mode: 'VIEW' | 'EDIT' | 'PLACE') => void;
-    setSearchQuery: (query: string) => void;
     setDraggedTemplate: (template: ReagentTemplate | null) => void;
     setDraggedItem: (item: DragItem | null) => void;
     setPendingPlacement: (placement: PendingPlacement | null) => void;
@@ -194,10 +176,6 @@ export interface FridgeState {
     setHighlightedItemId: (id: string | string[] | null) => void;
     updateReagent: (id: string, updates: Partial<ReagentPlacement>) => boolean;
 
-    // Auto-placement
-    autoPlaceReagent: (itemData: Omit<ReagentPlacement, 'shelfId' | 'position' | 'depthPosition'>) => { itemId: string; shelfLevel: number; reagentName: string } | null;
-    autoPlaceResult: { itemId: string; shelfLevel: number; reagentName: string } | null;
-    clearAutoPlaceResult: () => void;
     compatibilityPlanPreview: CompatibilityPlanPreview | null;
     isBuildingCompatibilityPlan: boolean;
     isApplyingCompatibilityPlan: boolean;

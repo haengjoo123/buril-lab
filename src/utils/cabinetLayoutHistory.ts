@@ -45,11 +45,10 @@ export const areCabinetLayoutsEqual = (left: ShelfData[], right: ShelfData[]) =>
 
 export const pushCabinetLayoutHistory = (
     stack: CabinetLayoutSnapshot[],
-    snapshot: CabinetLayoutSnapshot,
-    limit = CABINET_LAYOUT_HISTORY_LIMIT
+    snapshot: CabinetLayoutSnapshot
 ): CabinetLayoutSnapshot[] => {
     const next = [...stack, createCabinetLayoutSnapshot(snapshot)];
-    return next.length > limit ? next.slice(next.length - limit) : next;
+    return next.length > CABINET_LAYOUT_HISTORY_LIMIT ? next.slice(next.length - CABINET_LAYOUT_HISTORY_LIMIT) : next;
 };
 
 export const restoreCabinetLayoutSnapshot = (

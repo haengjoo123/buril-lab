@@ -22,7 +22,6 @@
   --chart-negative: #d03b3b;
   --chart-track: #cde2fb;
   --chart-good: #0ca30c;
-  --chart-warning: #fab219;
   --chart-critical: #d03b3b;
   /* One hue, more is darker; the lightest step recedes toward the surface. */
   --chart-seq-0: #cde2fb;
@@ -74,13 +73,9 @@
   font-size: 14px;
   font-weight: 650;
 }
-.tool-chart > figcaption > span,
-.tool-chart-note {
+.tool-chart > figcaption > span {
   font-size: 12px;
   color: var(--chart-ink-2);
-}
-.tool-chart-note {
-  margin: 8px 0 0;
 }
 
 /* ---- Fills by palette slot. Labels inside a fill are white, or near-black on yellow. ---- */
@@ -135,9 +130,6 @@
   gap: 2px;
   height: 28px;
 }
-.tool-chart-segments[data-thin] {
-  height: 8px;
-}
 .tool-chart-seg {
   position: relative;
   display: flex;
@@ -149,10 +141,6 @@
   font-weight: 600;
   white-space: nowrap;
   outline: none;
-}
-.tool-chart-segments[data-thin] > .tool-chart-seg {
-  padding: 0;
-  border-radius: 999px;
 }
 .tool-chart-seg:hover,
 .tool-chart-seg:focus-visible {
@@ -231,12 +219,9 @@
 }
 .tool-chart-meter[data-tone="good"] .tool-chart-meter-track { background: #cfecd0; }
 .tool-chart-meter[data-tone="good"] .tool-chart-meter-track > span { background: var(--chart-good); }
-.tool-chart-meter[data-tone="warning"] .tool-chart-meter-track { background: #fdebc2; }
-.tool-chart-meter[data-tone="warning"] .tool-chart-meter-track > span { background: var(--chart-warning); }
 .tool-chart-meter[data-tone="critical"] .tool-chart-meter-track { background: #f6d2d2; }
 .tool-chart-meter[data-tone="critical"] .tool-chart-meter-track > span { background: var(--chart-critical); }
 .dark .tool-chart-meter[data-tone="good"] .tool-chart-meter-track { background: #14401a; }
-.dark .tool-chart-meter[data-tone="warning"] .tool-chart-meter-track { background: #4a3a10; }
 .dark .tool-chart-meter[data-tone="critical"] .tool-chart-meter-track { background: #4a1c1c; }
 .tool-chart-meter-track > i {
   position: absolute;
@@ -376,10 +361,6 @@
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
-}
-.tool-chart-area {
-  opacity: 0.1;
-  stroke: none;
 }
 .tool-chart-dot {
   stroke: var(--chart-surface);

@@ -15,34 +15,35 @@ import { cabinetService } from '../services/cabinetService';
 import {
     inventoryService,
     storageLocationService,
+    type CreateInventoryInput,
     type StorageLocation,
 } from '../services/inventoryService';
 import { useFridgeStore } from '../store/fridgeStore';
-import type { ReagentPlacement, ReagentTemplateType } from '../types/fridge';
 import { AppSelect } from './AppSelect';
 import { StorageLocationIcon } from './StorageLocationIcon';
-import { ReagentDateFields } from './ReagentDateFields';
+import { ReagentDateFields, type ReagentDateValues } from './ReagentDateFields';
 import { QuantityStepper } from '../features/inventory/QuantityStepper';
+import { placementFromInventory } from '../features/inventory/placementFields';
 import { translateLocationName } from '../utils/i18nUtils';
-import { guessTemplateFromCapacity, getWidthForTemplate } from '../utils/guessReagentTemplate';
-import type { ManufacturerDateType } from '../utils/manufacturerDate';
+import { guessTemplateFromCapacity } from '../utils/guessReagentTemplate';
+import { trackInBackground } from '../utils/trackInBackground';
 
 interface InventoryRegistrationModalProps {
     product: MediaProduct;
     isOpen: boolean;
     onClose: () => void;
-    onSuccess?: () => void;
     /** Called when the user wants to navigate to the cabinet to see the placed item */
     onNavigateToCabinet?: (cabinetId: string, itemId: string) => void;
     /** CAS prefilled from a chemical search result. */
     initialCasNumber?: string;
 }
 
+const EMPTY_DATES: Required<ReagentDateValues> = { manufacturer_date_type: 'unlabeled', expiry_date: '', received_date: '', opened_date: '' };
+
 export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProps> = ({
     product,
     isOpen,
     onClose,
-    onSuccess,
     onNavigateToCabinet,
     initialCasNumber = '',
 }) => {
@@ -56,10 +57,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
     const [casNumber, setCasNumber] = useState(initialCasNumber);
     const [quantity, setQuantity] = useState(1);
     const [capacity, setCapacity] = useState('');
-    const [expiryDate, setExpiryDate] = useState('');
-    const [manufacturerDateType, setManufacturerDateType] = useState<ManufacturerDateType>('unlabeled');
-    const [receivedDate, setReceivedDate] = useState('');
-    const [openedDate, setOpenedDate] = useState('');
+    const [dates, setDates] = useState(EMPTY_DATES);
     const [storageType, setStorageType] = useState<'cabinet' | 'other'>('other');
     const [selectedCabinetId, setSelectedCabinetId] = useState<string>('');
     const [selectedLocationId, setSelectedLocationId] = useState<string>('');
@@ -92,7 +90,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
 
     const loadData = async () => {
         const [cabs, locs] = await Promise.all([
-            cabinetService.getCabinets(),
+            cabinetService.getCabinets({ photos: false }),
             storageLocationService.getLocations(),
         ]);
         setCabinets(cabs);
@@ -112,10 +110,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
         setCasNumber(initialCasNumber);
         setQuantity(1);
         setCapacity('');
-        setExpiryDate('');
-        setManufacturerDateType('unlabeled');
-        setReceivedDate('');
-        setOpenedDate('');
+        setDates(EMPTY_DATES);
         setStorageType('other');
         setSelectedCabinetId('');
         setSelectedLocationId('');
@@ -136,17 +131,13 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
         }
     };
 
-    const resetForm = () => {
-        initializeForm();
-    };
-
     const handleSubmit = async () => {
         if (!itemName.trim()) {
             setError(t('inventory_error_name_required'));
             return;
         }
 
-        if (expiryDate && manufacturerDateType === 'unlabeled') {
+        if (dates.expiry_date && dates.manufacturer_date_type === 'unlabeled') {
             setError(t('scan_manufacturer_date_type_required'));
             return;
         }
@@ -166,7 +157,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
 
         try {
             // 1. Register in inventory table
-            const result = await inventoryService.createItem({
+            const input: CreateInventoryInput = {
                 name: itemName.trim(),
                 brand: brand.trim() || undefined,
                 product_number: selectedProductNumber || undefined,
@@ -177,19 +168,20 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                 cabinet_id: storageType === 'cabinet' ? selectedCabinetId : undefined,
                 storage_location_id: storageType === 'other' ? selectedLocationId : undefined,
                 product_id: product.id,
-                expiry_date: expiryDate || undefined,
-                manufacturer_date_type: manufacturerDateType,
-                received_date: receivedDate || undefined,
-                opened_date: openedDate || undefined,
+                expiry_date: dates.expiry_date || undefined,
+                manufacturer_date_type: dates.manufacturer_date_type,
+                received_date: dates.received_date || undefined,
+                opened_date: dates.opened_date || undefined,
                 memo: memo || undefined,
-            });
+            };
+            const result = await inventoryService.createItem(input);
 
             if (!result) {
                 setError(t('inventory_error'));
                 return;
             }
 
-            await analyticsService.trackCommerceIntentEvent({
+            trackInBackground(analyticsService.trackCommerceIntentEvent({
                 eventType: 'inventory_registered',
                 sourceScreen: 'inventory_registration_modal',
                 storageType,
@@ -209,11 +201,11 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                     capacity_input_method: capacity ? 'manual' : 'unknown',
                     product_name: product.product_name || null,
                 },
-            });
+            }));
 
             // 2. If cabinet storage, actually place the reagent on a shelf
             if (storageType === 'cabinet' && selectedCabinetId) {
-                const placedItemId = await placeToCabinet(result.id);
+                const placedItemId = await placeToCabinet(result.id, input);
                 if (placedItemId) {
                     setSuccessState({
                         type: 'cabinet',
@@ -230,9 +222,8 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                 // Other storage — simple success, auto-close after delay
                 setSuccessState({ type: 'other' });
                 setTimeout(() => {
-                    onSuccess?.();
                     onClose();
-                    resetForm();
+                    initializeForm();
                 }, 1200);
             }
         } catch {
@@ -243,38 +234,13 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
     };
 
     /** Load the target cabinet into fridgeStore, auto-place, and save */
-    const placeToCabinet = async (inventoryId: string): Promise<string | null> => {
+    const placeToCabinet = async (inventoryId: string, input: CreateInventoryInput): Promise<string | null> => {
         const store = useFridgeStore.getState();
 
         // Load the cabinet data
         await store.loadCabinet(selectedCabinetId);
 
-        // Determine template type based on capacity string
-        const template: ReagentTemplateType = guessTemplateFromCapacity(capacity);
-
-        // Build reagent placement data
-        const itemData: Omit<ReagentPlacement, 'shelfId' | 'position' | 'depthPosition'> = {
-            id: '', // autoPlaceReagent will assign a new UUID
-            reagentId: inventoryId,
-            linkedInventoryItemId: inventoryId,
-            name: itemName.trim(),
-            width: getWidthForTemplate(template),
-            template,
-            isAcidic: false,
-            isBasic: false,
-            hCodes: [],
-            notes: memo || undefined,
-            casNo: casNumber.trim() || undefined,
-            capacity: capacity || undefined,
-            productNumber: selectedProductNumber || undefined,
-            brand: brand.trim() || undefined,
-            expiryDate: expiryDate || undefined,
-            manufacturerDateType,
-            receivedDate: receivedDate || undefined,
-            openedDate: openedDate || undefined,
-        };
-
-        const placeResult = useFridgeStore.getState().autoPlaceReagent(itemData);
+        const placeResult = useFridgeStore.getState().autoPlaceReagent(placementFromInventory(inventoryId, input, guessTemplateFromCapacity(input.capacity || '')));
 
         if (placeResult) {
             // Save the cabinet state with the new item
@@ -285,7 +251,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                 'add',
                 itemName.trim() || product.product_name || 'Unknown',
             );
-            await analyticsService.trackStorageWarningIgnoredForItem({
+            trackInBackground(analyticsService.trackStorageWarningIgnoredForItem({
                 cabinetId: selectedCabinetId,
                 shelves: useFridgeStore.getState().shelves,
                 relatedItemId: placeResult.itemId,
@@ -294,7 +260,7 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                 metadata: {
                     product_id: product.id,
                 },
-            });
+            }));
             return placeResult.itemId;
         }
 
@@ -312,14 +278,13 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
         // 모달을 같은 클릭 프레임에 바로 닫으면 뒤쪽 탭/카드가 클릭되어 목록 화면으로 덮일 수 있습니다.
         window.setTimeout(() => {
             onClose();
-            resetForm();
+            initializeForm();
         }, 0);
     };
 
     const handleCloseAfterSuccess = () => {
-        onSuccess?.();
         onClose();
-        resetForm();
+        initializeForm();
     };
 
     if (!isOpen) return null;
@@ -636,18 +601,8 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                     </div>
 
                     <ReagentDateFields
-                        value={{
-                            manufacturer_date_type: manufacturerDateType,
-                            expiry_date: expiryDate,
-                            received_date: receivedDate,
-                            opened_date: openedDate,
-                        }}
-                        onChange={(next) => {
-                            setManufacturerDateType(next.manufacturer_date_type);
-                            setExpiryDate(next.expiry_date);
-                            setReceivedDate(next.received_date);
-                            setOpenedDate(next.opened_date);
-                        }}
+                        value={dates}
+                        onChange={setDates}
                         inputClassName="w-full h-[46px] px-3 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                     />
 
@@ -697,5 +652,3 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
         </div>
     );
 };
-
-export default InventoryRegistrationModal;

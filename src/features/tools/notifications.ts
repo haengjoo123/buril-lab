@@ -284,13 +284,13 @@ async function toolChannel(
 
 const isToolNotification = (
   notification: { extra?: unknown },
-  owner?: string
+  owner: string
 ) => {
   const extra = notification.extra as
     | { burilTool?: unknown; owner?: unknown }
     | null
     | undefined;
-  return extra?.burilTool === true && (!owner || extra.owner === owner);
+  return extra?.burilTool === true && extra.owner === owner;
 };
 
 /**
@@ -386,12 +386,10 @@ export function syncToolNotifications(
  * Removes an account's tool notifications from this device, and what the
  * device remembered about its alerts. Called when the account signs out.
  */
-export function cancelToolNotifications(owner?: string): Promise<void> {
-  if (owner) {
-    stopped.set(owner, Date.now());
-    for (const key of [optInKey, lastSeenKey, claimsKey])
-      store(key(owner), null);
-  }
+export function cancelToolNotifications(owner: string): Promise<void> {
+  stopped.set(owner, Date.now());
+  for (const key of [optInKey, lastSeenKey, claimsKey])
+    store(key(owner), null);
   if (!Capacitor.isNativePlatform()) return Promise.resolve();
   return inTurn(async () => {
     const notifications = await plugin();
@@ -542,19 +540,18 @@ export function playAlertSound() {
 
 /**
  * Shows a browser notification for an alert, for when the page is not being
- * looked at. False when the browser does not allow it; Chrome on Android, for
- * one, only accepts notifications from a service worker.
+ * looked at. Does nothing when the browser does not allow it.
  */
 export function showSystemNotification(
   alert: { key: string; title: string; body: string },
   onClick: () => void
-): boolean {
+): void {
   try {
     if (
       typeof Notification === "undefined" ||
       Notification.permission !== "granted"
     )
-      return false;
+      return;
     const notification = new Notification(alert.title, {
       body: alert.body,
       // Another tab showing the same alert replaces this one instead of adding to it.
@@ -565,9 +562,8 @@ export function showSystemNotification(
       onClick();
       notification.close();
     };
-    return true;
   } catch {
-    return false;
+    // Chrome on Android, for one, only accepts notifications from a service worker.
   }
 }
 

@@ -5,12 +5,12 @@ import qrcode from 'qrcode-generator';
  * smudges or curved bottles; the quiet zone of four modules is part of the
  * QR specification and keeps scanners from reading neighbouring print.
  */
-export function qrSvg(text: string, options: { sizePx?: number; quietZone?: number } = {}): string {
+export function qrSvg(text: string, options: { sizePx?: number } = {}): string {
     const code = qrcode(0, 'M');
     code.addData(text, 'Byte');
     code.make();
     const count = code.getModuleCount();
-    const quiet = options.quietZone ?? 4;
+    const quiet = 4;
     const total = count + quiet * 2;
     const size = options.sizePx ?? 120;
 
@@ -26,6 +26,6 @@ export function qrSvg(text: string, options: { sizePx?: number; quietZone?: numb
         + '</svg>';
 }
 
-export function qrSvgDataUrl(text: string, options?: { sizePx?: number; quietZone?: number }): string {
+export function qrSvgDataUrl(text: string, options?: { sizePx?: number }): string {
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg(text, options))}`;
 }

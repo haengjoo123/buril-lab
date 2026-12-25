@@ -3,8 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { FolderOpen, Plus, Search } from "lucide-react";
 import type { ToolDocument, ToolId } from "./registry";
 import type { ToolRepository } from "./repository";
-import { useText, ErrorMessage } from "./ui";
+import { useText, EmptyState, ErrorMessage } from "./ui";
 import { duplicateData } from "./work";
+import { formatMediumDateTime } from "../../utils/dateText";
 
 /** One tool's named work: open, rename, duplicate, trash and restore. */
 export default function SavedWorkList({
@@ -49,10 +50,7 @@ export default function SavedWorkList({
     );
   const trashed = all.filter((doc) => doc.deleted_at);
   const edited = (doc: ToolDocument) =>
-    new Date(doc.updated_at).toLocaleString(t("ko-KR", "en-US"), {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+    formatMediumDateTime(doc.updated_at, t("ko-KR", "en-US"));
   return (
     <>
       <div className="tool-toolbar">
@@ -79,13 +77,14 @@ export default function SavedWorkList({
         </select>
       </div>
       {saved.length === 0 ? (
-        <div className="tool-empty-state">
-          <FolderOpen size={28} aria-hidden="true" />
-          <strong>
-            {needle
+        <EmptyState
+          icon={<FolderOpen size={28} aria-hidden="true" />}
+          title={
+            needle
               ? t("맞는 작업이 없습니다", "No matching work")
-              : t("저장한 작업이 없습니다", "No saved work")}
-          </strong>
+              : t("저장한 작업이 없습니다", "No saved work")
+          }
+        >
           <p>
             {needle
               ? t("다른 이름으로 검색해 보세요.", "Try another name.")
@@ -94,7 +93,7 @@ export default function SavedWorkList({
                   "Use the tool first, then keep work you will reuse with “Save work”."
                 )}
           </p>
-        </div>
+        </EmptyState>
       ) : (
         <ul className="tool-saved-list">
           {saved.map((doc) => (

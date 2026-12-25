@@ -10,6 +10,7 @@ import {
   Select,
   StoredNumberField,
   download,
+  canvasPng,
   csv,
   format,
   ErrorMessage,
@@ -132,9 +133,7 @@ export default function LadderTool() {
           "Log-spaced schematic, not actual migration"
         ),
       });
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png")
-      );
+      const blob = await canvasPng(canvas);
       if (!blob) throw Error("Could not create the image");
       await download(blob, exportName("png"), "image/png");
       setError("");

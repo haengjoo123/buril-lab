@@ -177,12 +177,11 @@ function applicabilityForRule(
 export function obligationsForEntries(
   entries: readonly ChemicalRegulationEntry[],
   concentrationPercent?: number | null,
-  rules: readonly RegulationObligationRule[] = REGULATION_OBLIGATION_RULES,
 ): RegulationObligation[] {
   const hazardous = entries.filter((entry) => isHazardousChemicalCategory(entry.category))
 
   const obligations: RegulationObligation[] = []
-  for (const rule of rules) {
+  for (const rule of REGULATION_OBLIGATION_RULES) {
     const triggering = hazardous
       .filter((entry) => rule.categories.includes(entry.category))
       .map((entry) => ({ entry, applicability: applicabilityForRule(entry, rule, concentrationPercent) }))
@@ -212,7 +211,6 @@ export function obligationsForEntries(
 export function hasObligation(
   entries: readonly ChemicalRegulationEntry[],
   id: RegulationObligationId,
-  concentrationPercent?: number | null,
 ): boolean {
-  return obligationsForEntries(entries, concentrationPercent).some((obligation) => obligation.id === id)
+  return obligationsForEntries(entries).some((obligation) => obligation.id === id)
 }

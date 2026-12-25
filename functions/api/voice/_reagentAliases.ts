@@ -1,5 +1,5 @@
 import { decisionMode, runDecisionTask, SELECTION_POLICIES, type ChoiceTask, type DecisionContext, type DecisionPolicyRevision } from '../ai/_decisions'
-import { candidateResolutionSchema, VOICE_CANDIDATE_MAX_OUTPUT_TOKENS, evaluateSelectionPolicy } from '../ai/_choiceResponses'
+import { candidateResolutionSchema, VOICE_CANDIDATE_MAX_OUTPUT_TOKENS, VOICE_CANDIDATE_MIN_CONFIDENCE, evaluateSelectionPolicy } from '../ai/_choiceResponses'
 export { candidateResolutionSchema, VOICE_CANDIDATE_MAX_OUTPUT_TOKENS } from '../ai/_choiceResponses'
 import { verifiedVoiceBlocks } from './_candidateConstraints'
 import { XMLParser } from 'fast-xml-parser'
@@ -149,7 +149,7 @@ function filterUsefulAliases(values: Array<string | null | undefined>, limit = M
   )
 }
 
-function getMatchKey(match: Pick<VoiceMatch, 'source' | 'id'>): string {
+export function getMatchKey(match: Pick<VoiceMatch, 'source' | 'id'>): string {
   return `${match.source}:${match.id}`
 }
 
@@ -288,24 +288,36 @@ export async function generateAliasesForMatch(
   })
 
   const pubchem = await fetchPubChemAliases(match.casNumber || match.name)
+  const referenceTerms = [
+    ...seeds,
+    pubchem?.canonicalName,
+    ...(pubchem?.synonyms || []),
+    pubchem?.casNumber,
+  ]
+  const referenceAliases = filterUsefulAliases(referenceTerms)
+  // Later names would be cut by the same limit, so KOSHA and the paid model call are skipped.
+  if (referenceAliases.length >= MAX_GENERATED_ALIASES) return referenceAliases
+
   const koshaName = await fetchKoshaKoreanNameByCas(env, match.casNumber || pubchem?.casNumber)
+  const openAIAliases = await generateOpenAIAliasesForMatch(
+    env,
+    match,
+    [...referenceTerms, koshaName].filter((value): value is string => Boolean(value)),
+    safetyIdentifier,
+  )
 
-  const openAIAliases = await generateOpenAIAliasesForMatch(env, match, [
-    ...seeds,
-    pubchem?.canonicalName,
-    ...(pubchem?.synonyms || []),
-    pubchem?.casNumber,
-    koshaName,
-  ].filter((value): value is string => Boolean(value)), safetyIdentifier)
+  return filterUsefulAliases([...referenceTerms, koshaName, ...openAIAliases])
+}
 
-  return filterUsefulAliases([
-    ...seeds,
-    pubchem?.canonicalName,
-    ...(pubchem?.synonyms || []),
-    pubchem?.casNumber,
-    koshaName,
-    ...openAIAliases,
-  ])
+export function buildLegacyVoiceCandidates(matches: VoiceMatch[]) {
+  return matches.slice(0, MAX_MATCH_CANDIDATES).map((match) => ({
+    candidateId: getMatchKey(match),
+    name: match.name,
+    brand: match.brand || '',
+    productNumber: match.productNumber || '',
+    casNumber: match.casNumber || '',
+    storageType: match.storageType || '',
+  }))
 }
 
 async function resolveLegacyCandidate(
@@ -320,14 +332,7 @@ async function resolveLegacyCandidate(
     return null
   }
 
-  const candidates = matches.slice(0, MAX_MATCH_CANDIDATES).map((match) => ({
-    candidateId: getMatchKey(match),
-    name: match.name,
-    brand: match.brand || '',
-    productNumber: match.productNumber || '',
-    casNumber: match.casNumber || '',
-    storageType: match.storageType || '',
-  }))
+  const candidates = buildLegacyVoiceCandidates(matches)
 
   const prompt = buildVoiceLegacyPrompt(rawInput, language, candidates)
 
@@ -343,9 +348,7 @@ async function resolveLegacyCandidate(
 
     console.info(JSON.stringify({ event: 'ai_response', feature: 'voiceCandidate', model: response.model, usage: response.usage, boundedFallback: bounded }))
     const candidateId = response.data.candidateId.trim() || null
-    const confidence = typeof response.data.confidence === 'number'
-      ? Math.max(0, Math.min(1, response.data.confidence))
-      : 0
+    const confidence = response.data.confidence
 
     if (!candidateId) {
       return null
@@ -385,22 +388,18 @@ export function buildAliasMap(
     )
   }
 
+  const rowTerms = new Map<string, Array<string | undefined>>()
   for (const row of aliasRows) {
     const key = `${row.source_item_type}:${row.source_item_id}`
-    const current = aliasMap.get(key) || []
-    aliasMap.set(key, dedupeAliasTerms([
-      ...current,
-      row.alias,
-      row.canonical_name,
-      row.cas_number || undefined,
-    ]))
+    const terms = rowTerms.get(key) ?? []
+    terms.push(row.alias, row.canonical_name, row.cas_number || undefined)
+    rowTerms.set(key, terms)
+  }
+  for (const [key, terms] of rowTerms) {
+    aliasMap.set(key, dedupeAliasTerms([...(aliasMap.get(key) || []), ...terms]))
   }
 
   return aliasMap
-}
-
-export function getMatchKeyForAlias(match: Pick<VoiceMatch, 'source' | 'id'>): string {
-  return getMatchKey(match)
 }
 
 export function buildAliasUpsertRows(
@@ -443,12 +442,14 @@ export async function resolveCandidateWithOpenAI(
 ): Promise<CandidateAliasResolution | null> {
   if (!matches.length || !env.OPENAI_API_KEY?.trim()) return null
   const config = await decisionMode(env, 'voiceCandidate')
-  const verified = config.mode !== 'legacy' && config.policy === SELECTION_POLICIES.voiceCandidate
+  // Legacy mode never looks at a decision task, so do not build one.
+  if (config.mode === 'legacy') return resolveLegacyCandidate(env, rawInput, language, matches, safetyIdentifier)
+  const verified = config.policy === SELECTION_POLICIES.voiceCandidate
   const task = verified ? buildVerifiedVoiceTask(rawInput, language, matches, safetyIdentifier, 'responses')
     : buildVoiceDecisionTask(rawInput, language, matches, safetyIdentifier)
   const result = await runDecisionTask({ ...context, env }, task,
     bounded => resolveLegacyCandidate(env, rawInput, language, matches, safetyIdentifier, bounded),
-    value => value && value.confidence >= 0.72 ? value.candidateId : null, undefined,
+    value => value && value.confidence >= VOICE_CANDIDATE_MIN_CONFIDENCE ? value.candidateId : null, undefined,
     { config, evaluate: verified ? evaluateSelectionPolicy : undefined })
   if (result.backend === 'legacy') return result.value
   if (result.backend === 'unavailable') return null
@@ -498,6 +499,11 @@ export function buildVoiceDecisionTask(rawInput: string, language: VoiceLanguage
     ...(['v3', 'v4'].includes(revision) ? { cabinetName: match.cabinetName || '', storageLocationName: match.storageLocationName || '',
       shelfIndex: match.shelfLevel ?? null, shelfNumber: typeof match.shelfLevel === 'number' ? match.shelfLevel + 1 : null } : {}),
   }))
+  const contentKeys = candidates.map(item => JSON.stringify({ ...item, candidateId: '' }))
+  const idsByContent = new Map<string, Set<string>>()
+  contentKeys.forEach((key, index) => {
+    idsByContent.set(key, (idsByContent.get(key) ?? new Set<string>()).add(candidates[index].candidateId))
+  })
   return { feature: 'voiceCandidate' as const, input: JSON.stringify({ query: rawInput, language, candidates }),
     policyVersion: `voice-candidate:${revision}`,
     instructions: revision === 'v1'
@@ -529,7 +535,7 @@ export function buildVoiceDecisionTask(rawInput: string, language: VoiceLanguage
       ...(revision !== 'v1' ? { description: JSON.stringify({ ...item, candidateId: undefined }) } : {}) })),
       { value: '__review__', ...(revision !== 'v1' ? { description: 'No uniquely identified matching inventory entry; ask the user to clarify.' } : {}) }],
     abstain: '__review__', safetyIdentifier,
-    blockedChoices: candidates.filter(a => candidates.some(b => a.candidateId !== b.candidateId && JSON.stringify({ ...a, candidateId: '' }) === JSON.stringify({ ...b, candidateId: '' }))).map(item => item.candidateId),
+    blockedChoices: candidates.filter((_, index) => idsByContent.get(contentKeys[index])!.size > 1).map(item => item.candidateId),
   }
 }
 

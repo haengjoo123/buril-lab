@@ -86,12 +86,14 @@ function verifyCommonCloudflareTarget(environment, expectedEnvironment) {
 }
 
 export function verifyCloudflareDeployInputs(environment) {
-  rejectLegacyCloudflareTokens(environment)
   const deploymentEnvironment = requireValue(environment, 'DEPLOY_ENVIRONMENT')
   if (!Object.hasOwn(RELEASE_ENVIRONMENTS, deploymentEnvironment)) {
     throw new Error('DEPLOY_ENVIRONMENT must be staging or production.')
   }
-  const expected = RELEASE_ENVIRONMENTS[deploymentEnvironment]
+  const { expected, runtimeConfigKvId, commitSha } = verifyCommonCloudflareTarget(
+    environment,
+    deploymentEnvironment,
+  )
 
   const stagingKoshaContentMode = requireValue(environment, 'STAGING_KOSHA_CONTENT_MODE')
   if (!KOSHA_CONTENT_MODES.has(stagingKoshaContentMode)) {
@@ -101,26 +103,11 @@ export function verifyCloudflareDeployInputs(environment) {
   if (requireValue(environment, 'CLOUDFLARE_PAGES_PROJECT') !== expected.project) {
     throw new Error('CLOUDFLARE_PAGES_PROJECT does not match DEPLOY_ENVIRONMENT.')
   }
-  const accountId = requireValue(environment, 'CLOUDFLARE_ACCOUNT_ID')
-  if (!CLOUDFLARE_ID_PATTERN.test(accountId)) throw new Error('CLOUDFLARE_ACCOUNT_ID is malformed.')
   requireValue(environment, 'PAGES_EPHEMERAL_TOKEN', 20)
   if (environment.WORKER_EPHEMERAL_TOKEN?.trim()) {
     throw new Error('WORKER_EPHEMERAL_TOKEN must not be exposed to the Pages deployment preflight.')
   }
   requireBooleanLiteral(environment, 'DEPLOY_STORAGE_BACKUP')
-
-  const runtimeConfigKvId = requireValue(environment, 'BURILLAB_RUNTIME_CONFIG_KV_ID')
-  if (!CLOUDFLARE_ID_PATTERN.test(runtimeConfigKvId)) {
-    throw new Error('BURILLAB_RUNTIME_CONFIG_KV_ID is malformed.')
-  }
-  if (runtimeConfigKvId !== expected.runtimeConfigKvId) {
-    throw new Error('BURILLAB_RUNTIME_CONFIG_KV_ID is not the approved namespace for this environment.')
-  }
-
-  const commitSha = requireValue(environment, 'DEPLOY_COMMIT_SHA')
-  if (!FULL_SHA_PATTERN.test(commitSha)) {
-    throw new Error('DEPLOY_COMMIT_SHA must be a lowercase, full 40-character Git SHA.')
-  }
 
   exactUrl(
     requireValue(environment, 'VITE_PUBLIC_APP_URL'),

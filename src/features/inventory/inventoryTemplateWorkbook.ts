@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import type { Cell } from 'exceljs';
 import {
     CONTAINER_TYPE_OPTIONS,
     INVENTORY_IMPORT_HEADER_KEYS,
@@ -6,7 +7,7 @@ import {
     getContainerTypeOptionLabels,
     getOtherLocationOptionLabels,
 } from './inventoryImportOptions';
-import { exportBlobPartAsFile } from '../../utils/fileExport';
+import { saveWorkbook } from '../../utils/excelFiles';
 
 interface InventoryTemplateWorkbookOptions {
     headers: string[];
@@ -110,8 +111,6 @@ async function getPreviewImages(): Promise<PreviewImageMap> {
     return images;
 }
 
-const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
 function applyTemplateLists(
     workbook: {
         addWorksheet: (name: string) => {
@@ -144,32 +143,35 @@ function applyTemplateLists(
     const shelfLevelValues = Array.from({ length: maxShelfLevel }, (_, index) => String(index + 1));
     const shelfSectionValues = Array.from({ length: maxSectionCount }, (_, index) => String(index + 1));
 
-    otherLocationLabels.forEach((label, index) => {
-        listWorksheet.getCell(index + 1, 1).value = label;
+    // The order fixes the column letters that the named ranges point to.
+    const lists: Array<[name: string, values: string[]]> = [
+        ['other_location_options', otherLocationLabels],
+        ['cabinet_name_options', cabinetNameValues],
+        ['container_type_options', containerLabels],
+        ['shelf_level_options', shelfLevelValues],
+        ['shelf_section_options', shelfSectionValues],
+        ['storage_type_options', storageTypeValues],
+    ];
+    lists.forEach(([name, values], listIndex) => {
+        const letter = columnLetterFromIndex(listIndex + 1);
+        values.forEach((value, index) => {
+            listWorksheet.getCell(index + 1, listIndex + 1).value = value;
+        });
+        workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$${letter}$1:$${letter}$${values.length}`, name);
     });
-    cabinetNameValues.forEach((name, index) => {
-        listWorksheet.getCell(index + 1, 2).value = name;
-    });
-    containerLabels.forEach((label, index) => {
-        listWorksheet.getCell(index + 1, 3).value = label;
-    });
-    shelfLevelValues.forEach((label, index) => {
-        listWorksheet.getCell(index + 1, 4).value = label;
-    });
-    shelfSectionValues.forEach((label, index) => {
-        listWorksheet.getCell(index + 1, 5).value = label;
-    });
-    storageTypeValues.forEach((label, index) => {
-        listWorksheet.getCell(index + 1, 6).value = label;
-    });
-
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$A$1:$A$${otherLocationLabels.length}`, 'other_location_options');
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$B$1:$B$${cabinetNameValues.length}`, 'cabinet_name_options');
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$C$1:$C$${containerLabels.length}`, 'container_type_options');
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$D$1:$D$${shelfLevelValues.length}`, 'shelf_level_options');
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$E$1:$E$${shelfSectionValues.length}`, 'shelf_section_options');
-    workbook.definedNames.add(`'${LIST_SHEET_NAME}'!$F$1:$F$${storageTypeValues.length}`, 'storage_type_options');
 }
+
+const listValidation = (allowBlank: boolean, formula: string, title: string, prompt: string, error: string) => ({
+    type: 'list',
+    allowBlank,
+    showErrorMessage: true,
+    showInputMessage: true,
+    formulae: [formula],
+    promptTitle: title,
+    prompt,
+    errorTitle: title,
+    error,
+});
 
 function applyInputValidations(
     worksheet: {
@@ -188,66 +190,53 @@ function applyInputValidations(
     const storageTypeColumnLetter = columnLetterFromIndex(storageTypeColumn);
 
     for (let rowIndex = firstInputRow; rowIndex < firstInputRow + VALIDATION_ROW_COUNT; rowIndex += 1) {
-        worksheet.getCell(rowIndex, storageTypeColumn).dataValidation = {
-            type: 'list',
-            allowBlank: false,
-            showErrorMessage: true,
-            showInputMessage: true,
-            formulae: ['storage_type_options'],
-            promptTitle: '보관유형',
-            prompt: '기타 또는 시약장 중 하나를 선택하세요.',
-            errorTitle: '보관유형',
-            error: '보관유형은 기타 또는 시약장 중 하나여야 합니다.',
-        };
+        worksheet.getCell(rowIndex, storageTypeColumn).dataValidation = listValidation(
+            false,
+            'storage_type_options',
+            '보관유형',
+            '기타 또는 시약장 중 하나를 선택하세요.',
+            '보관유형은 기타 또는 시약장 중 하나여야 합니다.',
+        );
 
-        worksheet.getCell(rowIndex, storageLocationColumn).dataValidation = {
-            type: 'list',
-            allowBlank: false,
-            showErrorMessage: true,
-            showInputMessage: true,
-            formulae: [`INDIRECT(IF(OR($${storageTypeColumnLetter}${rowIndex}="시약장",$${storageTypeColumnLetter}${rowIndex}="cabinet"),"cabinet_name_options","other_location_options"))`],
-            promptTitle: '보관위치',
-            prompt: '기타이면 냉장고/냉동고/상온보관/벤치/후드 중 선택, 시약장이면 시약장 이름을 선택하세요.',
-            errorTitle: '보관위치',
-            error: '보관유형에 맞는 보관위치를 목록에서 선택하세요.',
-        };
+        worksheet.getCell(rowIndex, storageLocationColumn).dataValidation = listValidation(
+            false,
+            `INDIRECT(IF(OR($${storageTypeColumnLetter}${rowIndex}="시약장",$${storageTypeColumnLetter}${rowIndex}="cabinet"),"cabinet_name_options","other_location_options"))`,
+            '보관위치',
+            '기타이면 냉장고/냉동고/상온보관/벤치/후드 중 선택, 시약장이면 시약장 이름을 선택하세요.',
+            '보관유형에 맞는 보관위치를 목록에서 선택하세요.',
+        );
 
-        worksheet.getCell(rowIndex, shelfLevelColumn).dataValidation = {
-            type: 'list',
-            allowBlank: true,
-            showErrorMessage: true,
-            showInputMessage: true,
-            formulae: ['shelf_level_options'],
-            promptTitle: '선반',
-            prompt: '시약장으로 등록할 때 원하는 선반 번호를 입력하세요. 비워두면 자동 배치됩니다.',
-            errorTitle: '선반',
-            error: '선반은 숫자 목록에서 선택하세요.',
-        };
+        worksheet.getCell(rowIndex, shelfLevelColumn).dataValidation = listValidation(
+            true,
+            'shelf_level_options',
+            '선반',
+            '시약장으로 등록할 때 원하는 선반 번호를 입력하세요. 비워두면 자동 배치됩니다.',
+            '선반은 숫자 목록에서 선택하세요.',
+        );
 
-        worksheet.getCell(rowIndex, shelfSectionColumn).dataValidation = {
-            type: 'list',
-            allowBlank: true,
-            showErrorMessage: true,
-            showInputMessage: true,
-            formulae: ['shelf_section_options'],
-            promptTitle: '칸',
-            prompt: '선반 안에서 왼쪽부터 몇 번째 칸인지 선택하세요. 비워두면 선반 전체에서 자동 배치됩니다.',
-            errorTitle: '칸',
-            error: '칸은 숫자 목록에서 선택하세요.',
-        };
+        worksheet.getCell(rowIndex, shelfSectionColumn).dataValidation = listValidation(
+            true,
+            'shelf_section_options',
+            '칸',
+            '선반 안에서 왼쪽부터 몇 번째 칸인지 선택하세요. 비워두면 선반 전체에서 자동 배치됩니다.',
+            '칸은 숫자 목록에서 선택하세요.',
+        );
 
-        worksheet.getCell(rowIndex, containerTypeColumn).dataValidation = {
-            type: 'list',
-            allowBlank: true,
-            showErrorMessage: true,
-            showInputMessage: true,
-            formulae: ['container_type_options'],
-            promptTitle: '시약병',
-            prompt: '보관유형이 시약장일 때만 선택하세요. 기타이면 비워두세요.',
-            errorTitle: '시약병',
-            error: '목록에서 용기 종류를 선택하세요.',
-        };
+        worksheet.getCell(rowIndex, containerTypeColumn).dataValidation = listValidation(
+            true,
+            'container_type_options',
+            '시약병',
+            '보관유형이 시약장일 때만 선택하세요. 기타이면 비워두세요.',
+            '목록에서 용기 종류를 선택하세요.',
+        );
     }
+}
+
+function styleHeaderCell(cell: Cell) {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    cell.border = IMAGE_BORDER;
 }
 
 export async function downloadInventoryTemplateWorkbook({
@@ -415,14 +404,7 @@ export async function downloadInventoryTemplateWorkbook({
     headers.forEach((header, index) => {
         const cell = headerRow.getCell(index + 1);
         cell.value = header;
-        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-        cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        cell.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FF0F172A' },
-        };
-        cell.border = IMAGE_BORDER;
+        styleHeaderCell(cell);
     });
 
     const sampleRows = [
@@ -459,14 +441,7 @@ export async function downloadInventoryTemplateWorkbook({
     ];
     referenceWorksheet.getRow(1).height = 24;
     referenceWorksheet.getRow(1).eachCell((cell) => {
-        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-        cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        cell.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FF0F172A' },
-        };
-        cell.border = IMAGE_BORDER;
+        styleHeaderCell(cell);
     });
 
     const referenceRows = cabinetPlacements.flatMap((cabinet) =>
@@ -491,10 +466,5 @@ export async function downloadInventoryTemplateWorkbook({
         });
     });
 
-    const workbookBuffer = await workbook.xlsx.writeBuffer();
-    const workbookBytes = Uint8Array.from(workbookBuffer as unknown as ArrayLike<number>);
-    await exportBlobPartAsFile(workbookBytes.buffer, {
-        fileName: 'inventory_import_template.xlsx',
-        mimeType: XLSX_MIME_TYPE,
-    });
+    await saveWorkbook(workbook, 'inventory_import_template.xlsx');
 }

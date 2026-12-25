@@ -189,9 +189,6 @@ export function CameraCaptureModal({
                     <Webcam
                         audio={false}
                         ref={webcamRef}
-                        screenshotFormat="image/jpeg"
-                        screenshotQuality={1}
-                        forceScreenshotSourceSize
                         videoConstraints={{
                             facingMode: 'environment',
                             width: { ideal: 3840 },

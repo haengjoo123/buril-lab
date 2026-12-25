@@ -30,7 +30,6 @@ interface VoiceAgentStore {
   isOpen: boolean
   context: VoiceQueryContext
   status: VoiceAgentStatus
-  inputText: string
   recordingLevels: number[]
   transcriptText: string
   resolvedText: string
@@ -44,11 +43,9 @@ interface VoiceAgentStore {
   isRecordingSupported: boolean
   openSheet: (context?: VoiceQueryContext) => void
   closeSheet: () => void
-  setContext: (context?: VoiceQueryContext) => void
-  setInputText: (text: string) => void
   startRecording: (options?: VoiceAgentSubmitOptions) => Promise<void>
   stopRecordingAndSubmit: (options?: VoiceAgentSubmitOptions) => Promise<void>
-  submitText: (text?: string, options?: VoiceAgentSubmitOptions) => Promise<void>
+  submitText: (text: string, options?: VoiceAgentSubmitOptions) => Promise<void>
   applyResult: (result: VoiceQueryResponse, options?: VoiceAgentSubmitOptions) => Promise<void>
   playSpeech: (speech: VoiceSpeechPayload) => Promise<void>
   stopSpeaking: () => void
@@ -60,7 +57,6 @@ const recorder = createAudioRecorderAdapter()
 let activeAudio: HTMLAudioElement | null = null
 let activeAudioUrl: string | null = null
 let recordingAutoStopTimer: ReturnType<typeof setTimeout> | null = null
-let recordingAutoStopOptions: VoiceAgentSubmitOptions | undefined
 let recordingVisualizerTimer: ReturnType<typeof setInterval> | null = null
 
 export const VOICE_RECORDING_MAX_DURATION_MS = 10_000
@@ -75,23 +71,14 @@ function clearRecordingAutoStopTimer() {
     clearTimeout(recordingAutoStopTimer)
     recordingAutoStopTimer = null
   }
-
-  recordingAutoStopOptions = undefined
 }
 
 function scheduleRecordingAutoStop(options?: VoiceAgentSubmitOptions) {
   clearRecordingAutoStopTimer()
-  recordingAutoStopOptions = options
   recordingAutoStopTimer = setTimeout(() => {
     recordingAutoStopTimer = null
-
     const state = useVoiceAgentStore.getState()
-    if (state.status !== 'recording') {
-      recordingAutoStopOptions = undefined
-      return
-    }
-
-    void state.stopRecordingAndSubmit(recordingAutoStopOptions)
+    if (state.status === 'recording') void state.stopRecordingAndSubmit(options)
   }, VOICE_RECORDING_MAX_DURATION_MS)
 }
 
@@ -247,7 +234,6 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
   isOpen: false,
   context: initialContext,
   status: 'idle',
-  inputText: '',
   recordingLevels: createEmptyRecordingLevels(),
   transcriptText: '',
   resolvedText: '',
@@ -274,7 +260,6 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
     set({
       isOpen: false,
       status: 'idle',
-      inputText: '',
       transcriptText: '',
       resolvedText: '',
       answerText: '',
@@ -286,15 +271,6 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
       lastResponse: null,
     })
   },
-
-  setContext: (context) => set((state) => ({
-    context: {
-      ...state.context,
-      ...context,
-    },
-  })),
-
-  setInputText: (text) => set({ inputText: text }),
 
   startRecording: async (options) => {
     try {
@@ -353,7 +329,6 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
       set({
         transcriptText: transcription.text,
         resolvedText: transcription.text,
-        inputText: transcription.text,
         lastRawInput: transcription.text,
         status: 'querying',
       })
@@ -383,7 +358,7 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
   },
 
   submitText: async (text, options) => {
-    const trimmedText = (text ?? get().inputText).trim()
+    const trimmedText = text.trim()
     if (!trimmedText) {
       set({
         status: 'error',
@@ -401,7 +376,6 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
       status: 'querying',
       error: null,
       clarification: null,
-      inputText: trimmedText,
       transcriptText: '',
       lastRawInput: trimmedText,
     })
@@ -529,10 +503,7 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
       }
     }
 
-    set({
-      inputText: correctionText,
-      clarification: null,
-    })
+    set({ clarification: null })
 
     await get().submitText(correctionText, options)
   },

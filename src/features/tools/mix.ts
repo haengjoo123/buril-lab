@@ -1,4 +1,4 @@
-import { mixAmounts } from "./labMath";
+import { positive } from "./labMath";
 
 /**
  * Master mix and medium/buffer arithmetic on plain numbers. `MixTool` decides
@@ -48,11 +48,20 @@ export function readableMass(grams: number) {
 
 /**
  * An amount multiplied up: by reactions and overage for a master mix, by
- * target ÷ reference for a recipe. `mixAmounts` rejects a negative or
- * non-finite amount and a factor that is not positive.
+ * target ÷ reference for a recipe. Rejects a negative or non-finite amount and
+ * a factor that is not positive.
  */
-export const scaled = (amount: number, count: number, excess = 0) =>
-  mixAmounts([{ name: "", amount, unit: "" }], count, excess)[0].total;
+export function scaled(amount: number, count: number, excess = 0) {
+  positive(count);
+  if (
+    excess < 0 ||
+    !Number.isFinite(excess) ||
+    amount < 0 ||
+    !Number.isFinite(amount)
+  )
+    throw Error("Invalid amount");
+  return amount * count * (1 + excess / 100);
+}
 
 /** Reactions × (1 + overage %): what one reaction is multiplied by for the whole mix. */
 export function mixFactor(count: number, excess: number) {
@@ -94,11 +103,7 @@ export function reactionVolumes(
   components: ReactionComponent[],
   reactionVolume: number | null
 ) {
-  if (
-    reactionVolume != null &&
-    !(Number.isFinite(reactionVolume) && reactionVolume > 0)
-  )
-    throw Error("Enter positive finite values");
+  if (reactionVolume != null) positive(reactionVolume);
   let mixed = 0,
     perTube = 0;
   for (const component of components) {
@@ -131,14 +136,12 @@ export function reactionVolumes(
 
 /** Target ÷ reference volume: what a recipe's reference amounts are multiplied by. */
 export function recipeScale(reference: number, target: number) {
-  if (![reference, target].every((v) => Number.isFinite(v) && v > 0))
-    throw Error("Enter positive finite values");
+  positive(reference, target);
   return target / reference;
 }
 /** A recipe volume in litres; the unit is "L" or "mL". */
 export function recipeLitres(value: number, unit: string) {
-  if (!Number.isFinite(value) || value <= 0)
-    throw Error("Enter positive finite values");
+  positive(value);
   return unit === "L" ? value : value / 1000;
 }
 /**

@@ -12,8 +12,8 @@ import {
   need,
   IncompleteInput,
   format,
-  plainNumber,
   csv,
+  tsv,
   download,
   CheckButton,
   CopyButton,
@@ -23,6 +23,7 @@ import {
   useUndo,
   useExportName,
 } from "./ui";
+import { inertCell } from "./format";
 import ReagentLookup from "./ReagentLookup";
 import { BarList, ChartFrame, Meter, SegmentedBar, type Part } from "./charts";
 import {
@@ -183,23 +184,18 @@ const tabbed = (table: Cell[][]) => {
   const used = table[0].map((_, column) =>
     table.slice(1).some((row) => row[column] !== "")
   );
-  return table
-    .map((row) =>
+  return tsv(
+    table.map((row) =>
       row
         .filter((_, column) => used[column])
-        .map((cell) => {
-          if (typeof cell === "number") return plainNumber(cell);
-          const text = cell.replace(/\s+/g, " ").trim();
-          // A pasted name must not run as a spreadsheet formula; `csv()`
-          // guards its cells the same way.
-          return /^[=+\-@]/.test(text) &&
-            !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)
-            ? `'${text}`
-            : text;
-        })
-        .join("\t")
+        // A pasted name must not run as a spreadsheet formula, as in csv().
+        .map((cell) =>
+          typeof cell === "number"
+            ? cell
+            : inertCell(cell.replace(/\s+/g, " ").trim())
+        )
     )
-    .join("\n");
+  );
 };
 
 export default function MixTool({ medium = false }: { medium?: boolean }) {

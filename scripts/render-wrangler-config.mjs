@@ -1,22 +1,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from './write-release-manifest.mjs'
 
 const PLACEHOLDER_PATTERN = /__([A-Z][A-Z0-9_]*)__/g
 const CLOUDFLARE_ID_PATTERN = /^[0-9a-f]{32}$/
-
-function parseArgs(argv) {
-  const values = new Map()
-  for (let index = 0; index < argv.length; index += 1) {
-    const name = argv[index]
-    if (!name.startsWith('--')) throw new Error(`Unexpected argument: ${name}`)
-    const value = argv[index + 1]
-    if (!value || value.startsWith('--')) throw new Error(`Missing value for ${name}`)
-    values.set(name.slice(2), value)
-    index += 1
-  }
-  return values
-}
 
 function validateReplacement(name, value) {
   if (!value || /[\r\n\0]/.test(value) || value.includes('__')) {

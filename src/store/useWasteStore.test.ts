@@ -76,9 +76,6 @@ function resetStore(): void {
         parkedBatches: [],
         cart: batch.components,
         previousMatrix: null,
-        aiGuide: null,
-        aiLoading: false,
-        aiError: false,
         recentSearches: [],
     });
 }

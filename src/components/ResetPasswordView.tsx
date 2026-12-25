@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, FlaskConical, Loader2, Lock } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { labAppRoute } from '../utils/appRoutes';
-import { classifyAuthError, getAuthErrorMessageKey } from '../utils/authOutcome';
+import { classifyAuthError, getAuthErrorMessageKey, getNewPasswordErrorKey } from '../utils/authOutcome';
 
 export function ResetPasswordView() {
     const { t } = useTranslation();
@@ -20,18 +20,9 @@ export function ResetPasswordView() {
         event.preventDefault();
         setError(null);
 
-        if (!password.trim() || !confirmPassword.trim()) {
-            setError(t('auth_reset_password_empty'));
-            return;
-        }
-
-        if (password !== confirmPassword) {
-            setError(t('auth_error_password_mismatch'));
-            return;
-        }
-
-        if (password.length < 6) {
-            setError(t('auth_error_password_short'));
+        const errorKey = getNewPasswordErrorKey(password, confirmPassword, 'auth_reset_password_empty');
+        if (errorKey) {
+            setError(t(errorKey));
             return;
         }
 

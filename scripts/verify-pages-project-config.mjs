@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url'
 import { RELEASE_ENVIRONMENTS } from './write-release-manifest.mjs'
+import { readBoundedJson } from './read-bounded-json.mjs'
 
 const MAX_PROJECT_RESPONSE_BYTES = 1024 * 1024
 const KOSHA_CONTENT_MODES = Object.freeze(['full', 'link_only'])
@@ -148,43 +149,6 @@ export function verifyPagesProjectPair({
   }
 }
 
-async function readBoundedJson(response) {
-  const contentLength = Number(response.headers.get('content-length') || 0)
-  if (contentLength > MAX_PROJECT_RESPONSE_BYTES) {
-    throw new Error('Cloudflare Pages project response is too large.')
-  }
-  if (!response.body) throw new Error('Cloudflare Pages project response is empty.')
-
-  const reader = response.body.getReader()
-  const chunks = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_PROJECT_RESPONSE_BYTES) {
-        throw new Error('Cloudflare Pages project response is too large.')
-      }
-      chunks.push(value)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new Error('Cloudflare Pages project response is not JSON.')
-  }
-}
-
 async function fetchProject({ accountId, apiToken, project }) {
   const endpoint = new URL(
     `/client/v4/accounts/${encodeURIComponent(accountId)}/pages/projects/${encodeURIComponent(project)}`,
@@ -197,7 +161,7 @@ async function fetchProject({ accountId, apiToken, project }) {
     signal: AbortSignal.timeout(10_000),
   })
   if (!response.ok) throw new Error(`Cloudflare Pages project lookup failed with HTTP ${response.status}.`)
-  const payload = await readBoundedJson(response)
+  const payload = await readBoundedJson(response, { label: 'Cloudflare Pages project', maxBytes: MAX_PROJECT_RESPONSE_BYTES })
   if (!isRecord(payload) || payload.success !== true || !isRecord(payload.result)) {
     throw new Error('Cloudflare Pages project response is invalid.')
   }

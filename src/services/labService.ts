@@ -59,76 +59,25 @@ const isMissingInstitutionNameColumnError = (error: unknown): boolean => {
         && message.includes('institution_name');
 };
 
-const isMissingPasswordPolicyColumnError = (error: unknown): boolean => {
-    const message = getErrorText(error);
-    return ((error as any)?.code === '42703' || message.includes('column'))
-        && message.includes('join_password_needs_change');
-};
-
-const isMissingInstitutionNameRpcArgumentError = (error: unknown): boolean => {
-    const message = getErrorText(error);
-    return message.includes('create_lab_secure')
-        && message.includes('p_institution_name')
-        && (message.includes('Could not find the function') || (error as any)?.code === 'PGRST202');
-};
-
 const fetchLabById = async (labId: string): Promise<Lab> => {
-    const { data: policyData, error: policyError } = await supabase
+    const { data, error } = await supabase
         .from('labs')
         .select(LAB_SELECT_WITH_PASSWORD_POLICY)
         .eq('id', labId)
         .single();
 
-    if (!policyError) return policyData as Lab;
-    if (!isMissingPasswordPolicyColumnError(policyError)) {
-        if (!isMissingInstitutionNameColumnError(policyError)) throw policyError;
-    }
-
-    const { data, error } = await supabase
-        .from('labs')
-        .select(LAB_SELECT_WITH_INSTITUTION_NAME)
-        .eq('id', labId)
-        .single();
-
-    if (!error) return data as Lab;
-    if (!isMissingInstitutionNameColumnError(error)) throw error;
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-        .from('labs')
-        .select(LAB_SELECT)
-        .eq('id', labId)
-        .single();
-
-    if (fallbackError) throw fallbackError;
-    return fallbackData as Lab;
+    if (error) throw error;
+    return data as Lab;
 };
 
 const fetchMyLabMemberships = async (userId: string): Promise<LabMember[]> => {
-    const { data: policyData, error: policyError } = await supabase
+    const { data, error } = await supabase
         .from('lab_members')
         .select(LAB_MEMBER_SELECT_WITH_PASSWORD_POLICY)
         .eq('user_id', userId);
 
-    if (!policyError) return policyData as LabMember[];
-    if (!isMissingPasswordPolicyColumnError(policyError)) {
-        if (!isMissingInstitutionNameColumnError(policyError)) throw policyError;
-    }
-
-    const { data, error } = await supabase
-        .from('lab_members')
-        .select(LAB_MEMBER_SELECT_WITH_INSTITUTION_NAME)
-        .eq('user_id', userId);
-
-    if (!error) return data as LabMember[];
-    if (!isMissingInstitutionNameColumnError(error)) throw error;
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-        .from('lab_members')
-        .select(LAB_MEMBER_SELECT)
-        .eq('user_id', userId);
-
-    if (fallbackError) throw fallbackError;
-    return fallbackData as LabMember[];
+    if (error) throw error;
+    return data as LabMember[];
 };
 
 export const labService = {
@@ -140,23 +89,14 @@ export const labService = {
         researchField?: string,
         institutionName?: string
     ): Promise<Lab> {
-        const createLabParams = {
+        const { data, error } = await supabase.rpc('create_lab_secure', {
             p_name: name,
             p_password: password === '' || password === undefined ? null : password,
             p_nickname: nickname || null,
             p_institution_type: institutionType || null,
-            p_research_field: researchField || null
-        };
-        const createLabParamsWithInstitutionName = {
-            ...createLabParams,
+            p_research_field: researchField || null,
             p_institution_name: institutionName || null
-        };
-
-        let { data, error } = await supabase.rpc('create_lab_secure', createLabParamsWithInstitutionName);
-
-        if (error && isMissingInstitutionNameRpcArgumentError(error)) {
-            ({ data, error } = await supabase.rpc('create_lab_secure', createLabParams));
-        }
+        });
 
         if (error) {
             throwIfLabMembershipLimitError(error);
@@ -295,21 +235,6 @@ export const labService = {
             .from('labs')
             .update(updates)
             .eq('id', labId);
-
-        if (error && isMissingInstitutionNameColumnError(error) && 'institution_name' in updates) {
-            const fallbackUpdates = { ...updates };
-            delete fallbackUpdates.institution_name;
-
-            if (Object.keys(fallbackUpdates).length === 0) return;
-
-            const { error: fallbackError } = await supabase
-                .from('labs')
-                .update(fallbackUpdates)
-                .eq('id', labId);
-
-            if (fallbackError) throw fallbackError;
-            return;
-        }
 
         if (error) throw error;
     },

@@ -16,7 +16,6 @@ import { readAllPages } from '../utils/readAllPages';
 import type { ImportAttribute } from '../features/inventory/import/types';
 
 // ── Types ──────────────────────────────────────────────
-type DisposalReasonKey = 'used' | 'expired' | 'broken' | 'other';
 export type InventorySource = 'inventory' | 'cabinet_item';
 
 export interface StorageLocation {
@@ -130,11 +129,15 @@ interface CabinetItemRowWithCabinet {
     template: ReagentTemplateType | null;
     width: number | null;
     cabinets: { name: string | null; lab_id: string | null } | { name: string | null; lab_id: string | null }[] | null;
+    cabinet_shelves?: { level: number } | { level: number }[] | null;
 }
 
-interface ShelfLevelRow {
-    id: string;
-    level: number;
+/** Level of the shelf a placement stands on; null when it has no readable shelf. */
+function shelfLevelOf(row: CabinetItemRowWithCabinet): number | null {
+    const shelf = Array.isArray(row.cabinet_shelves) ? row.cabinet_shelves[0] : row.cabinet_shelves;
+    if (!shelf) return null;
+    const level = Number(shelf.level);
+    return Number.isFinite(level) ? level : null;
 }
 
 export interface InventoryRemovalTarget {
@@ -363,8 +366,7 @@ export const storageLocationService = {
         if (pending) return pending;
 
         const seed = (async (): Promise<StorageLocation[]> => {
-            const { data: userData } = await supabase.auth.getUser();
-            const userId = userData.user?.id || null;
+            const userId = labId ? null : await getSessionUserId();
 
             const rows = DEFAULT_LOCATIONS.map(loc => ({
                 lab_id: labId,
@@ -404,13 +406,13 @@ export const storageLocationService = {
     /** Add a new custom storage location */
     async addLocation(name: string, icon: string = '📦'): Promise<StorageLocation | null> {
         const { currentLabId } = useLabStore.getState();
-        const { data: userData } = await supabase.auth.getUser();
+        const userId = currentLabId ? null : await getSessionUserId();
 
         const { data, error } = await supabase
             .from('storage_locations')
             .insert({
                 lab_id: currentLabId || null,
-                ...(currentLabId ? {} : { user_id: userData.user?.id || null }),
+                ...(currentLabId ? {} : { user_id: userId }),
                 name,
                 icon
             })
@@ -424,18 +426,6 @@ export const storageLocationService = {
 
         return data;
     },
-
-    /** Delete a storage location */
-    async deleteLocation(id: string): Promise<void> {
-        const { error } = await supabase
-            .from('storage_locations')
-            .delete()
-            .eq('id', id);
-
-        if (error) {
-            console.error('[StorageLocation] delete error:', error);
-        }
-    },
 };
 
 // ── Inventory Service ──────────────────────────────────
@@ -444,25 +434,12 @@ const MAX_ATOMIC_REMOVAL_ITEMS = 100;
 const RECORD_REMOVAL_REASON = 'Incorrect inventory record';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const CABINET_RECORD_REMOVAL_REASONS: Record<DisposalReasonKey, string> = {
-    used: 'Inventory record removed after full use',
-    expired: 'Expired inventory record removed',
-    broken: 'Broken inventory record removed',
-    other: 'Cabinet inventory record removed',
-};
-
 const isInventoryRecordNotFoundError = (error: unknown): boolean => {
     if (!error || typeof error !== 'object' || Array.isArray(error)) return false;
     return (error as { code?: unknown }).code === 'P0002';
 };
 
-export const createInventoryOperationRequestId = (): string => {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return globalThis.crypto.randomUUID();
-    }
-
-    throw new Error('This environment cannot create an idempotency key.');
-};
+export { createRequestId as createInventoryOperationRequestId } from '../utils/requestId';
 
 const parseUsageCompletionReceipt = (
     value: unknown,
@@ -680,11 +657,13 @@ const parseRemovalResult = (
     return { removedCount, items };
 };
 
+const isMissingRpc = (error: { code?: string; message?: string }, name: string): boolean =>
+    error.code === '42883' || error.code === 'PGRST202' || String(error.message || '').includes(name);
+
 const removeInventoryRecords = async (
     targets: InventoryRemovalTarget[],
     labId: string | null,
     actorName: string | null,
-    reason: string = RECORD_REMOVAL_REASON,
 ): Promise<InventoryRemovalResult> => {
     if (targets.length < 1 || targets.length > MAX_ATOMIC_REMOVAL_ITEMS) {
         throw new Error(i18n.t('inv_svc_err_delete_count'));
@@ -703,15 +682,11 @@ const removeInventoryRecords = async (
         p_items: targets,
         p_lab_id: labId,
         p_actor_name: actorName,
-        p_reason: reason,
+        p_reason: RECORD_REMOVAL_REASON,
     });
 
     if (error) {
-        const errorText = String(error.message || '');
-        const missingRpc = error.code === '42883' ||
-            error.code === 'PGRST202' ||
-            errorText.includes('remove_inventory_record_v2');
-        if (missingRpc) {
+        if (isMissingRpc(error, 'remove_inventory_record_v2')) {
             throw new Error(i18n.t('inv_svc_err_delete_not_deployed'));
         }
         if (!isInventoryRecordNotFoundError(error)) {
@@ -733,7 +708,6 @@ export const inventoryService = {
             if (!relation) return null;
             return Array.isArray(relation) ? (relation[0] || null) : relation;
         };
-        const normalizeText = (value?: string | null) => (value || '').trim().toLowerCase();
         const buildCabinetItemKey = (input: {
             cabinetId?: string | null;
             name?: string | null;
@@ -743,12 +717,12 @@ export const inventoryService = {
             casNumber?: string | null;
         }) => {
             return [
-                normalizeText(input.cabinetId),
-                normalizeText(input.name),
-                normalizeText(input.brand),
-                normalizeText(input.productNumber),
-                normalizeText(input.capacity),
-                normalizeText(input.casNumber),
+                normalizeLinkedText(input.cabinetId),
+                normalizeLinkedText(input.name),
+                normalizeLinkedText(input.brand),
+                normalizeLinkedText(input.productNumber),
+                normalizeLinkedText(input.capacity),
+                normalizeLinkedText(input.casNumber),
             ].join('|');
         };
 
@@ -777,7 +751,8 @@ export const inventoryService = {
             .select(`
                 id, inventory_item_id, name, brand, product_number, cas_no, capacity, expiry_date, manufacturer_date_type, received_date, opened_date, notes, created_at,
                 cabinet_id, shelf_id, template, width, remaining_percent,
-                cabinets!inner ( name, lab_id )
+                cabinets!inner ( name, lab_id ),
+                cabinet_shelves ( level )
             `);
 
         // Filter by lab through the cabinets relation
@@ -815,6 +790,7 @@ export const inventoryService = {
             const linkedCabinetRow = linkedCabinetRowByInventoryId.get(item.id);
             if (!linkedCabinetRow) continue;
             item.shelf_id = linkedCabinetRow.shelf_id || null;
+            item.shelf_level = shelfLevelOf(linkedCabinetRow);
             item.placement_template = linkedCabinetRow.template ? normalizeTemplateFromDb(linkedCabinetRow.template) : null;
             item.placement_width = Number.isFinite(Number(linkedCabinetRow.width))
                 ? Number(linkedCabinetRow.width)
@@ -879,7 +855,7 @@ export const inventoryService = {
                 storage_type: 'cabinet' as const,
                 cabinet_id: ci.cabinet_id,
                 shelf_id: ci.shelf_id || null,
-                shelf_level: null,
+                shelf_level: shelfLevelOf(ci),
                 storage_location_id: null,
                 product_id: null,
                 expiry_date: ci.expiry_date || null,
@@ -899,74 +875,7 @@ export const inventoryService = {
                 _source: 'cabinet_item',
             }));
 
-        // Resolve shelf levels for cabinet_items (shelf_id -> level)
-        const shelfIds = Array.from(new Set(
-            [...inventoryItems, ...cabinetItems]
-                .map(item => item.shelf_id)
-                .filter((id): id is string => Boolean(id))
-        ));
-
-        if (shelfIds.length > 0) {
-            const { data: shelfRows, error: shelfError } = await supabase
-                .from('cabinet_shelves')
-                .select('id, level')
-                .in('id', shelfIds);
-
-            if (shelfError) {
-                console.error('[Inventory] cabinet_shelves fetch error:', shelfError);
-            } else {
-                const levelRows = (shelfRows || []) as ShelfLevelRow[];
-                const levelMap = new Map<string, number>(
-                    levelRows.map((row) => [row.id, Number(row.level)])
-                );
-                for (const item of [...inventoryItems, ...cabinetItems]) {
-                    if (!item.shelf_id) continue;
-                    const level = levelMap.get(item.shelf_id);
-                    item.shelf_level = Number.isFinite(level) ? (level as number) : null;
-                }
-            }
-        }
-
         return [...inventoryItems, ...cabinetItems];
-    },
-
-    /** Search inventory items by name */
-    async searchItems(queryStr: string): Promise<InventoryItem[]> {
-        const { currentLabId } = useLabStore.getState();
-        if (!queryStr.trim()) return [];
-
-        let query = supabase
-            .from('inventory')
-            .select(`
-                *,
-                cabinets ( name ),
-                storage_locations ( name, icon )
-            `);
-
-        if (currentLabId) {
-            query = query.eq('lab_id', currentLabId);
-        } else {
-            query = query.is('lab_id', null);
-        }
-
-        const { data, error } = await query
-            .ilike('name', `%${queryStr.trim()}%`)
-            .order('created_at', { ascending: false })
-            .limit(50);
-
-        if (error) {
-            console.error('[Inventory] search error:', error);
-            return [];
-        }
-
-        const rows = (data || []) as InventoryRowWithRelations[];
-        return rows.map((item) => ({
-            ...item,
-            cabinet_name: item.cabinets?.name || null,
-            storage_location_name: item.storage_locations?.name || null,
-            storage_location_icon: item.storage_locations?.icon || null,
-            _source: 'inventory',
-        }));
     },
 
     /** Create a new inventory item */
@@ -1006,44 +915,34 @@ export const inventoryService = {
         return data as unknown as InventoryItem;
     },
 
-    /** Update an inventory item */
     /** Warm the actor cache while a form is open so the save itself only waits for the RPC. */
     prefetchActorContext(): void {
         void resolveInventoryActor(useLabStore.getState().currentLabId);
     },
 
+    /** Update an inventory item */
     async updateItem(id: string, updates: Partial<CreateInventoryInput>, source: InventorySource = 'inventory'): Promise<void> {
         const { currentLabId } = useLabStore.getState();
         const { actorName } = await resolveInventoryActor(currentLabId);
 
+        const isCabinetItem = source === 'cabinet_item';
         const payloadRecord: Record<string, unknown> = {};
 
-        if (source === 'cabinet_item') {
-            if (updates.name !== undefined) payloadRecord.name = updates.name.trim();
-            if (updates.brand !== undefined) payloadRecord.brand = updates.brand || null;
-            if (updates.product_number !== undefined) payloadRecord.product_number = updates.product_number || null;
-            if (updates.cas_number !== undefined) payloadRecord.cas_no = updates.cas_number || null;
-            if (updates.capacity !== undefined) payloadRecord.capacity = updates.capacity || null;
-            if (updates.expiry_date !== undefined) payloadRecord.expiry_date = updates.expiry_date || null;
-            if (updates.manufacturer_date_type !== undefined) payloadRecord.manufacturer_date_type = updates.manufacturer_date_type;
-            if (updates.received_date !== undefined) payloadRecord.received_date = updates.received_date || null;
-            if (updates.opened_date !== undefined) payloadRecord.opened_date = updates.opened_date || null;
-            if (updates.memo !== undefined) payloadRecord.notes = updates.memo || null;
-            if (updates.remaining_percent !== undefined) payloadRecord.remaining_percent = updates.remaining_percent ?? null;
-        } else {
-            if (updates.name !== undefined) payloadRecord.name = updates.name.trim();
-            if (updates.brand !== undefined) payloadRecord.brand = updates.brand || null;
-            if (updates.product_number !== undefined) payloadRecord.product_number = updates.product_number || null;
-            if (updates.cas_number !== undefined) payloadRecord.cas_number = updates.cas_number || null;
+        if (updates.name !== undefined) payloadRecord.name = updates.name.trim();
+        if (updates.brand !== undefined) payloadRecord.brand = updates.brand || null;
+        if (updates.product_number !== undefined) payloadRecord.product_number = updates.product_number || null;
+        if (updates.cas_number !== undefined) payloadRecord[isCabinetItem ? 'cas_no' : 'cas_number'] = updates.cas_number || null;
+        if (updates.capacity !== undefined) payloadRecord.capacity = updates.capacity || null;
+        if (updates.expiry_date !== undefined) payloadRecord.expiry_date = updates.expiry_date || null;
+        if (updates.manufacturer_date_type !== undefined) payloadRecord.manufacturer_date_type = updates.manufacturer_date_type;
+        if (updates.received_date !== undefined) payloadRecord.received_date = updates.received_date || null;
+        if (updates.opened_date !== undefined) payloadRecord.opened_date = updates.opened_date || null;
+        if (updates.memo !== undefined) payloadRecord[isCabinetItem ? 'notes' : 'memo'] = updates.memo || null;
+        if (updates.remaining_percent !== undefined) payloadRecord.remaining_percent = updates.remaining_percent ?? null;
+
+        if (!isCabinetItem) {
             if (updates.quantity !== undefined) payloadRecord.quantity = Math.max(1, updates.quantity);
-            if (updates.capacity !== undefined) payloadRecord.capacity = updates.capacity || null;
             if (updates.product_id !== undefined) payloadRecord.product_id = updates.product_id || null;
-            if (updates.expiry_date !== undefined) payloadRecord.expiry_date = updates.expiry_date || null;
-            if (updates.manufacturer_date_type !== undefined) payloadRecord.manufacturer_date_type = updates.manufacturer_date_type;
-            if (updates.received_date !== undefined) payloadRecord.received_date = updates.received_date || null;
-            if (updates.opened_date !== undefined) payloadRecord.opened_date = updates.opened_date || null;
-            if (updates.memo !== undefined) payloadRecord.memo = updates.memo || null;
-            if (updates.remaining_percent !== undefined) payloadRecord.remaining_percent = updates.remaining_percent ?? null;
 
             if (updates.storage_type !== undefined) {
                 payloadRecord.storage_type = updates.storage_type;
@@ -1082,20 +981,7 @@ export const inventoryService = {
         );
         if (!linkedCabinetItemId) return false;
 
-        const cabinetUpdates: Partial<CreateInventoryInput> = {};
-        if (input.updates.name !== undefined) cabinetUpdates.name = input.updates.name;
-        if (input.updates.brand !== undefined) cabinetUpdates.brand = input.updates.brand;
-        if (input.updates.product_number !== undefined) cabinetUpdates.product_number = input.updates.product_number;
-        if (input.updates.cas_number !== undefined) cabinetUpdates.cas_number = input.updates.cas_number;
-        if (input.updates.capacity !== undefined) cabinetUpdates.capacity = input.updates.capacity;
-        if (input.updates.expiry_date !== undefined) cabinetUpdates.expiry_date = input.updates.expiry_date;
-        if (input.updates.manufacturer_date_type !== undefined) cabinetUpdates.manufacturer_date_type = input.updates.manufacturer_date_type;
-        if (input.updates.received_date !== undefined) cabinetUpdates.received_date = input.updates.received_date;
-        if (input.updates.opened_date !== undefined) cabinetUpdates.opened_date = input.updates.opened_date;
-        if (input.updates.memo !== undefined) cabinetUpdates.memo = input.updates.memo;
-        if (input.updates.remaining_percent !== undefined) cabinetUpdates.remaining_percent = input.updates.remaining_percent;
-
-        await inventoryService.updateItem(linkedCabinetItemId, cabinetUpdates, 'cabinet_item');
+        await inventoryService.updateItem(linkedCabinetItemId, input.updates, 'cabinet_item');
         return true;
     },
 
@@ -1169,6 +1055,18 @@ export const inventoryService = {
             && normalizeLinkedText(row.capacity) === normalizedCapacity
         );
 
+        // Rows with the same previous CAS win; otherwise only a single metadata match is unambiguous.
+        const pickTargetRows = <T extends Parameters<typeof metadataMatches>[0] & { id: string }>(
+            rows: T[],
+            casOf: (row: T) => string | null,
+            excludedIds?: ReadonlySet<string>,
+        ): T[] => {
+            const softMatches = rows.filter((row) =>
+                metadataMatches(row) && row.id !== input.sourceId && !excludedIds?.has(row.id));
+            const strongMatches = softMatches.filter((row) => normalizeLinkedCas(casOf(row)) === normalizedPreviousCas);
+            return strongMatches.length > 0 ? strongMatches : (softMatches.length === 1 ? softMatches : []);
+        };
+
         if (input.source === 'inventory') {
             if (input.sourceId) {
                 const linkedCabinetItemId = await findLinkedCabinetItemIdByInventoryId(
@@ -1199,16 +1097,7 @@ export const inventoryService = {
                 cas_no: string | null;
             }>;
 
-            const strongMatches = rows.filter((row) =>
-                metadataMatches(row)
-                && normalizeLinkedCas(row.cas_no) === normalizedPreviousCas
-                && row.id !== input.sourceId
-            );
-            const softMatches = rows.filter((row) =>
-                metadataMatches(row)
-                && row.id !== input.sourceId
-            );
-            const targetRows = strongMatches.length > 0 ? strongMatches : (softMatches.length === 1 ? softMatches : []);
+            const targetRows = pickTargetRows(rows, (row) => row.cas_no);
 
             for (const row of targetRows) {
                 await inventoryService.updateItem(row.id, { cas_number: nextCasNumber }, 'cabinet_item');
@@ -1240,18 +1129,7 @@ export const inventoryService = {
             cas_number: string | null;
         }>;
 
-        const strongMatches = rows.filter((row) =>
-            metadataMatches(row)
-            && normalizeLinkedCas(row.cas_number) === normalizedPreviousCas
-            && !linkedInventoryIds.has(row.id)
-            && row.id !== input.sourceId
-        );
-        const softMatches = rows.filter((row) =>
-            metadataMatches(row)
-            && !linkedInventoryIds.has(row.id)
-            && row.id !== input.sourceId
-        );
-        const targetRows = strongMatches.length > 0 ? strongMatches : (softMatches.length === 1 ? softMatches : []);
+        const targetRows = pickTargetRows(rows, (row) => row.cas_number, linkedInventoryIds);
 
         for (const row of targetRows) {
             await inventoryService.updateItem(row.id, { cas_number: nextCasNumber }, 'inventory');
@@ -1359,11 +1237,7 @@ export const inventoryService = {
             p_request_id: input.requestId,
         });
         if (error) {
-            const errorText = String(error.message || '');
-            const missingRpc = error.code === '42883' ||
-                error.code === 'PGRST202' ||
-                errorText.includes('move_inventory_records_v2');
-            if (missingRpc) {
+            if (isMissingRpc(error, 'move_inventory_records_v2')) {
                 throw new Error(i18n.t('inv_svc_err_bulk_move_not_deployed'));
             }
             throw error;
@@ -1399,152 +1273,12 @@ export const inventoryService = {
         });
 
         if (error) {
-            const errorText = String(error.message || '');
-            const missingRpc = error.code === '42883' ||
-                error.code === 'PGRST202' ||
-                errorText.includes('record_inventory_usage_completion_v2');
-            if (missingRpc) {
+            if (isMissingRpc(error, 'record_inventory_usage_completion_v2')) {
                 throw new Error(i18n.t('inv_svc_err_consume_not_deployed'));
             }
             throw error;
         }
 
         return parseUsageCompletionReceipt(data, input);
-    },
-
-    /**
-     * Called from cabinet 3D view when a reagent is removed.
-     * Cleans up any linked inventory row.
-     */
-    async deleteLinkedInventoryByCabinetItemId(input: {
-        cabinetId: string;
-        cabinetItemId?: string | null;
-        linkedInventoryItemId?: string | null;
-        itemName: string;
-        reasonKey?: DisposalReasonKey;
-    }): Promise<void> {
-        if (!input.cabinetId) return;
-
-        const { currentLabId } = useLabStore.getState();
-        const { actorName } = await resolveInventoryActor(currentLabId);
-        const reason = CABINET_RECORD_REMOVAL_REASONS[input.reasonKey || 'other'];
-        const removeExactRecord = async (target: InventoryRemovalTarget): Promise<boolean> => {
-            try {
-                await removeInventoryRecords(
-                    [target],
-                    currentLabId || null,
-                    actorName || null,
-                    reason,
-                );
-                return true;
-            } catch (error) {
-                // The cabinet save path may already have removed the placement.
-                // Only an explicit server-side not-found result is safe to ignore.
-                if (isInventoryRecordNotFoundError(error)) return false;
-                throw error;
-            }
-        };
-
-        // ReagentEditPanel calls this before removing/saving the cabinet item, so
-        // the placement ID is the most precise target. The RPC also removes its
-        // linked inventory row in the same transaction.
-        if (input.cabinetItemId) {
-            const removed = await removeExactRecord({
-                item_id: input.cabinetItemId,
-                item_source: 'cabinet_item',
-            });
-            if (removed) return;
-        }
-
-        // Older callers may already have removed the cabinet placement. In that
-        // case, remove the exact linked inventory ID through the same guarded RPC.
-        if (input.linkedInventoryItemId) {
-            await removeExactRecord({
-                item_id: input.linkedInventoryItemId,
-                item_source: 'inventory',
-            });
-            return;
-        }
-
-        // Legacy placements may not carry a link ID. Never choose an arbitrary
-        // same-name row: resolve only a unique record in the requested cabinet.
-        const { data: cabinetMatches, error: cabinetMatchError } = await supabase
-            .from('cabinet_items')
-            .select('id')
-            .eq('cabinet_id', input.cabinetId)
-            .eq('name', input.itemName)
-            .limit(2);
-        if (cabinetMatchError) throw cabinetMatchError;
-
-        const cabinetRows = (cabinetMatches || []) as Array<{ id: string }>;
-        if (cabinetRows.length > 1) {
-            throw new Error(i18n.t('inv_svc_err_ambiguous_reagent'));
-        }
-        if (cabinetRows.length === 1) {
-            await removeExactRecord({
-                item_id: cabinetRows[0].id,
-                item_source: 'cabinet_item',
-            });
-            return;
-        }
-
-        const { data: inventoryMatches, error: inventoryMatchError } = await supabase
-            .from('inventory')
-            .select('id')
-            .eq('cabinet_id', input.cabinetId)
-            .eq('storage_type', 'cabinet')
-            .eq('name', input.itemName)
-            .limit(2);
-        if (inventoryMatchError) throw inventoryMatchError;
-
-        const inventoryRows = (inventoryMatches || []) as Array<{ id: string }>;
-        if (inventoryRows.length > 1) {
-            throw new Error(i18n.t('inv_svc_err_ambiguous_inventory'));
-        }
-        if (inventoryRows.length === 1) {
-            await removeExactRecord({
-                item_id: inventoryRows[0].id,
-                item_source: 'inventory',
-            });
-        }
-    },
-    /**
-     * Called from cabinet view when "Clear All" is performed.
-     * Deletes all linked inventory rows for the entire cabinet at once.
-     */
-    async clearCabinetInventory(cabinetId: string, _items: { name: string; brand?: string; casNo?: string; quantity?: number; capacity?: string }[]): Promise<void> {
-        if (!cabinetId) return;
-        void _items; // Kept for caller compatibility; database deletion is ID/scope based.
-
-        // FridgeView currently saves the empty cabinet before this cleanup, so
-        // cabinet_items may already be gone. Resolve the remaining linked inventory
-        // IDs first, then remove all of them in one server transaction.
-        const { data, error } = await supabase
-            .from('inventory')
-            .select('id')
-            .eq('cabinet_id', cabinetId)
-            .eq('storage_type', 'cabinet')
-            .limit(MAX_ATOMIC_REMOVAL_ITEMS + 1);
-        if (error) throw error;
-
-        const targets = ((data || []) as Array<{ id: string }>).map(
-            (row): InventoryRemovalTarget => ({
-                item_id: row.id,
-                item_source: 'inventory',
-            })
-        );
-        if (targets.length === 0) return;
-        if (targets.length > MAX_ATOMIC_REMOVAL_ITEMS) {
-            throw new Error(i18n.t('inv_svc_err_cabinet_delete_limit'));
-        }
-
-        const { currentLabId } = useLabStore.getState();
-        const { actorName } = await resolveInventoryActor(currentLabId);
-        await removeInventoryRecords(
-            targets,
-            currentLabId || null,
-            actorName || null,
-            'Clear cabinet inventory records',
-        );
     },
 };

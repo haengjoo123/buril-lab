@@ -65,6 +65,29 @@ const FOCUSABLE_SELECTOR = [
     '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+/** Longest side of the photo sent for label OCR; limits upload size and processing time. */
+const MAX_UPLOAD_SIDE = 1024;
+
+/** JPEG (80 % quality) data URL with the longer side limited to MAX_UPLOAD_SIDE, or null when no canvas is available. */
+function toScaledJpeg(source: CanvasImageSource, width: number, height: number): string | null {
+    if (width > height) {
+        if (width > MAX_UPLOAD_SIDE) {
+            height = Math.round((height * MAX_UPLOAD_SIDE) / width);
+            width = MAX_UPLOAD_SIDE;
+        }
+    } else if (height > MAX_UPLOAD_SIDE) {
+        width = Math.round((width * MAX_UPLOAD_SIDE) / height);
+        height = MAX_UPLOAD_SIDE;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(source, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+}
+
 export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput, onCode }) => {
     const dialogRef = useRef<HTMLDivElement>(null);
     const resultPanelRef = useRef<HTMLDivElement>(null);
@@ -210,46 +233,15 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
     }, [t]);
 
     const capture = useCallback(() => {
-        console.log('[Scanner] Capture button clicked');
-
         const video = webcamRef.current?.video;
-        if (video) {
-            const canvas = document.createElement('canvas');
+        const imageSrc = video ? toScaledJpeg(video, video.videoWidth, video.videoHeight) : null;
+        if (imageSrc !== null) {
+            setShowFlash(true);
+            setTimeout(() => setShowFlash(false), 150);
 
-            // Limit max dimension to reduce upload size and processing time
-            const MAX_SIZE = 1024;
-            let width = video.videoWidth;
-            let height = video.videoHeight;
-
-            if (width > height) {
-                if (width > MAX_SIZE) {
-                    height = Math.round((height * MAX_SIZE) / width);
-                    width = MAX_SIZE;
-                }
-            } else {
-                if (height > MAX_SIZE) {
-                    width = Math.round((width * MAX_SIZE) / height);
-                    height = MAX_SIZE;
-                }
-            }
-
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-
-            if (ctx) {
-                ctx.drawImage(video, 0, 0, width, height);
-                // Compress JPEG to 80% quality
-                const imageSrc = canvas.toDataURL('image/jpeg', 0.8);
-                console.log(`[Scanner] Captured resolution: ${width}x${height}`);
-
-                setShowFlash(true);
-                setTimeout(() => setShowFlash(false), 150);
-
-                setCapturedImage(imageSrc);
-                setState('preview');
-                return;
-            }
+            setCapturedImage(imageSrc);
+            setState('preview');
+            return;
         }
 
         setError(t('scanner_error_cam'));
@@ -265,33 +257,8 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
             if (typeof reader.result === 'string') {
                 const img = new Image();
                 img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    const MAX_SIZE = 1024;
-                    let width = img.width;
-                    let height = img.height;
-
-                    if (width > height) {
-                        if (width > MAX_SIZE) {
-                            height = Math.round((height * MAX_SIZE) / width);
-                            width = MAX_SIZE;
-                        }
-                    } else {
-                        if (height > MAX_SIZE) {
-                            width = Math.round((width * MAX_SIZE) / height);
-                            height = MAX_SIZE;
-                        }
-                    }
-
-                    canvas.width = width;
-                    canvas.height = height;
-                    const ctx = canvas.getContext('2d');
-                    if (ctx) {
-                        ctx.drawImage(img, 0, 0, width, height);
-                        setCapturedImage(canvas.toDataURL('image/jpeg', 0.8));
-                    } else {
-                        // Fallback if canvas context fails
-                        setCapturedImage(reader.result as string);
-                    }
+                    // Without a canvas the original file is used.
+                    setCapturedImage(toScaledJpeg(img, img.width, img.height) ?? (reader.result as string));
                     setState('preview');
                 };
                 img.src = reader.result;
@@ -424,20 +391,15 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
                         <Webcam
                             audio={false}
                             ref={webcamRef}
-                            screenshotFormat="image/jpeg"
-                            screenshotQuality={1}
                             videoConstraints={{
                                 facingMode: 'environment',
                                 width: { ideal: 3840 },
                                 height: { ideal: 2160 },
                             }}
                             className="w-full h-full object-cover"
-                            onUserMedia={(stream) => {
+                            onUserMedia={() => {
                                 setCameraIssue(null);
                                 setError(null);
-                                const track = stream.getVideoTracks()[0];
-                                const settings = track.getSettings();
-                                console.log(`[Scanner] Camera initialized: ${settings.width}x${settings.height}`);
                             }}
                             onUserMediaError={(err) => {
                                 console.error('[Scanner] Camera error:', err);

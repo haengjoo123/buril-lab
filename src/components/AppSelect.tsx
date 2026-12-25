@@ -4,7 +4,6 @@ import { Check, ChevronDown } from 'lucide-react';
 export interface AppSelectOption {
     value: string;
     label: React.ReactNode;
-    disabled?: boolean;
 }
 
 interface AppSelectProps {
@@ -47,20 +46,12 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     );
 
     useEffect(() => {
+        if (!isOpen) return;
         const handlePointerDown = (event: MouseEvent) => {
             if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
             }
         };
-
-        document.addEventListener('mousedown', handlePointerDown);
-        return () => {
-            document.removeEventListener('mousedown', handlePointerDown);
-        };
-    }, []);
-
-    useEffect(() => {
-        if (!isOpen) return;
         // Capture on window runs before any dialog's Escape handler, so Esc closes only this
         // list and leaves the surrounding modal (and its input) open.
         const handleEscape = (event: KeyboardEvent) => {
@@ -75,9 +66,11 @@ export const AppSelect: React.FC<AppSelectProps> = ({
             event.preventDefault();
             setIsOpen(false);
         };
+        document.addEventListener('mousedown', handlePointerDown);
         window.addEventListener('keydown', handleEscape, true);
         window.addEventListener('buril:adaptive-back', handleBack, true);
         return () => {
+            document.removeEventListener('mousedown', handlePointerDown);
             window.removeEventListener('keydown', handleEscape, true);
             window.removeEventListener('buril:adaptive-back', handleBack, true);
         };
@@ -93,10 +86,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         <div ref={containerRef} className={joinClasses('relative', className)}>
             <button
                 type="button"
-                onClick={() => {
-                    if (disabled) return;
-                    setIsOpen((prev) => !prev);
-                }}
+                onClick={() => setIsOpen((prev) => !prev)}
                 disabled={disabled}
                 aria-label={ariaLabel}
                 aria-haspopup="listbox"
@@ -141,11 +131,9 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                                 <button
                                     key={option.value}
                                     type="button"
-                                    disabled={option.disabled}
                                     role="option"
                                     aria-selected={isSelected}
                                     onClick={() => {
-                                        if (option.disabled) return;
                                         onChange(option.value);
                                         setIsOpen(false);
                                     }}
@@ -155,8 +143,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                                         size === 'sm' ? 'text-xs' : 'text-sm',
                                         isSelected
                                             ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/70',
-                                        option.disabled && 'cursor-not-allowed opacity-50'
+                                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/70'
                                     )}
                                 >
                                     <span className="min-w-0 truncate">{option.label}</span>
@@ -170,5 +157,3 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         </div>
     );
 };
-
-export default AppSelect;

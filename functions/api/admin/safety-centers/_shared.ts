@@ -1,21 +1,14 @@
-import { json, internalErrorResponse, requireFeedbackAdmin, type FeedbackAdminEnv } from '../feedback/_shared'
+import { json, internalErrorResponse, requireFeedbackAdmin, rpcRecord, type FeedbackAdminEnv } from '../feedback/_shared'
+import type { SafetyCenterReviewReason } from '../../../../src/features/ops/safetyCenterReviewReasons'
 
 export type SafetyCenterAdminEnv = FeedbackAdminEnv
 
-/** Operator rejection reasons (column safety_centers.review_reason, API reasonPreset). Closed list. */
-export const SAFETY_CENTER_REVIEW_REASONS = [
-  'document_unverifiable',
-  'institution_mismatch',
-  'domain_mismatch',
-  'not_safety_office',
-  'duplicate_center',
-  'other',
-] as const
-
-export type SafetyCenterReviewReason = typeof SAFETY_CENTER_REVIEW_REASONS[number]
-
-/** Longest operator note to the applicant, in Unicode code points (the database counts characters). */
-export const SAFETY_CENTER_REVIEW_NOTE_MAX = 500
+/** Operator rejection reasons and note limit: one closed list for the API and the operator screen. */
+export {
+  REVIEW_NOTE_MAX as SAFETY_CENTER_REVIEW_NOTE_MAX,
+  SAFETY_CENTER_REVIEW_REASONS,
+  type SafetyCenterReviewReason,
+} from '../../../../src/features/ops/safetyCenterReviewReasons'
 
 export interface SafetyCenterAdminRow {
   id: string
@@ -47,4 +40,4 @@ export const SAFETY_CENTER_SELECT_FIELDS = `
   created_at, updated_at, review_reason, review_note
 `
 
-export { json, internalErrorResponse, requireFeedbackAdmin }
+export { json, internalErrorResponse, requireFeedbackAdmin, rpcRecord }

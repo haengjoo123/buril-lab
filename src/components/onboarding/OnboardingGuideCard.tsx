@@ -10,7 +10,6 @@ interface OnboardingGuideCardProps {
     onDismiss: () => void;
     /** Optional next step offered beside the acknowledge button. */
     action?: { label: string; onClick: () => void };
-    className?: string;
 }
 
 export function OnboardingGuideCard({
@@ -20,12 +19,11 @@ export function OnboardingGuideCard({
     points,
     onDismiss,
     action,
-    className = '',
 }: OnboardingGuideCardProps) {
     const { t } = useTranslation();
 
     return (
-        <section className={`rounded-2xl border border-blue-200/70 dark:border-blue-800/60 bg-blue-50/90 dark:bg-slate-800/95 shadow-sm overflow-hidden ${className}`}>
+        <section className="rounded-2xl border border-blue-200/70 dark:border-blue-800/60 bg-blue-50/90 dark:bg-slate-800/95 shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5">
                 <div className="flex items-start gap-3 sm:gap-4">
                     <div className="mt-0.5 flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm dark:bg-slate-900 dark:text-blue-400">

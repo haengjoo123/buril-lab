@@ -1,4 +1,5 @@
 import { runAfterResponse } from '../_shared/background'
+import { mapWithConcurrency } from '../_shared/concurrency'
 import { json } from '../_shared/json'
 import { normalizeCasNumber } from '../../../src/utils/casNumber'
 import type { ChemicalRegulationBatchResponse, ChemicalRegulationBatchResult } from '../../../src/utils/chemicalRegulations'
@@ -95,26 +96,20 @@ export const onRequestPost = async (context: FunctionContext): Promise<Response>
 
   const fetched: Array<readonly [string, StoredRegulationLookup]> = []
   const startedAt = Date.now()
-  let next = 0
-  const worker = async () => {
-    while (next < upstream.length) {
-      const cas = upstream[next]
-      next += 1
-      if (Date.now() - startedAt > UPSTREAM_BUDGET_MS) {
-        results[cas] = { status: 'pending' }
-        continue
-      }
-      const outcome = await fetchKecoRegulations(cas, serviceKey, { retries: false })
-      if (outcome.kind === 'ok') {
-        results[cas] = outcome.lookup
-        fetched.push([cas, outcome.lookup])
-      } else {
-        console.warn(JSON.stringify({ message: 'KECO regulation lookup failed', casNumber: cas, reason: outcome.reason }))
-        results[cas] = { status: 'unavailable' }
-      }
+  await mapWithConcurrency(upstream, UPSTREAM_CONCURRENCY, async (cas) => {
+    if (Date.now() - startedAt > UPSTREAM_BUDGET_MS) {
+      results[cas] = { status: 'pending' }
+      return
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(UPSTREAM_CONCURRENCY, upstream.length) }, worker))
+    const outcome = await fetchKecoRegulations(cas, serviceKey, { retries: false })
+    if (outcome.kind === 'ok') {
+      results[cas] = outcome.lookup
+      fetched.push([cas, outcome.lookup])
+    } else {
+      console.warn(JSON.stringify({ message: 'KECO regulation lookup failed', casNumber: cas, reason: outcome.reason }))
+      results[cas] = { status: 'unavailable' }
+    }
+  })
 
   await runAfterResponse(context, 'chemicals.regulations_batch.cache', Promise.all([
     storeRegulations(context.env, [...backfill, ...fetched]),

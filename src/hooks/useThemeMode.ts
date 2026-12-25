@@ -62,13 +62,9 @@ export function useThemeMode() {
     };
   }, []);
 
-  const setIsDarkMode = useCallback((value: boolean | ((current: boolean) => boolean)) => {
-    setIsDarkModeState((current) => (typeof value === 'function' ? value(current) : value));
-  }, []);
-
   const toggleThemeMode = useCallback(() => {
     setIsDarkModeState((current) => !current);
   }, []);
 
-  return { isDarkMode, setIsDarkMode, toggleThemeMode };
+  return { isDarkMode, toggleThemeMode };
 }

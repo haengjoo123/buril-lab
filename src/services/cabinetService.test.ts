@@ -244,4 +244,11 @@ describe('private cabinet image hydration', () => {
         expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain('signing unavailable');
         consoleSpy.mockRestore();
     });
+
+    it('skips signing, and still hides the stored public URL, for callers that show no photos', async () => {
+        const result = await cabinetService.getCabinets({ photos: false });
+        expect(result[0].id).toBe(cabinetId);
+        expect(result[0].image_url).toBeUndefined();
+        expect(postJsonMock).not.toHaveBeenCalled();
+    });
 });

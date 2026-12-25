@@ -22,7 +22,7 @@ interface UseCasSuggestionParams {
 interface UseCasSuggestionResult {
     state: CasSuggestionUiState;
     suggestion: CasResolveItemResult | null;
-    shouldRenderCard: boolean;
+    cardState: Exclude<CasSuggestionUiState, 'idle' | 'dismissed'> | null;
     markNameInputChanged: () => void;
     triggerLookupFromBlur: () => void;
     triggerLookupFromCasFocus: () => void;
@@ -117,12 +117,12 @@ export function useCasSuggestion({
         if (!enabled) return;
         if (!nameKey || casValue) return;
         if (lastDismissedKeyRef.current === nameKey) return;
+        // A lookup for this name is already running; its answer will be used.
+        if (checkingNameKey === nameKey) return;
         if (
             lastResolvedKeyRef.current === nameKey
-            && (
-                checkingNameKey === nameKey
-                || (resolvedSuggestionEntry?.nameKey === nameKey && resolvedSuggestionEntry.result !== null)
-            )
+            && resolvedSuggestionEntry?.nameKey === nameKey
+            && resolvedSuggestionEntry.result !== null
         ) {
             return;
         }
@@ -180,17 +180,9 @@ export function useCasSuggestion({
         setDebouncedLookupVersion((current) => current + 1);
     }, [enabled]);
 
-    const triggerLookupFromBlur = useCallback(() => {
-        if (!enabled) return;
-        if (!nameKey || casValue || state === 'applied') return;
+    const triggerLookup = useCallback(() => {
         void runLookup();
-    }, [casValue, enabled, nameKey, runLookup, state]);
-
-    const triggerLookupFromCasFocus = useCallback(() => {
-        if (!enabled) return;
-        if (!nameKey || casValue || state === 'applied') return;
-        void runLookup();
-    }, [casValue, enabled, nameKey, runLookup, state]);
+    }, [runLookup]);
 
     const dismissSuggestion = useCallback(() => {
         lastDismissedKeyRef.current = nameKey;
@@ -216,18 +208,15 @@ export function useCasSuggestion({
         lastResolvedKeyRef.current = '';
     }, [onApplyCasNumber]);
 
-    const shouldRenderCard = state === 'checking'
-        || state === 'suggestion'
-        || state === 'applied'
-        || state === 'unavailable';
+    const cardState = state === 'idle' || state === 'dismissed' ? null : state;
 
     return {
         state,
         suggestion,
-        shouldRenderCard,
+        cardState,
         markNameInputChanged,
-        triggerLookupFromBlur,
-        triggerLookupFromCasFocus,
+        triggerLookupFromBlur: triggerLookup,
+        triggerLookupFromCasFocus: triggerLookup,
         dismissSuggestion,
         applySuggestion,
         undoAppliedSuggestion,

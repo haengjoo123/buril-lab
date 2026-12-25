@@ -26,6 +26,8 @@ import { OnboardingGuideCard } from '../../components/onboarding/OnboardingGuide
 import { useOnboardingStore } from '../../store/useOnboardingStore';
 import { getSuggestedCasInputMethod, useCasSuggestion } from '../../hooks/useCasSuggestion';
 import { useAdaptiveLayout } from '../../hooks/useAdaptiveLayout';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer';
+import { useDismissOnOutsidePress } from '../../hooks/useDismissOnOutsidePress';
 import { AdaptivePaneLayout } from '../../components/AdaptivePaneLayout';
 import type { WasteBatchDisposalReason } from './reagentDisposalFlow';
 import { resolveAutoPlacementStorageData } from '../../utils/storagePlacementGate';
@@ -92,11 +94,7 @@ export interface FridgeViewProps {
 interface GenericContainerItem {
     name: string;
     type: ReagentTemplateType;
-    color: string;
     width: number;
-    chemicalData: {
-        name: string;
-    };
 }
 
 interface PendingScanReview {
@@ -137,6 +135,56 @@ const NumberInput = ({ value, min, max, onChange, className }: { value: number; 
         />
     );
 };
+
+function RemainingAmountField({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+    const { t } = useTranslation();
+    return (
+        <div className="flex flex-col gap-2 mt-1 px-1">
+            <label className="text-sm font-semibold text-slate-700">
+                {t('inventory_remaining_amount', '잔량')}
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+                {[
+                    { stage: 1, value: 5, color: 'bg-red-50 text-red-600 border-red-200', active: 'bg-red-600 text-white border-red-600' },
+                    { stage: 2, value: 30, color: 'bg-orange-50 text-orange-600 border-orange-200', active: 'bg-orange-500 text-white border-orange-500' },
+                    { stage: 3, value: 60, color: 'bg-blue-50 text-blue-600 border-blue-200', active: 'bg-blue-600 text-white border-blue-600' },
+                    { stage: 4, value: 100, color: 'bg-emerald-50 text-emerald-600 border-emerald-200', active: 'bg-emerald-600 text-white border-emerald-600' }
+                ].map((item) => {
+                    const isSelected = (
+                        item.stage === 1 ? value <= 10 :
+                        item.stage === 2 ? (value > 10 && value <= 30) :
+                        item.stage === 3 ? (value > 30 && value <= 70) :
+                        value > 70
+                    );
+
+                    return (
+                        <button
+                            key={item.stage}
+                            type="button"
+                            onClick={() => onChange(item.value)}
+                            className={`flex flex-col items-center justify-center py-2.5 px-0.5 rounded-xl border-2 transition-all duration-200 ${
+                                isSelected ? item.active : `${item.color} opacity-60`
+                            }`}
+                        >
+                            <span className="text-3xs font-bold uppercase mb-0.5">
+                                {t(`inventory_remaining_stage_${item.stage}`)}
+                            </span>
+                            <span className="text-2xs font-bold leading-tight text-center">
+                                {t(`inventory_remaining_stage_${item.stage}_label`)}
+                            </span>
+                        </button>
+                    )
+                })}
+            </div>
+            <p className="text-2xs text-slate-500 ml-1 h-4">
+                {value <= 10 && t('inventory_remaining_stage_1_desc')}
+                {value > 10 && value <= 30 && t('inventory_remaining_stage_2_desc')}
+                {value > 30 && value <= 70 && t('inventory_remaining_stage_3_desc')}
+                {value > 70 && t('inventory_remaining_stage_4_desc')}
+            </p>
+        </div>
+    );
+}
 
 export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onStartWasteBatch }) => {
     const { t } = useTranslation();
@@ -215,14 +263,12 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         toastSequenceRef.current += 1;
         setToast({ id: toastSequenceRef.current, message, tone, undoAnchor });
     }, []);
-    const [isCoarsePointer, setIsCoarsePointer] = useState(false);
+    const isCoarsePointer = useCoarsePointer();
     const [storageCompatBannerReopenToken, setStorageCompatBannerReopenToken] = useState(0);
     const [isCompatibilityPreviewVisible, setIsCompatibilityPreviewVisible] = useState(false);
 
     // 모바일: 시약 내려놓은 직후 발생하는 합성 클릭(ghost click)으로 백드롭이 눌리는 것 방지
     const placementModalOpenedAtRef = React.useRef<number>(0);
-    /** 시약 정보 입력 모달: 이름 입력란 — 모달 열릴 때 자동 포커스해 ghost click 흡수 */
-    const placementNameInputRef = React.useRef<HTMLInputElement>(null);
 
     const mode = useFridgeStore((state) => state.mode);
     const setMode = useFridgeStore((state) => state.setMode);
@@ -467,22 +513,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         return () => clearTimeout(timer);
     }, [toast]);
 
-    useEffect(() => {
-        if (!isTrayMenuOpen) return;
-        const handlePointerDown = (event: PointerEvent) => {
-            if (event.target instanceof Node && trayMenuRef.current?.contains(event.target)) return;
-            setIsTrayMenuOpen(false);
-        };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setIsTrayMenuOpen(false);
-        };
-        document.addEventListener('pointerdown', handlePointerDown);
-        document.addEventListener('keydown', handleKeyDown);
-        return () => {
-            document.removeEventListener('pointerdown', handlePointerDown);
-            document.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [isTrayMenuOpen]);
+    useDismissOnOutsidePress(trayMenuRef, isTrayMenuOpen, setIsTrayMenuOpen);
 
     useEffect(() => {
         if (!cabinetSaveError) {
@@ -494,39 +525,8 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     }, [cabinetSaveError, showToast, t]);
 
     useEffect(() => {
-        if (compatibilityPlanPreview) {
-            setIsCompatibilityPreviewVisible(true);
-            return;
-        }
-        setIsCompatibilityPreviewVisible(false);
+        setIsCompatibilityPreviewVisible(Boolean(compatibilityPlanPreview));
     }, [compatibilityPlanPreview]);
-
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const mediaQuery = window.matchMedia('(pointer: coarse)');
-        const syncPointerType = () => {
-            const hasTouchSupport = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-            const isMobileViewport = window.innerWidth <= 768;
-            setIsCoarsePointer(mediaQuery.matches || (hasTouchSupport && isMobileViewport));
-        };
-        syncPointerType();
-
-        if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', syncPointerType);
-            window.addEventListener('resize', syncPointerType);
-            return () => {
-                mediaQuery.removeEventListener('change', syncPointerType);
-                window.removeEventListener('resize', syncPointerType);
-            };
-        }
-
-        mediaQuery.addListener(syncPointerType);
-        window.addEventListener('resize', syncPointerType);
-        return () => {
-            mediaQuery.removeListener(syncPointerType);
-            window.removeEventListener('resize', syncPointerType);
-        };
-    }, []);
 
     // 자동저장 헬퍼 — 모든 상태 변경 후 호출
     const autoSave = React.useCallback(async (): Promise<boolean> => {
@@ -672,9 +672,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             return;
         }
 
-        if (!preview) {
-            showToast(t('cabinet_auto_place_failed'), 'error');
-        }
+        showToast(t('cabinet_auto_place_failed'), 'error');
     };
 
     const handleApplyCompatibilityPreview = async () => {
@@ -724,15 +722,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             setIsReagentTrayVisible(true);
             return;
         }
-        setDraggedTemplate({
-            type: item.type,
-            color: item.color,
-            width: item.width,
-            height: 1,
-            depth: 1,
-            name: item.name,
-            chemicalData: item.chemicalData
-        });
+        setDraggedTemplate({ type: item.type, width: item.width, name: item.name });
         // 병 선택 후 트레이를 접어 시약장 전체가 보이도록 함 (데스크톱·터치 공통)
         setIsReagentTrayVisible(false);
     };
@@ -740,6 +730,23 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
     const handleClearSelectedReagent = () => {
         setDraggedTemplate(null);
         setIsReagentTrayVisible(true);
+    };
+
+    const closePlacement = (trayVisible: boolean) => {
+        setPendingPlacement(null);
+        setPlacementName('');
+        setPlacementMemo('');
+        setPlacementSize(1.0);
+        setPlacementCapacity('');
+        setPlacementExpiry('');
+        setPlacementManufacturerDateType('unlabeled');
+        setPlacementReceivedDate('');
+        setPlacementOpenedDate('');
+        setPlacementBrand('');
+        setPlacementProductNumber('');
+        setPlacementCas('');
+        setPlacementRemainingPercent(100);
+        setIsReagentTrayVisible(trayVisible);
     };
 
     const handleConfirmPlacement = async () => {
@@ -782,20 +789,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             .find((item) => !existingItemIds.has(item.id))?.id || null;
 
         // Reset states. The tray stays collapsed so the highlighted bottle is in view.
-        setPendingPlacement(null);
-        setPlacementName('');
-        setPlacementMemo('');
-        setPlacementSize(1.0);
-        setPlacementCapacity('');
-        setPlacementExpiry('');
-        setPlacementManufacturerDateType('unlabeled');
-        setPlacementReceivedDate('');
-        setPlacementOpenedDate('');
-        setPlacementBrand('');
-        setPlacementProductNumber('');
-        setPlacementCas('');
-        setPlacementRemainingPercent(100);
-        setIsReagentTrayVisible(false);
+        closePlacement(false);
 
         // 자동저장 + 활동 로그 (병렬)
         const currentCabinetId = useFridgeStore.getState().cabinetId;
@@ -835,22 +829,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         }
     };
 
-    const handleCancelPlacement = () => {
-        setPendingPlacement(null);
-        setPlacementName('');
-        setPlacementMemo('');
-        setPlacementSize(1.0);
-        setPlacementCapacity('');
-        setPlacementExpiry('');
-        setPlacementManufacturerDateType('unlabeled');
-        setPlacementReceivedDate('');
-        setPlacementOpenedDate('');
-        setPlacementBrand('');
-        setPlacementProductNumber('');
-        setPlacementCas('');
-        setPlacementRemainingPercent(100);
-        setIsReagentTrayVisible(true);
-    };
+    const handleCancelPlacement = () => closePlacement(true);
 
     const handlePlacementKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         // Enter in a single-line field confirms; never while an IME (Korean) is composing.
@@ -1091,7 +1070,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
 
     const handleScanCapture = React.useCallback((imageSrc: string) => {
         const id = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        setScanQueueItems((prev) => [...prev, { id, imageSrc, status: 'processing' }]);
+        const item: CameraCaptureQueueItem = { id, imageSrc, status: 'processing' };
+        // The camera modal shows the last five; older photos need not stay in memory.
+        setScanQueueItems((prev) => [...prev, item].slice(-5));
         scanPendingTasksRef.current.push({ id, imageSrc });
         runNextScanTasks();
     }, [runNextScanTasks]);
@@ -1112,7 +1093,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
         openNextScanReview();
     }, [openNextScanReview, resetScanReviewForm, t, updateScanQueueItem]);
 
-    const handleScanAutoPlace = React.useCallback(async () => {
+    const handleScanAutoPlace = async () => {
         const activeReview = activeScanReviewRef.current;
         if (!activeReview || !scanResult || !scanName.trim() || !scanContainerType) return;
         if (scanExpiry && scanManufacturerDateType === 'unlabeled') {
@@ -1163,32 +1144,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             showToast(message, 'error');
             setIsScanning(false);
         }
-    }, [
-        autoPlaceScannedReagent,
-        completeActiveScanReview,
-        showToast,
-        scanBrand,
-        scanCapacity,
-        scanCas,
-        scanContainerType,
-        scanExpiry,
-        scanManufacturerDateType,
-        scanReceivedDate,
-        scanOpenedDate,
-        scanMemo,
-        scanName,
-        scanProductNumber,
-        scanRemainingPercent,
-        scanResult,
-        scanSize,
-        t,
-        updateScanQueueItem,
-    ]);
+    };
 
-    const genericContainers: GenericContainerItem[] = REAGENT_MODELS.map(({ type, labelKey, color, width }) => {
-        const name = t(labelKey);
-        return { name, type, color, width, chemicalData: { name } };
-    });
+    const genericContainers: GenericContainerItem[] = REAGENT_MODELS.map(({ type, labelKey, width }) => ({ name: t(labelKey), type, width }));
 
     // The edit panel and reagent tray sit near the bottom of the viewport. Their height is
     // published as a CSS variable so the camera dock can stack above them on wide screens.
@@ -1205,6 +1163,24 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
             pane.style.removeProperty('--cabinet-bottom-overlay');
         };
     }, [mode]);
+
+    // Stable element: typing in a dialog must not re-render the memoised 3D scene.
+    const modeSwitcher = React.useMemo(() => (
+        <SegmentedControl
+            semantics="radio"
+            appearance="floating"
+            size="sm"
+            onboardingTarget="cabinet-mode-switcher"
+            ariaLabel={t('cabinet_mode_label')}
+            value={mode}
+            onChange={setMode}
+            options={[
+                { value: 'VIEW', label: t('cabinet_mode_view'), icon: <Layers size={14} /> },
+                { value: 'EDIT', label: t('cabinet_mode_edit'), icon: <PencilRuler size={14} /> },
+                { value: 'PLACE', label: t('cabinet_mode_place'), icon: <Plus size={14} />, tone: 'success' },
+            ]}
+        />
+    ), [mode, setMode, t]);
 
     return (
         <div className="w-full h-full relative flex flex-col bg-gray-50 overflow-clip dark:bg-slate-950">
@@ -1307,22 +1283,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                     </div>
                 )}
                 <Suspense fallback={<SceneLoadingFallback />}>
-                    <FridgeScene compatMarks={storageCompatMarks}>
-                        <SegmentedControl
-                            semantics="radio"
-                            appearance="floating"
-                            size="sm"
-                            onboardingTarget="cabinet-mode-switcher"
-                            ariaLabel={t('cabinet_mode_label')}
-                            value={mode}
-                            onChange={setMode}
-                            options={[
-                                { value: 'VIEW', label: t('cabinet_mode_view'), icon: <Layers size={14} /> },
-                                { value: 'EDIT', label: t('cabinet_mode_edit'), icon: <PencilRuler size={14} /> },
-                                { value: 'PLACE', label: t('cabinet_mode_place'), icon: <Plus size={14} />, tone: 'success' },
-                            ]}
-                        />
-                    </FridgeScene>
+                    <FridgeScene compatMarks={storageCompatMarks} today={new Date().toDateString()}>{modeSwitcher}</FridgeScene>
                 </Suspense>
 
                 {showOnboardingGuide && (
@@ -1718,7 +1679,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
 
                 <aside data-pane="detail" className="min-h-0 border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 wide:flex wide:flex-col">
                     {selectedReagentId ? (
-                        <ReagentEditPanel variant="desktop-aside" onStartWasteBatch={onStartWasteBatch} />
+                        <ReagentEditPanel onStartWasteBatch={onStartWasteBatch} />
                     ) : (
                         <div className="flex h-full flex-col">
                             <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
@@ -1746,7 +1707,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                 isDestructive={true}
                 onConfirm={handleClearConfirmStep1}
                 confirmText={t('cabinet_delete')}
-                cancelText={t('btn_cancel')}
             />
 
             <CustomDialog
@@ -1758,7 +1718,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                 isDestructive={true}
                 onConfirm={handleClearCabinet}
                 confirmText={t('cabinet_delete')}
-                cancelText={t('btn_cancel')}
             />
 
             {/* Original manual placement dialog */}
@@ -1790,7 +1749,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                             <label htmlFor="placement-reagent-name" className="text-xs font-semibold text-gray-600">{t('reagent_name_label')}</label>
                             <input
                                 id="placement-reagent-name"
-                                ref={placementNameInputRef}
                                 autoFocus
                                 type="text"
                                 enterKeyHint="done"
@@ -1819,17 +1777,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                 placeholder={t('inventory_cas_placeholder')}
                                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none font-mono"
                             />
-                            {placementCasSuggestion.shouldRenderCard && (
+                            {placementCasSuggestion.cardState && (
                                 <CasSuggestionCard
-                                    state={
-                                        placementCasSuggestion.state === 'checking'
-                                            ? 'checking'
-                                            : placementCasSuggestion.state === 'suggestion'
-                                                ? 'suggestion'
-                                                : placementCasSuggestion.state === 'applied'
-                                                    ? 'applied'
-                                                    : 'unavailable'
-                                    }
+                                    state={placementCasSuggestion.cardState}
                                     suggestion={placementCasSuggestion.appliedSuggestion || placementCasSuggestion.suggestion}
                                     inputName={placementName}
                                     onApply={placementCasSuggestion.applySuggestion}
@@ -1894,51 +1844,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                         </div>
 
                         {/* Remaining Amount Input */}
-                        <div className="flex flex-col gap-2 mt-1 px-1">
-                            <label className="text-sm font-semibold text-slate-700">
-                                {t('inventory_remaining_amount', '잔량')}
-                            </label>
-                            <div className="grid grid-cols-4 gap-2">
-                                {[
-                                    { stage: 1, value: 5, color: 'bg-red-50 text-red-600 border-red-200', active: 'bg-red-600 text-white border-red-600' },
-                                    { stage: 2, value: 30, color: 'bg-orange-50 text-orange-600 border-orange-200', active: 'bg-orange-500 text-white border-orange-500' },
-                                    { stage: 3, value: 60, color: 'bg-blue-50 text-blue-600 border-blue-200', active: 'bg-blue-600 text-white border-blue-600' },
-                                    { stage: 4, value: 100, color: 'bg-emerald-50 text-emerald-600 border-emerald-200', active: 'bg-emerald-600 text-white border-emerald-600' }
-                                ].map((item) => {
-                                    const val = placementRemainingPercent;
-                                    const isSelected = (
-                                        item.stage === 1 ? val <= 10 :
-                                        item.stage === 2 ? (val > 10 && val <= 30) :
-                                        item.stage === 3 ? (val > 30 && val <= 70) :
-                                        val > 70
-                                    );
-
-                                    return (
-                                        <button
-                                            key={item.stage}
-                                            type="button"
-                                            onClick={() => setPlacementRemainingPercent(item.value)}
-                                            className={`flex flex-col items-center justify-center py-2.5 px-0.5 rounded-xl border-2 transition-all duration-200 ${
-                                                isSelected ? item.active : `${item.color} opacity-60`
-                                            }`}
-                                        >
-                                            <span className="text-3xs font-bold uppercase mb-0.5">
-                                                {t(`inventory_remaining_stage_${item.stage}`)}
-                                            </span>
-                                            <span className="text-2xs font-bold leading-tight text-center">
-                                                {t(`inventory_remaining_stage_${item.stage}_label`)}
-                                            </span>
-                                        </button>
-                                    )
-                                })}
-                            </div>
-                            <p className="text-2xs text-slate-500 ml-1 h-4">
-                                {placementRemainingPercent <= 10 && t('inventory_remaining_stage_1_desc')}
-                                {placementRemainingPercent > 10 && placementRemainingPercent <= 30 && t('inventory_remaining_stage_2_desc')}
-                                {placementRemainingPercent > 30 && placementRemainingPercent <= 70 && t('inventory_remaining_stage_3_desc')}
-                                {placementRemainingPercent > 70 && t('inventory_remaining_stage_4_desc')}
-                            </p>
-                        </div>
+                        <RemainingAmountField value={placementRemainingPercent} onChange={setPlacementRemainingPercent} />
 
                         {/* 상세 정보: 브랜드·제품번호·날짜·메모 (자주 쓰지 않는 항목) */}
                         <div className="flex flex-col gap-3">
@@ -2077,16 +1983,6 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                 </div>
                                 <p className="text-sm text-gray-500 animate-pulse">{t('scan_analyzing')}</p>
                             </div>
-                        ) : scanResult && !scanResult.success ? (
-                            <div className="flex flex-col items-center gap-4 py-6">
-                                <p className="text-sm text-red-600">{t('scan_failed')}: {scanResult.error}</p>
-                                <button
-                                    onClick={handleScanCancel}
-                                    className="px-4 py-2 bg-slate-100 rounded-lg text-sm font-medium hover:bg-slate-200 transition-colors"
-                                >
-                                    {t('btn_cancel')}
-                                </button>
-                            </div>
                         ) : (
                             <>
                                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
@@ -2129,17 +2025,9 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                         placeholder={t('inventory_cas_placeholder')}
                                         className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                                     />
-                                    {scanCasSuggestion.shouldRenderCard && (
+                                    {scanCasSuggestion.cardState && (
                                         <CasSuggestionCard
-                                            state={
-                                                scanCasSuggestion.state === 'checking'
-                                                    ? 'checking'
-                                                    : scanCasSuggestion.state === 'suggestion'
-                                                        ? 'suggestion'
-                                                        : scanCasSuggestion.state === 'applied'
-                                                            ? 'applied'
-                                                            : 'unavailable'
-                                            }
+                                            state={scanCasSuggestion.cardState}
                                             suggestion={scanCasSuggestion.appliedSuggestion || scanCasSuggestion.suggestion}
                                             inputName={scanName}
                                             onApply={scanCasSuggestion.applySuggestion}
@@ -2282,51 +2170,7 @@ export const FridgeView: React.FC<FridgeViewProps> = ({ cabinetId, onBack, onSta
                                 />
 
                                 {/* Remaining Amount Input */}
-                                <div className="flex flex-col gap-2 mt-1 px-1">
-                                    <label className="text-sm font-semibold text-slate-700">
-                                        {t('inventory_remaining_amount', '잔량')}
-                                    </label>
-                                    <div className="grid grid-cols-4 gap-2">
-                                        {[
-                                            { stage: 1, value: 5, color: 'bg-red-50 text-red-600 border-red-200', active: 'bg-red-600 text-white border-red-600' },
-                                            { stage: 2, value: 30, color: 'bg-orange-50 text-orange-600 border-orange-200', active: 'bg-orange-500 text-white border-orange-500' },
-                                            { stage: 3, value: 60, color: 'bg-blue-50 text-blue-600 border-blue-200', active: 'bg-blue-600 text-white border-blue-600' },
-                                            { stage: 4, value: 100, color: 'bg-emerald-50 text-emerald-600 border-emerald-200', active: 'bg-emerald-600 text-white border-emerald-600' }
-                                        ].map((item) => {
-                                            const val = scanRemainingPercent;
-                                            const isSelected = (
-                                                item.stage === 1 ? val <= 10 :
-                                                item.stage === 2 ? (val > 10 && val <= 30) :
-                                                item.stage === 3 ? (val > 30 && val <= 70) :
-                                                val > 70
-                                            );
-
-                                            return (
-                                                <button
-                                                    key={item.stage}
-                                                    type="button"
-                                                    onClick={() => setScanRemainingPercent(item.value)}
-                                                    className={`flex flex-col items-center justify-center py-2.5 px-0.5 rounded-xl border-2 transition-all duration-200 ${
-                                                        isSelected ? item.active : `${item.color} opacity-60`
-                                                    }`}
-                                                >
-                                                    <span className="text-3xs font-bold uppercase mb-0.5">
-                                                        {t(`inventory_remaining_stage_${item.stage}`)}
-                                                    </span>
-                                                    <span className="text-2xs font-bold leading-tight text-center">
-                                                        {t(`inventory_remaining_stage_${item.stage}_label`)}
-                                                    </span>
-                                                </button>
-                                            )
-                                        })}
-                                    </div>
-                                    <p className="text-2xs text-slate-500 ml-1 h-4">
-                                        {scanRemainingPercent <= 10 && t('inventory_remaining_stage_1_desc')}
-                                        {scanRemainingPercent > 10 && scanRemainingPercent <= 30 && t('inventory_remaining_stage_2_desc')}
-                                        {scanRemainingPercent > 30 && scanRemainingPercent <= 70 && t('inventory_remaining_stage_3_desc')}
-                                        {scanRemainingPercent > 70 && t('inventory_remaining_stage_4_desc')}
-                                    </p>
-                                </div>
+                                <RemainingAmountField value={scanRemainingPercent} onChange={setScanRemainingPercent} />
 
                                 {/* Memo */}
                                 <div className="flex flex-col gap-1">

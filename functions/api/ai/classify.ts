@@ -41,46 +41,6 @@ function isValidCategory(value: unknown): value is ValidCategory {
   return typeof value === 'string' && (VALID_CATEGORIES as readonly string[]).includes(value)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-/**
- * Parse only the structured response contract. In particular, never search
- * the whole model response for a category name: explanations can mention
- * multiple categories or negate the category that should be selected.
- */
-export function parseClassificationResponse(text: string): ClassificationResponsePayload | null {
-  let parsed: unknown
-
-  try {
-    parsed = JSON.parse(text.trim()) as unknown
-  } catch {
-    return null
-  }
-
-  if (!isRecord(parsed)) return null
-
-  const { category, confidence, reason } = parsed
-  if (
-    !isValidCategory(category)
-    || typeof confidence !== 'number'
-    || !Number.isFinite(confidence)
-    || confidence < 0
-    || confidence > 1
-    || typeof reason !== 'string'
-    || !reason.trim()
-  ) {
-    return null
-  }
-
-  return {
-    category,
-    confidence,
-    reason: reason.trim(),
-  }
-}
-
 export function generateClassificationCacheKey(chemical: ChemicalInput): string {
   return stableCacheKey('classify:v3', {
     name: chemical.name || '',
@@ -141,7 +101,8 @@ const legacyClassify = async (context: {
 
     return json({
       category,
-      ...(parsed ? { confidence: parsed.confidence, reason: parsed.reason } : {}),
+      confidence: parsed.confidence,
+      reason: parsed.reason,
       responseSource: 'ai',
     })
   } catch (error) {

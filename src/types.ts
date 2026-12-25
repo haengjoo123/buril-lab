@@ -276,24 +276,6 @@ export interface AnalysisResult {
     materialProfile?: ChemicalMaterialProfile;
 }
 
-export type MixtureAnalysisBasis = 'pure' | 'solution' | 'unknown_matrix';
-
-export interface MixtureAnalysisResult {
-    category: DisposalCategory;
-    binColor: string;
-    label: string;
-    reason: string;
-    isSafe: boolean;
-    basis: MixtureAnalysisBasis;
-    baseLabel?: string;
-    baseReason?: string;
-    contextWarnings?: string[];
-    disposalDetails?: {
-        solubility: 'SOLUBLE' | 'INSOLUBLE';
-        neutralization: 'ALLOWED' | 'PROHIBITED';
-    };
-}
-
 export interface CartItem extends AnalysisResult {
     volume?: string; // Input by user (e.g. "500 mL")
     molarity?: string; // Input by user (e.g. "0.1 M")

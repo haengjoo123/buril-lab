@@ -6,8 +6,6 @@ import { chemicalFromEnrichment, enrichChemical } from './chemicalEnrichmentServ
 import { fetchChemicalInfoLegacy } from './pubchemApi'
 import { ChemicalSearchError, isChemicalSearchError } from './chemicalSearchError'
 
-export { ChemicalSearchError, isChemicalSearchError } from './chemicalSearchError'
-
 function localizedDisplayName(chemical: Chemical, localizedName?: string): string {
   if (!localizedName || !i18n.language.toLowerCase().startsWith('ko')) return chemical.name
   return localizedName === chemical.name ? chemical.name : `${localizedName} (${chemical.name})`
@@ -27,7 +25,7 @@ export async function searchChemical(query: string): Promise<Chemical | null> {
 
   if (!isChemicalEnrichmentEnabled) {
     try {
-      return await fetchChemicalInfoLegacy(trimmedQuery, { throwOnUnavailable: true })
+      return await fetchChemicalInfoLegacy(trimmedQuery)
     } catch (error) {
       throw new ChemicalSearchError(
         'temporary_unavailable',

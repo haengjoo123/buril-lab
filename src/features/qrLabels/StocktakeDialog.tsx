@@ -26,9 +26,9 @@ interface StocktakeDialogProps {
     onClose: () => void;
 }
 
-const formatTime = (value: string): string => {
+const formatTime = (value: string, format: Intl.DateTimeFormat): string => {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return Number.isNaN(date.getTime()) ? '' : format.format(date);
 };
 
 export const StocktakeDialog: React.FC<StocktakeDialogProps> = ({ items, locations, labId, language, onClose }) => {
@@ -49,6 +49,8 @@ export const StocktakeDialog: React.FC<StocktakeDialogProps> = ({ items, locatio
     const [lastScan, setLastScan] = useState<string | null>(null);
     const [exportError, setExportError] = useState<string | null>(null);
     const space = spaceFor(labId);
+    // One formatter for all rows; toLocaleTimeString with options builds a new one per call.
+    const timeFormat = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 
     const stateRef = useRef(state);
     useEffect(() => {
@@ -194,7 +196,7 @@ export const StocktakeDialog: React.FC<StocktakeDialogProps> = ({ items, locatio
                                             {row.status === 'elsewhere'
                                                 ? `${copy.stocktakeElsewhere} · ${row.item.locationLabel}`
                                                 : row.status === 'confirmed'
-                                                    ? `${copy.stocktakeConfirmed} · ${row.confirmation?.via === 'scan' ? copy.viaScan : copy.viaManual} · ${row.confirmation ? formatTime(row.confirmation.at) : ''}`
+                                                    ? `${copy.stocktakeConfirmed} · ${row.confirmation?.via === 'scan' ? copy.viaScan : copy.viaManual} · ${row.confirmation ? formatTime(row.confirmation.at, timeFormat) : ''}`
                                                     : copy.stocktakeMissing}
                                         </span>
                                     </span>

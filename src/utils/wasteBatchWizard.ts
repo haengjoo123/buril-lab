@@ -7,6 +7,8 @@ import type {
 } from '../types';
 import {
     getWasteAcidBasePresence,
+    hasApprovedPredictedBatchPh,
+    hasInvalidInventoryQuantity,
     inferWasteMatrixFromComponents,
     validateWasteAmount,
 } from './wasteBatch';
@@ -25,7 +27,6 @@ export interface WizardMatrixResolution {
     matrix: WasteMatrix | null;
     requiresBatchConfirmation: boolean;
     hasExplicitOrganic: boolean;
-    hasUnknownSolution: boolean;
 }
 
 export interface WasteBatchWizardState {
@@ -33,7 +34,6 @@ export interface WasteBatchWizardState {
     completedSteps: WasteBatchWizardStep[];
     firstIncompleteStep: WasteBatchWizardStep;
     componentStepComplete: boolean;
-    amountsStepComplete: boolean;
     solutionStepRelevant: boolean;
     solutionStepComplete: boolean;
     batchStepComplete: boolean;
@@ -44,9 +44,6 @@ export interface WasteBatchWizardOptions {
     /** Server-authorized, high-confidence predicted pH for this exact draft. */
     approvedPredictedBatchPh?: number;
 }
-
-const hasApprovedPredictedBatchPh = (value: number | undefined): value is number =>
-    value !== undefined && Number.isFinite(value) && value > 2.2 && value < 12.3;
 
 export const componentHasSolutionConcentration = (component: WasteComponent): boolean =>
     component.concentration !== undefined;
@@ -104,7 +101,6 @@ export const deriveWizardMatrixFromComponents = (
         matrix,
         requiresBatchConfirmation: hasUnknownSolution || (!matrix && allRelevantAnswered),
         hasExplicitOrganic,
-        hasUnknownSolution,
     };
 };
 
@@ -155,13 +151,6 @@ export const createUserSolutionContext = (
 
 const hasValidStoredNumber = (value: number | undefined): boolean =>
     value === undefined || (Number.isFinite(value) && value > 0);
-
-const hasInvalidInventoryQuantity = (component: WasteComponent): boolean => {
-    if (component.sourceType !== 'inventory' || !component.inventoryId) return false;
-    const available = component.inventorySnapshot?.quantity ?? 1;
-    const selected = component.inventoryDisposalQuantity;
-    return !Number.isInteger(selected) || selected === undefined || selected < 1 || selected > available;
-};
 
 const isComponentReadyForNextStep = (component: WasteComponent): boolean =>
     component.identityConfidence === 'verified'
@@ -262,7 +251,6 @@ export const resolveWasteBatchWizard = (
         completedSteps,
         firstIncompleteStep,
         componentStepComplete,
-        amountsStepComplete,
         solutionStepRelevant,
         solutionStepComplete,
         batchStepComplete,
@@ -296,7 +284,6 @@ export const getPreviousWizardStep = (
     if (current === 'result') return 'batch';
     if (current === 'batch') return wizard.solutionStepRelevant ? 'solution' : 'amounts';
     if (current === 'solution') return 'amounts';
-    if (current === 'amounts') return 'components';
     return 'components';
 };
 

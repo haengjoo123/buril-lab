@@ -14,8 +14,7 @@ import {
 } from '../../services/wasteContainerService';
 import { getActiveWastePolicyV2 } from '../../services/wastePolicyService';
 import { hazardFlagLabel, wasteStreamDotClass, wasteStreamLabel } from '../../utils/wasteLabels';
-import { formatMassMg, formatVolumeMl, summarizeContainer, withDatabaseTotals } from './containerSummary';
-import { buildContainerLabelModel, downloadContainerLabelPdf, formatLabelDate } from './containerLabel';
+import { formatLabelDate, formatMassMg, formatVolumeMl, summarizeContainer, withDatabaseTotals } from './containerSummary';
 import { containerCopy, containerErrorMessage, containerStatusLabel } from './copy';
 import { ContainerFillBar } from './ContainerFillBar';
 import { ContainerDialog, dialogInput, dialogPrimaryButton, dialogSecondaryButton } from './ContainerDialog';
@@ -73,6 +72,9 @@ export const WasteContainerDetail: React.FC<WasteContainerDetailProps> = ({
         };
     }, [container.id, copy.loadFailed]);
 
+    // Fetched with the dialog, so the record can still be printed if the connection drops meanwhile.
+    useEffect(() => { void import('./containerLabel').catch(() => undefined); }, []);
+
     const summary = useMemo(
         () => (page ? withDatabaseTotals(summarizeContainer(container, page.deposits), container.capacityMl, totals) : null),
         [container, page, totals],
@@ -108,6 +110,7 @@ export const WasteContainerDetail: React.FC<WasteContainerDetailProps> = ({
                 // The record still prints with its default precautions.
                 console.warn('Waste policy unavailable for the contents record:', error);
             }
+            const { buildContainerLabelModel, downloadContainerLabelPdf } = await import('./containerLabel');
             const model = buildContainerLabelModel(container, summary, {
                 language,
                 labName,

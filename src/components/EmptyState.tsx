@@ -7,8 +7,6 @@ interface EmptyStateProps {
     variant: EmptyVariant;
     /** Optional subtitle override */
     subtitle?: string;
-    /** Optional title override */
-    title?: string;
     /** Optional direct actions rendered under the title (e.g. register / clear filters). */
     actions?: React.ReactNode;
     /** Hide the description line, typically when `actions` already say what to do. */
@@ -169,7 +167,7 @@ const descKeys: Record<EmptyVariant, string> = {
     audit: 'empty_audit_desc',
 };
 
-export const EmptyState: React.FC<EmptyStateProps> = ({ variant, subtitle, title, actions, hideDescription = false }) => {
+export const EmptyState: React.FC<EmptyStateProps> = ({ variant, subtitle, actions, hideDescription = false }) => {
     const { t } = useTranslation();
 
     return (
@@ -178,7 +176,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ variant, subtitle, title
                 {illustrations[variant]}
             </div>
             <h3 className="text-base font-semibold text-slate-500 dark:text-slate-400 mb-1.5 text-center">
-                {title || t(titleKeys[variant])}
+                {t(titleKeys[variant])}
             </h3>
             {!hideDescription && (
                 <p className="text-sm text-slate-400 dark:text-slate-500 text-center max-w-[260px] leading-relaxed">

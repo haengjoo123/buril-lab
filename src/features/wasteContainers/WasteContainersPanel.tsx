@@ -7,8 +7,7 @@ import {
     type WasteContainerTotals,
 } from '../../services/wasteContainerService';
 import { wasteStreamDotClass, wasteStreamLabel } from '../../utils/wasteLabels';
-import { sortContainers } from './containerSummary';
-import { formatLabelDate } from './containerLabel';
+import { formatLabelDate, sortContainers } from './containerSummary';
 import { containerCopy } from './copy';
 import { ContainerFillBar } from './ContainerFillBar';
 import { ContainerStatusChip } from './ContainerStatusChip';

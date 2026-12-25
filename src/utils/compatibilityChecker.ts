@@ -32,7 +32,6 @@ const HAZARD_GROUP_CODES: Record<HazardGroup, readonly string[]> = {
 
 interface ChemEntry {
     name: string;
-    formula: string;
     category: DisposalCategory;
     hCodes: string[];
     isOrganic: boolean;
@@ -179,7 +178,6 @@ const toEntry = (item: CartItem, matrix?: WasteMatrix): ChemEntry => {
 
     return {
         name,
-        formula,
         category: item.category,
         hCodes: extractHCodes(item.chemical.ghs?.hazardStatements ?? []),
         isOrganic: item.chemical.properties?.isOrganic ?? false,

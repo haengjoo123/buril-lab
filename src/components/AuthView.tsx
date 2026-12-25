@@ -7,6 +7,7 @@ import {
     classifyAuthError,
     getAuthErrorMessageKey,
     getRetryAfterSeconds,
+    MIN_PASSWORD_LENGTH,
     type AuthActionResult,
     type SignUpResult,
 } from '../utils/authOutcome';
@@ -35,7 +36,6 @@ interface AuthViewProps {
     onSignIn: (email: string, password: string) => Promise<AuthActionResult>;
     onSignUp: (email: string, password: string) => Promise<SignUpResult>;
     onRequestPasswordReset: (email: string) => Promise<AuthActionResult>;
-    onResendSignupEmail?: (email: string) => Promise<AuthActionResult>;
     authPrompt?: string;
     onBackToSearch?: () => void;
 }
@@ -50,7 +50,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
     onSignIn,
     onSignUp,
     onRequestPasswordReset,
-    onResendSignupEmail = resendSignupConfirmation,
     authPrompt,
     onBackToSearch,
 }) => {
@@ -168,7 +167,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             return;
         }
 
-        if (password.length < 6) {
+        if (password.length < MIN_PASSWORD_LENGTH) {
             setNotice({ tone: 'error', text: t('auth_error_password_short') });
             return;
         }
@@ -199,7 +198,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         setNotice(null);
         setIsResending(true);
         try {
-            const result = await onResendSignupEmail(email.trim());
+            const result = await resendSignupConfirmation(email.trim());
             if (!result.error) {
                 setNotice({ tone: 'success', text: t('auth_verify_resent') });
                 setResendCooldown(RESEND_COOLDOWN_SECONDS);
@@ -478,13 +477,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         href="/privacy"
                         className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2"
                     >
-                        {t('auth_privacy_policy', 'Privacy Policy')}
+                        {t('auth_privacy_policy')}
                     </a>
                     <a
                         href="/terms"
                         className="text-xs text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2"
                     >
-                        {t('auth_terms_of_service', 'Terms of Service')}
+                        {t('auth_terms_of_service')}
                     </a>
                 </div>
             </div>

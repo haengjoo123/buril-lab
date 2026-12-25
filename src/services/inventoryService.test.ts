@@ -75,18 +75,6 @@ function successfulResult(items: Array<{ item_id: string; item_source: string }>
     };
 }
 
-function queryResult<T>(data: T, error: unknown = null) {
-    const result = Promise.resolve({ data, error });
-    const chain: Record<string, unknown> & PromiseLike<{ data: T; error: unknown }> = {
-        select: vi.fn(() => chain),
-        eq: vi.fn(() => chain),
-        limit: vi.fn(() => chain),
-        order: vi.fn(() => chain),
-        then: result.then.bind(result),
-    };
-    return chain;
-}
-
 describe('inventoryService V2 record removal', () => {
     beforeEach(() => {
         mocks.rpc.mockReset();
@@ -126,6 +114,25 @@ describe('inventoryService V2 record removal', () => {
             return chain;
         });
         expect((await inventoryService.getItems()).map(row => row.id)).toEqual(['imported', 'existing-bottle']);
+    });
+
+    it('takes the shelf level of linked and unlinked placements from the embedded shelf, without another request', async () => {
+        const stored = { ...inventoryItem('stored'), storage_type: 'cabinet', cabinet_id: 'cabinet' };
+        const linked = { id: 'linked-bottle', inventory_item_id: 'stored', name: stored.name, capacity: stored.capacity, cabinet_id: 'cabinet', shelf_id: 'shelf-2', created_at: stored.created_at, cabinets: { name: 'A', lab_id: mocks.labState.currentLabId }, cabinet_shelves: { level: 2 } };
+        const placements = [
+            linked,
+            { ...linked, id: 'placed-only', inventory_item_id: null, shelf_id: 'shelf-3', cabinet_shelves: { level: 3 } },
+            { ...linked, id: 'no-shelf', inventory_item_id: null, shelf_id: null, cabinet_shelves: null },
+        ];
+        mocks.from.mockImplementation((table: string) => {
+            const chain = { select: () => chain, eq: () => chain, order: () => chain, range: () => Promise.resolve({ data: table === 'inventory' ? [stored] : placements, error: null }) };
+            return chain;
+        });
+
+        const items = await inventoryService.getItems();
+
+        expect(items.map((item) => [item.id, item.shelf_level])).toEqual([['stored', 2], ['placed-only', 3], ['no-shelf', null]]);
+        expect(mocks.from.mock.calls.map(([table]) => table)).toEqual(['inventory', 'cabinet_items']);
     });
 
     it('moves multiple inventory records to one storage location with one exact RPC receipt', async () => {
@@ -503,109 +510,6 @@ describe('inventoryService V2 record removal', () => {
         expect(mocks.from).not.toHaveBeenCalled();
     });
 
-    it('removes a cabinet placement and its linked inventory through one exact RPC target', async () => {
-        const cabinetItemId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-        const linkedInventoryItemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-        const target = { item_id: cabinetItemId, item_source: 'cabinet_item' };
-        mocks.rpc.mockResolvedValue(successfulResult([target]));
-
-        await inventoryService.deleteLinkedInventoryByCabinetItemId({
-            cabinetId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            cabinetItemId,
-            linkedInventoryItemId,
-            itemName: 'Acetone',
-            reasonKey: 'used',
-        });
-
-        expect(mocks.rpc).toHaveBeenCalledTimes(1);
-        expect(mocks.rpc).toHaveBeenCalledWith('remove_inventory_record_v2', {
-            p_items: [target],
-            p_lab_id: mocks.labState.currentLabId,
-            p_actor_name: 'Researcher Kim',
-            p_reason: 'Inventory record removed after full use',
-        });
-        expect(mocks.from).not.toHaveBeenCalled();
-    });
-
-    it('falls back to the exact linked inventory ID only when the cabinet row is already gone', async () => {
-        const cabinetItemId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-        const linkedInventoryItemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-        const inventoryTarget = {
-            item_id: linkedInventoryItemId,
-            item_source: 'inventory',
-        };
-        mocks.rpc
-            .mockResolvedValueOnce({
-                data: null,
-                error: { code: 'P0002', message: 'Inventory record not found' },
-            })
-            .mockResolvedValueOnce(successfulResult([inventoryTarget]));
-
-        await inventoryService.deleteLinkedInventoryByCabinetItemId({
-            cabinetId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            cabinetItemId,
-            linkedInventoryItemId,
-            itemName: 'Acetone',
-            reasonKey: 'expired',
-        });
-
-        expect(mocks.rpc).toHaveBeenCalledTimes(2);
-        expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'remove_inventory_record_v2', {
-            p_items: [inventoryTarget],
-            p_lab_id: mocks.labState.currentLabId,
-            p_actor_name: 'Researcher Kim',
-            p_reason: 'Expired inventory record removed',
-        });
-        expect(mocks.from).not.toHaveBeenCalled();
-    });
-
-    it('clears all linked inventory IDs with one all-or-nothing RPC and no direct delete', async () => {
-        const rows = [
-            { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
-            { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
-        ];
-        const targets = rows.map((row) => ({
-            item_id: row.id,
-            item_source: 'inventory',
-        }));
-        const query = queryResult(rows);
-        mocks.from.mockReturnValue(query);
-        mocks.rpc.mockResolvedValue(successfulResult(targets));
-
-        await inventoryService.clearCabinetInventory(
-            'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            [],
-        );
-
-        expect(mocks.from).toHaveBeenCalledWith('inventory');
-        expect(query.select).toHaveBeenCalledWith('id');
-        expect(query.eq).toHaveBeenNthCalledWith(1, 'cabinet_id', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
-        expect(query.eq).toHaveBeenNthCalledWith(2, 'storage_type', 'cabinet');
-        expect(query.limit).toHaveBeenCalledWith(101);
-        expect(query).not.toHaveProperty('delete');
-        expect(mocks.rpc).toHaveBeenCalledTimes(1);
-        expect(mocks.rpc).toHaveBeenCalledWith('remove_inventory_record_v2', {
-            p_items: targets,
-            p_lab_id: mocks.labState.currentLabId,
-            p_actor_name: 'Researcher Kim',
-            p_reason: 'Clear cabinet inventory records',
-        });
-    });
-
-    it('blocks clear-all above 100 records before any mutation', async () => {
-        const rows = Array.from({ length: 101 }, (_, index) => ({
-            id: `${String(index).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
-        }));
-        mocks.from.mockReturnValue(queryResult(rows));
-
-        await expect(inventoryService.clearCabinetInventory(
-            'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            [],
-        )).rejects.toThrow('100');
-
-        expect(mocks.rpc).not.toHaveBeenCalled();
-    });
-
     it('creates an item with the session user and a cached actor name, without /auth/v1/user', async () => {
         // A lab no other test used, so the actor cache starts cold.
         mocks.labState.currentLabId = '99999999-9999-4999-8999-999999999999';
@@ -661,6 +565,64 @@ describe('inventoryService V2 record removal', () => {
         await inventoryService.updateItemUsage(inventoryItem('bottle-2', 'cabinet_item'), { quantity: 3 });
 
         expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    describe('syncLinkedCabinetCas', () => {
+        const edit = { cabinetId: 'cabinet-a', name: 'Acetone', brand: 'Maker', productNumber: 'A-1', capacity: '500 mL', previousCasNumber: '67-64-1', nextCasNumber: '64-17-5' };
+        const sameProduct = { name: 'Acetone', brand: 'Maker', product_number: 'A-1', capacity: '500 mL' };
+
+        function mockRows(rows: Record<string, unknown[]>) {
+            mocks.from.mockImplementation((table: string) => {
+                const result = Promise.resolve({ data: rows[table], error: null });
+                const chain = { select: () => chain, eq: () => chain, is: () => chain, not: () => chain, then: result.then.bind(result) };
+                return chain;
+            });
+        }
+
+        it('updates every cabinet bottle with the same previous CAS number, and nothing when only the product data matches twice', async () => {
+            mocks.rpc.mockResolvedValue({ data: null, error: null });
+            mockRows({ cabinet_items: [
+                { id: 'same-cas-1', ...sameProduct, cas_no: '67-64-1' },
+                { id: 'no-cas', ...sameProduct, cas_no: null },
+                { id: 'same-cas-2', ...sameProduct, cas_no: '67-64-1' },
+                { id: 'other-brand', ...sameProduct, brand: 'Other', cas_no: '67-64-1' },
+            ] });
+
+            await inventoryService.syncLinkedCabinetCas({ ...edit, source: 'inventory' });
+
+            expect(mocks.rpc.mock.calls.map(([, payload]) => payload)).toEqual([
+                expect.objectContaining({ p_item_id: 'same-cas-1', p_item_source: 'cabinet_item', p_updates: { cas_no: '64-17-5' } }),
+                expect.objectContaining({ p_item_id: 'same-cas-2', p_item_source: 'cabinet_item', p_updates: { cas_no: '64-17-5' } }),
+            ]);
+
+            mocks.rpc.mockClear();
+            mockRows({ cabinet_items: [
+                { id: 'no-cas', ...sameProduct, cas_no: null },
+                { id: 'other-cas', ...sameProduct, cas_no: '7647-01-0' },
+            ] });
+
+            await inventoryService.syncLinkedCabinetCas({ ...edit, source: 'inventory' });
+
+            expect(mocks.rpc).not.toHaveBeenCalled();
+        });
+
+        it('skips inventory that is already linked to another placement', async () => {
+            mocks.rpc.mockResolvedValue({ data: null, error: null });
+            mockRows({
+                cabinet_items: [{ inventory_item_id: 'linked' }],
+                inventory: [
+                    { id: 'linked', ...sameProduct, cas_number: '67-64-1' },
+                    { id: 'free', ...sameProduct, cas_number: null },
+                ],
+            });
+
+            await inventoryService.syncLinkedCabinetCas({ ...edit, source: 'cabinet_item', sourceId: 'bottle' });
+
+            expect(mocks.rpc).toHaveBeenCalledTimes(1);
+            expect(mocks.rpc).toHaveBeenCalledWith('update_inventory_item_with_dates_atomic', expect.objectContaining({
+                p_item_id: 'free', p_item_source: 'inventory', p_updates: { cas_number: '64-17-5' },
+            }));
+        });
     });
 });
 

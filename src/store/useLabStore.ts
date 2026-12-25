@@ -35,7 +35,6 @@ interface LabState {
     setCurrentLabId: (labId: string | null) => void;
     setMyLabs: (labs: LabMember[]) => void;
     markLabsLoaded: () => void;
-    clearLabState: () => void;
 }
 
 const emptyLabState = { currentLabId: null, lastLabId: null, myLabs: [], labsLoaded: false };
@@ -74,7 +73,6 @@ export const useLabStore = create<LabState>()(
                 };
             }),
             markLabsLoaded: () => set({ labsLoaded: true }),
-            clearLabState: () => set(emptyLabState)
         }),
         {
             name: 'lab-storage',

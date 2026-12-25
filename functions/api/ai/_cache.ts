@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient } from '../_shared/supabase'
 
 export interface AICacheEnv {
   SUPABASE_URL?: string
@@ -8,26 +8,6 @@ export interface AICacheEnv {
 
 interface AICacheRow<T> {
   response_data: T | null
-}
-
-function resolveSupabaseUrl(env: AICacheEnv): string | null {
-  return env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim() || null
-}
-
-function createSupabaseAdminClient(env: AICacheEnv) {
-  const url = resolveSupabaseUrl(env)
-  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-
-  if (!url || !serviceRoleKey) {
-    return null
-  }
-
-  return createClient(url, serviceRoleKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
 }
 
 function sortForStableStringify(value: unknown): unknown {
@@ -56,7 +36,7 @@ export async function readAICache<T>(
   apiType: string,
   cacheKey: string,
 ): Promise<T | null> {
-  const supabase = createSupabaseAdminClient(env)
+  const supabase = createAdminClient(env)
   if (!supabase) return null
 
   try {
@@ -86,7 +66,7 @@ export async function writeAICache<T>(
   cacheKey: string,
   responseData: T,
 ): Promise<void> {
-  const supabase = createSupabaseAdminClient(env)
+  const supabase = createAdminClient(env)
   if (!supabase) return
 
   try {

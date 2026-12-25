@@ -21,7 +21,6 @@ import {
   expectedIsolationConfirmation,
   fetchSupabaseLiveRecoveryProbe,
   probeRecoveryWorkDirectoryProtection,
-  probeReadOnlyPrerequisites,
   probeReadOnlyToolPrerequisites,
   probeTrustedWindowsPowerShell,
   reviewedWindowsWorkRoots,
@@ -980,14 +979,17 @@ describe('Windows temporary directory and local tool isolation', () => {
     const postgresTools = postgresProbeFixture()
     const repositoryRoot = localSupabaseCliFixture()
 
-    await expect(probeReadOnlyPrerequisites({
-      targetPostgresMajor: 17,
+    const { windowsPowerShellVersion } = await probeRecoveryWorkDirectoryProtection({
       volumeRoot: 'C:\\',
       workDirectory: safeWorkDirectory,
       encryptionProvider: 'bitlocker',
+      runner,
+    })
+    await expect(probeReadOnlyToolPrerequisites({
+      targetPostgresMajor: 17,
       postgresTools,
       repositoryRoot,
-      runner,
+      windowsPowerShellVersion,
     })).rejects.toThrow('internally attested pinned official PostgreSQL artifact')
     expect(calls).toHaveLength(4)
     expect(calls.every(([executable]) => executable === TRUSTED_WINDOWS_POWERSHELL_PATH)).toBe(true)

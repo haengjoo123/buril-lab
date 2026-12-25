@@ -1,7 +1,5 @@
-import { normalizeVoiceLookupText, type VoiceMatchSource } from './voiceAgent'
+import { normalizeVoiceLookupText } from './voiceAgent'
 import { normalizeCasNumber } from './casNumber'
-
-export type ReagentAliasSourceType = VoiceMatchSource
 
 export interface AliasSeedInput {
   name?: string | null

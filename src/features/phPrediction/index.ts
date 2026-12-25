@@ -18,7 +18,6 @@ export {
     PH_CATALOG_BY_ID,
     PH_CATALOG_RECORDS,
     findPhCatalogRecordByCas,
-    suggestPhCatalogRecordsByFormula,
 } from './catalog';
 export { resolvePhCatalogIdentity, type PhCatalogIdentityInput } from './catalogResolver';
 export { PH_CATALOG_SOURCE_MANIFEST } from './sourceManifest';
