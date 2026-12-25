@@ -381,7 +381,7 @@ describe('Supabase hosted Security Advisor contract', () => {
     const staging = loadBaseline('staging', { today: '2026-10-02' })
     const expected = buildProductionCabinetExpectation(production, staging, { today: '2026-10-02' })
     expect(production.expected_count).toBe(90)
-    expect(production.observed_on).toBe('2026-11-27')
+    expect(production.observed_on).toBe('2026-12-25')
     expect(expected).toMatchObject({ environment: 'production', expected_count: 90 })
     expect(() => compareObservedWithBaseline(expected, production.entries)).not.toThrow()
     expect(() => compareObservedWithBaseline(expected, production.entries.filter(entry => entry.object.name !== 'create_waste_container_v1'))).toThrow('missing=1')
