@@ -158,22 +158,104 @@ describe("calendar days", () => {
     ]);
   });
 
+  /** The repeats of an event the calendar shows from `first` on. */
+  const shown = (event: CalendarEvent, first: string, days: number) =>
+    occurrencesTouching(
+      event,
+      dayStart(first, SEOUL),
+      dayStart(addDays(first, days), SEOUL)
+    );
+  /** How many of them are on each of those days. */
+  const timesADay = (event: CalendarEvent, first: string, days: number) => {
+    const spans = shown(event, first, days).map((e) => eventSpan(e, SEOUL));
+    return Array.from({ length: days }, (_, i) => addDays(first, i)).map(
+      (key) => spans.filter((s) => s.first <= key && s.last >= key).length
+    );
+  };
+  // Every day at 09:00 until 1 March, with that day entered as the end of the
+  // event and not of its repeats: each repeat lasts 90 days.
+  const season = timed("2026-12-01T00:00:00.000Z", "2027-03-01T01:00:00.000Z", {
+    repeat: "daily",
+  });
+
+  it("shows an event that outlasts its repeats one repeat after another", () => {
+    const starts = (first: string, days: number) =>
+      shown(season, first, days).map((e) => e.start);
+    expect(starts("2026-11-29", 42)).toEqual(["2026-12-01T00:00:00.000Z"]);
+    // The first is over, and the reminders go on: the next one is there.
+    expect(starts("2027-03-28", 42)).toEqual(["2027-03-01T00:00:00.000Z"]);
+    // A week shows the same one as its month, so the days are counted alike.
+    expect(starts("2027-04-11", 7)).toEqual(["2027-03-01T00:00:00.000Z"]);
+    // Both are on the day on which one ends and the next begins.
+    expect(timesADay(season, "2027-02-27", 5)).toEqual([1, 1, 2, 1, 1]);
+    expect(timesADay(season, "2026-11-29", 4)).toEqual([0, 0, 1, 1]);
+  });
+
+  it.each([
+    ["daily", 32],
+    ["daily", 45],
+    ["daily", 365],
+    ["weekly", 218],
+    ["weekly", 222],
+    ["weekly", 500],
+    ["monthly", 962],
+    ["monthly", 1500],
+  ] as const)(
+    "never leaves out a day of a %s event that lasts %i days",
+    (repeat, length) => {
+      const event = wholeDays(
+        "2026-12-01",
+        addDays("2026-12-01", length - 1),
+        SEOUL,
+        { repeat }
+      );
+      for (let first = "2026-11-29"; first < "2036"; first = addDays(first, 42))
+        for (const [i, times] of timesADay(event, first, 42).entries())
+          if (addDays(first, i) >= "2026-12-01") {
+            expect(times).toBeGreaterThanOrEqual(1);
+            expect(times).toBeLessThanOrEqual(2);
+          } else expect(times).toBe(0);
+    }
+  );
+
+  it("keeps to the excluded dates and the end of a repeat that is outlasted", () => {
+    // Another repeat stands in for one that is excluded, in every window.
+    const without = {
+      ...season,
+      exceptions: ["2026-12-01T00:00:00.000Z", "2027-03-01T00:00:00.000Z"],
+    };
+    expect(shown(without, "2026-11-29", 42).map((e) => e.start)).toEqual([
+      "2026-12-02T00:00:00.000Z",
+    ]);
+    for (const [first, days] of [
+      ["2027-03-28", 42],
+      ["2027-04-11", 7],
+    ] as const)
+      expect(shown(without, first, days).map((e) => e.start)).toEqual([
+        "2027-03-02T00:00:00.000Z",
+      ]);
+    // No repeat begins after the last date, so nothing follows the first one.
+    const ended = { ...season, until: "2027-02-20T00:00:00.000Z" };
+    expect(shown(ended, "2027-01-31", 42)).toHaveLength(1);
+    expect(shown(ended, "2027-03-28", 42)).toEqual([]);
+  });
+
   it.each(["daily", "weekly", "monthly"] as const)(
-    "finds a %s event once when a wrong year makes it outlast its repeats",
+    "shows a %s event once or twice a day when a wrong year makes it outlast its repeats",
     (repeat) => {
-      const from = new Date("2026-10-31T00:00:00.000Z"),
-        to = new Date("2026-12-14T00:00:00.000Z");
       // Years left behind by typing 2026, and a mistyped one.
-      for (const year of ["0002", "0020", "0202", "1926"])
-        expect(
-          occurrencesTouching(
-            timed(`${year}-11-27T05:00:00.000Z`, "2026-11-27T06:00:00.000Z", {
-              repeat,
-            }),
-            from,
-            to
-          )
-        ).toHaveLength(1);
+      for (const year of ["0002", "0020", "0202", "1926"]) {
+        const event = timed(
+          `${year}-11-27T05:00:00.000Z`,
+          "2026-11-27T06:00:00.000Z",
+          { repeat }
+        );
+        for (const first of ["2026-11-01", "2027-02-28", "2030-06-02"])
+          for (const times of timesADay(event, first, 42)) {
+            expect(times).toBeGreaterThanOrEqual(1);
+            expect(times).toBeLessThanOrEqual(2);
+          }
+      }
     }
   );
 
