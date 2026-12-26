@@ -2,7 +2,6 @@ import type { TFunction } from 'i18next';
 import type { Cell } from 'exceljs';
 import {
     CONTAINER_TYPE_OPTIONS,
-    INVENTORY_IMPORT_HEADER_KEYS,
     getContainerTypeLabel,
     getContainerTypeOptionLabels,
     getOtherLocationOptionLabels,
@@ -180,12 +179,19 @@ function applyInputValidations(
         };
     },
     firstInputRow: number,
+    headers: string[],
 ) {
-    const storageTypeColumn = INVENTORY_IMPORT_HEADER_KEYS.indexOf('storage_type') + 1;
-    const storageLocationColumn = INVENTORY_IMPORT_HEADER_KEYS.indexOf('storage_location') + 1;
-    const shelfLevelColumn = INVENTORY_IMPORT_HEADER_KEYS.indexOf('shelf_level') + 1;
-    const shelfSectionColumn = INVENTORY_IMPORT_HEADER_KEYS.indexOf('shelf_section') + 1;
-    const containerTypeColumn = INVENTORY_IMPORT_HEADER_KEYS.indexOf('container_type') + 1;
+    // Columns follow the printed header row, whose order differs from the import keys.
+    const columnOf = (header: string) => {
+        const index = headers.indexOf(header);
+        if (index < 0) throw new Error(`Missing template column: ${header}`);
+        return index + 1;
+    };
+    const storageTypeColumn = columnOf('보관유형');
+    const storageLocationColumn = columnOf('보관위치');
+    const shelfLevelColumn = columnOf('선반');
+    const shelfSectionColumn = columnOf('칸');
+    const containerTypeColumn = columnOf('시약병');
 
     const storageTypeColumnLetter = columnLetterFromIndex(storageTypeColumn);
 
@@ -429,7 +435,7 @@ export async function downloadInventoryTemplateWorkbook({
         });
     });
 
-    applyInputValidations(worksheet, headerRowNumber + 1);
+    applyInputValidations(worksheet, headerRowNumber + 1, headers);
     applyTemplateLists(workbook, t, cabinetNames, cabinetPlacements);
 
     const referenceWorksheet = workbook.addWorksheet(CABINET_POSITIONS_SHEET_NAME);

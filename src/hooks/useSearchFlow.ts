@@ -106,6 +106,7 @@ export function useSearchFlow({
       && !appPathname.startsWith('/cabinet')
       && !appPathname.startsWith('/inventory')
       && !appPathname.startsWith('/admin')
+      && !appPathname.startsWith('/tools')
       && !pathname.startsWith('/center')
       && !pathname.startsWith('/ops')
       && !pathname.startsWith('/feedback-admin');
@@ -243,7 +244,8 @@ export function useSearchFlow({
       if (!chemicalData && mediaSearchResult.products.length === 0 && cabinetSearchResult.length === 0) {
         setError(`'${searchQuery}'${t('search_not_found')}`);
         setErrorKind('not_found');
-      } else {
+      } else if (trackSubmittedSearch) {
+        // Changing a filter repeats the search but is not a new one.
         addSearchHistory(searchQuery);
       }
 
@@ -297,6 +299,13 @@ export function useSearchFlow({
 
     if (!lastSearchQuery) return;
 
+    // The browser's back button lands here too: drop a search that is still running.
+    searchSequenceRef.current += 1;
+    if (referencePhRetryRef.current) {
+      clearTimeout(referencePhRetryRef.current);
+      referencePhRetryRef.current = null;
+    }
+    setIsLoading(false);
     setQuery('');
     clearResults();
     setShowAllProducts(false);

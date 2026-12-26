@@ -97,6 +97,13 @@ describe('chemical enrichment cache policy', () => {
       .toEqual(['name:아세트산 나트륨', 'cas:127-09-3'])
   })
 
+  it('counts the age from the lookup, so rereading a row does not keep it forever', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-20T00:00:00.000Z'))
+    expect(getChemicalCacheExpiry(result({ hazard: { ...result().hazard, fetchedAt: '2026-08-17T00:00:00.000Z' } }))?.toISOString())
+      .toBe('2026-08-24T00:00:00.000Z')
+  })
+
   it('applies status-specific TTLs and never caches transient errors', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-08-17T00:00:00.000Z'))

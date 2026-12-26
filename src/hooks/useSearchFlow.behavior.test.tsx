@@ -26,7 +26,7 @@ vi.mock('../services/searchAnalyticsService', () => ({
 }));
 
 const t = ((key: string) => key) as unknown as TFunction;
-const addSearchHistory = () => {};
+const addSearchHistory = vi.fn();
 const chemical = (name: string): Chemical => ({
   id: name,
   name,
@@ -39,6 +39,7 @@ const chemical = (name: string): Chemical => ({
 function SearchScreen() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const go = useNavigate();
   const flow = useSearchFlow({
     pathname: location.pathname,
     searchParams,
@@ -51,6 +52,9 @@ function SearchScreen() {
     <form onSubmit={flow.handleSearch}>
       <button type="button" data-testid="logo" onClick={flow.handleReset} />
       <button type="button" data-testid="recent" onClick={() => flow.navigateWithFreshFilters('Benzene', 'history')} />
+      <button type="button" data-testid="sort" onClick={() => flow.handleSortChange('name' as never)} />
+      <button type="button" data-testid="start" onClick={() => go('/app')} />
+      <button type="button" data-testid="tools" onClick={() => go('/app/tools/calendar')} />
       <input value={flow.query} onChange={(event) => flow.setQuery(event.target.value)} disabled={flow.isLoading} />
       <output>{flow.result?.chemical.name}</output>
       <code>{location.pathname + location.search}</code>
@@ -127,5 +131,32 @@ describe('pressing the logo while a search is running', () => {
     expect(address()).toBe('/app');
     expect(input().disabled).toBe(false);
     expect(vi.mocked(searchChemical).mock.calls.map(([name]) => name)).toEqual(['Acetone']);
+  });
+});
+
+describe('moving around after a search', () => {
+  it('drops a running search when the browser goes back to the start screen', async () => {
+    await openSearch('Acetone');
+    await press('start');
+    expect(input().disabled).toBe(false);
+    await answer('Acetone');
+    expect(shownResult()).toBe('');
+  });
+
+  it('keeps the result while the lab tools are open', async () => {
+    await openSearch('Acetone');
+    await answer('Acetone');
+    await press('tools');
+    expect(shownResult()).toBe('Acetone');
+  });
+
+  it('adds a search to the history once, not again for a new sort order', async () => {
+    addSearchHistory.mockClear();
+    await openSearch('Acetone');
+    await answer('Acetone');
+    await press('sort');
+    await answer('Acetone');
+    expect(shownResult()).toBe('Acetone');
+    expect(addSearchHistory).toHaveBeenCalledTimes(1);
   });
 });

@@ -29,6 +29,7 @@ describe('planBulkInventoryCabinetMove', () => {
         const result = planBulkInventoryCabinetMove({
             shelves: shelves([placement()]),
             cabinetWidth: 5,
+            cabinetHeight: 9,
             cabinetDepth: 2,
             candidates: [
                 { itemId: 'item-a', itemSource: 'inventory', name: 'A', template: 'A', width: 8 },
@@ -47,6 +48,7 @@ describe('planBulkInventoryCabinetMove', () => {
         const result = planBulkInventoryCabinetMove({
             shelves: shelves([placement()]),
             cabinetWidth: 5,
+            cabinetHeight: 9,
             cabinetDepth: 2,
             candidates: [{
                 itemId: 'existing-inventory',
@@ -68,6 +70,7 @@ describe('planBulkInventoryCabinetMove', () => {
         expect(planBulkInventoryCabinetMove({
             shelves: [],
             cabinetWidth: 5,
+            cabinetHeight: 9,
             cabinetDepth: 2,
             candidates: [{
                 itemId: 'item-a',
@@ -77,5 +80,16 @@ describe('planBulkInventoryCabinetMove', () => {
                 width: 8,
             }],
         })).toBeNull();
+    });
+
+    it('keeps bottles off dividers and out of shelves that are too low', () => {
+        const candidates = [{ itemId: 'item-a', itemSource: 'inventory' as const, name: 'A', template: 'A' as const, width: 8 }];
+        const dimensions = { cabinetWidth: 5, cabinetDepth: 2, candidates };
+        const [plan] = planBulkInventoryCabinetMove({
+            ...dimensions, cabinetHeight: 9,
+            shelves: [{ id: 'shelf-1', level: 0, dividers: [6], items: [] }],
+        })!;
+        expect(plan.placement.position).toBeGreaterThan(6);
+        expect(planBulkInventoryCabinetMove({ ...dimensions, cabinetHeight: 0.5, shelves: shelves() })).toBeNull();
     });
 });

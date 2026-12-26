@@ -177,7 +177,11 @@ function translateVoiceAgentError(
   return normalizedMessage
 }
 
+/** Grows whenever playback is stopped or replaced, so an older answer cannot start speaking again. */
+let playbackGeneration = 0
+
 function stopActiveAudioPlayback() {
+  playbackGeneration += 1
   if (activeAudio) {
     activeAudio.pause()
     activeAudio.src = ''
@@ -208,8 +212,9 @@ async function playDeviceTts(text: string): Promise<void> {
   })
 }
 
-async function playRemoteAudio(text: string): Promise<void> {
+async function playRemoteAudio(text: string, generation: number): Promise<void> {
   const { blob } = await speakText(text, { format: 'mp3' })
+  if (generation !== playbackGeneration) return
   activeAudioUrl = URL.createObjectURL(blob)
   activeAudio = new Audio(activeAudioUrl)
   activeAudio.preload = 'auto'
@@ -444,13 +449,16 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
     }
 
     set({ status: 'playing' })
+    const generation = playbackGeneration
 
     try {
-      await playRemoteAudio(speech.text)
-      if (get().status === 'playing') {
+      await playRemoteAudio(speech.text, generation)
+      if (generation === playbackGeneration && get().status === 'playing') {
         set({ status: 'idle' })
       }
     } catch (remoteError) {
+      // Stopping also ends in an error; do not answer it by reading the text aloud.
+      if (generation !== playbackGeneration) return
       console.warn('[voice-agent] remote TTS fallback:', remoteError)
 
       try {
@@ -458,7 +466,7 @@ export const useVoiceAgentStore = create<VoiceAgentStore>((set, get) => ({
       } catch (deviceError) {
         console.warn('[voice-agent] device TTS fallback failed:', deviceError)
       } finally {
-        if (get().status === 'playing') {
+        if (generation === playbackGeneration && get().status === 'playing') {
           set({ status: 'idle' })
         }
       }

@@ -972,6 +972,8 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
                                                                 { value: 'postdoc', label: t('lab_mgmt_role_postdoc') },
                                                                 { value: 'graduate', label: t('lab_mgmt_role_graduate') },
                                                                 { value: 'undergrad', label: t('lab_mgmt_role_undergrad') },
+                                                                // New members join with this role.
+                                                                { value: 'student', label: t('member_role_student') },
                                                                 // admin 승급은 transfer_admin으로만 가능 (이중 admin 방지)
                                                             ]}
                                                             buttonClassName="flex-1 bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300"

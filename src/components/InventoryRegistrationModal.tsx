@@ -5,7 +5,7 @@
  * When "cabinet" is chosen, actually auto-places the item on a shelf.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Package, MapPin, MapPinned, Plus, Check, Loader2, ArrowRight, Rows3 } from 'lucide-react';
 import { analyticsService } from '../services/analyticsService';
@@ -81,17 +81,30 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
     } | null>(null);
     const [error, setError] = useState<string | null>(null);
 
+    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
     // Load cabinets and storage locations on mount
     useEffect(() => {
         if (!isOpen) return;
         initializeForm();
         void loadData();
+        // A pending auto-close belongs to the registration just finished, not to the next one.
+        return () => {
+            if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        };
     }, [isOpen, product]);
 
     const loadData = async () => {
         const [cabs, locs] = await Promise.all([
-            cabinetService.getCabinets({ photos: false }),
-            storageLocationService.getLocations(),
+            cabinetService.getCabinets({ photos: false }).catch((loadError: unknown): Cabinet[] => {
+                console.error('Failed to load cabinets:', loadError);
+                return [];
+            }),
+            storageLocationService.getLocations().catch((loadError: unknown): StorageLocation[] => {
+                console.error('Failed to load storage locations:', loadError);
+                return [];
+            }),
         ]);
         setCabinets(cabs);
         setLocations(locs);
@@ -205,7 +218,15 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
 
             // 2. If cabinet storage, actually place the reagent on a shelf
             if (storageType === 'cabinet' && selectedCabinetId) {
-                const placedItemId = await placeToCabinet(result.id, input);
+                let placedItemId: string | null = null;
+                let placementError = t('reagent_no_space');
+                try {
+                    placedItemId = await placeToCabinet(result.id, input);
+                } catch (placeError) {
+                    // The inventory row exists by now, so offering the form again would register it twice.
+                    console.error('Failed to place the registered reagent:', placeError);
+                    placementError = t('inventory_registered_not_placed');
+                }
                 if (placedItemId) {
                     setSuccessState({
                         type: 'cabinet',
@@ -216,12 +237,12 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
                 } else {
                     // Inventory registered but no space in cabinet
                     setSuccessState({ type: 'cabinet', cabinetId: selectedCabinetId });
-                    setError(t('reagent_no_space'));
+                    setError(placementError);
                 }
             } else {
                 // Other storage — simple success, auto-close after delay
                 setSuccessState({ type: 'other' });
-                setTimeout(() => {
+                closeTimerRef.current = setTimeout(() => {
                     onClose();
                     initializeForm();
                 }, 1200);
@@ -246,11 +267,11 @@ export const InventoryRegistrationModal: React.FC<InventoryRegistrationModalProp
             // Save the cabinet state with the new item
             await useFridgeStore.getState().saveCabinetStrict();
             // Log the activity
-            await cabinetService.logActivity(
+            cabinetService.logActivity(
                 selectedCabinetId,
                 'add',
                 itemName.trim() || product.product_name || 'Unknown',
-            );
+            ).catch((logError: unknown) => console.error('Failed to log cabinet add activity:', logError));
             trackInBackground(analyticsService.trackStorageWarningIgnoredForItem({
                 cabinetId: selectedCabinetId,
                 shelves: useFridgeStore.getState().shelves,

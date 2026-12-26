@@ -19,6 +19,7 @@ export function guessTemplateFromCapacity(capacity: string): ReagentTemplateType
     if (/투명|유리\s*병|유리병|글라스|\bglass\b|\bclear\b|\bborosilicate\b/i.test(trimmed)) return 'C';
     if (/사각|스퀘어|\bsquare\b/i.test(trimmed)) return 'D';
 
+    if (parsedCapacity.unit === 'uL') return 'B';
     if (lower.includes('kg') || num >= 2500) return 'D';
     if (lower.includes('l') && !lower.includes('ml')) return 'A';
     if (num >= 100) return 'A';

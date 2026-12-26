@@ -323,9 +323,13 @@ async function fetchKoshaHazard(identity: KoshaIdentity, env: ChemicalEnrichment
   const allText = texts.join('\n')
   const hCodes = extractHCodes(allText)
   const hazardStatements = unique(texts.filter((text) => extractHCodes(text).length > 0))
-  const signalWord = /\bDanger\b|\b위험\b/i.test(allText)
+  // Only the signal word's own row: "위험" also appears in headings such as "유해성·위험성".
+  const koreanSignal = sectionItems
+    .filter((item) => /신호어/.test(String(item.msdsItemNameKor ?? '')))
+    .map((item) => String(item.itemDetail ?? '')).join(' ')
+  const signalWord = /\bDanger\b/i.test(allText) || koreanSignal.includes('위험')
     ? 'Danger'
-    : /\bWarning\b|\b경고\b/i.test(allText) ? 'Warning' : undefined
+    : /\bWarning\b/i.test(allText) || koreanSignal.includes('경고') ? 'Warning' : undefined
   const pictograms = unique(Array.from(allText.matchAll(/GHS0[1-9]/gi), (match) => match[0].toUpperCase()))
   const explicitlyNotClassified = NOT_CLASSIFIED_PATTERNS.some((pattern) => pattern.test(allText))
 

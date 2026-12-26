@@ -214,11 +214,14 @@ export const ReagentEditPanel: React.FC<ReagentEditPanelProps> = ({
         setDisposalError(null);
 
         if (selectedReagentId) {
+            let isCurrent = true;
+            setAuditLogs([]);
             setIsLoadingLogs(true);
             auditService.getLogs({ entity_id: selectedReagentId, limit: 10 })
-                .then(setAuditLogs)
+                .then((logs) => { if (isCurrent) setAuditLogs(logs); })
                 .catch(console.error)
-                .finally(() => setIsLoadingLogs(false));
+                .finally(() => { if (isCurrent) setIsLoadingLogs(false); });
+            return () => { isCurrent = false; };
         }
     }, [selectedReagentId]);
 

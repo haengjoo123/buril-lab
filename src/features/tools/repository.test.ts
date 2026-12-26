@@ -658,6 +658,24 @@ describe("permanent delete", () => {
     expect(cloud.docs.has(doc.id)).toBe(false);
     repo.close();
   });
+  it("purges work whose trashing was still waiting behind a running sync", async () => {
+    const repo = new ToolRepository("u1");
+    await repo.init();
+    const doc = await repo.create("gel-blot", "Work", {});
+    await vi.waitFor(() => expect(cloud.docs.has(doc.id)).toBe(true), { timeout: 4000 });
+    let open!: () => void;
+    cloud.rpcGate = new Promise<void>((resolve) => (open = resolve));
+    cloud.rpcWaiting = 0;
+    await repo.update(doc.id, { title: "Renamed" });
+    await vi.waitFor(() => expect(cloud.rpcWaiting).toBe(1), { timeout: 4000 });
+    await repo.update(doc.id, { deleted_at: new Date().toISOString() });
+    const purge = repo.purge(doc.id);
+    cloud.rpcGate = undefined;
+    open();
+    await purge;
+    expect(cloud.docs.has(doc.id)).toBe(false);
+    repo.close();
+  });
   it("says so when the server cannot purge yet, and leaves the work in the trash", async () => {
     cloud.purgeAvailable = false;
     const repo = new ToolRepository("u1");

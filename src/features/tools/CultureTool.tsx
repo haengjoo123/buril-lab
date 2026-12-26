@@ -441,12 +441,15 @@ export default function CultureTool() {
     }
     if (d.timer) setDeviceEnabled(ctx.repo.owner, d.timer.id, false);
     const id = crypto.randomUUID();
-    set({
-      ...d,
+    const end = Date.now() + growth.value.hours * HOUR;
+    // Added to the current document: it may have been edited while the
+    // permission prompt was open.
+    set((old) => ({
+      ...old,
       // The cell line's name travels with the timer, for whatever alerts
       // about it.
-      timer: { id, end: Date.now() + growth.value.hours * HOUR, name: lineName },
-    });
+      timer: { id, end, name: lineName },
+    }));
     setDeviceEnabled(ctx.repo.owner, id, allowed);
   };
   const addToCalendar = async () => {

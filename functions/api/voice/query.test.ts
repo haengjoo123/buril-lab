@@ -50,8 +50,17 @@ class QueryBuilder {
     return this
   }
 
-  limit() {
-    return Promise.resolve(this.result)
+  limit(count: number) {
+    return this.range(0, count - 1)
+  }
+
+  order() {
+    return this
+  }
+
+  range(from: number, to: number) {
+    const { data, error } = this.result
+    return Promise.resolve({ data: Array.isArray(data) ? data.slice(from, to + 1) : data, error })
   }
 
   maybeSingle() {
@@ -417,6 +426,14 @@ describe('voice query work that follows the response', () => {
     const rows = upsert.mock.calls[0][0] as Array<{ source_item_id: string; lab_id: string; alias: string }>
     expect(rows.every((row) => row.source_item_id === 'inv-1' && row.lab_id === LAB_ID)).toBe(true)
     expect(rows.map((row) => row.alias)).toEqual(expect.arrayContaining(['Acetone', '아세톤']))
+  })
+
+  it('finds a reagent beyond the first page of the inventory', async () => {
+    const others = Array.from({ length: 1500 }, (_, index) => ({ ...acetoneRow, id: `other-${index}`, name: `Buffer ${index}`, cas_number: null }))
+    stubLab([...others, acetoneRow])
+    stubUpstreams()
+    const response = await onRequestPost({ request: request(), env })
+    expect(await response.json()).toMatchObject({ match: { id: 'inv-1' } })
   })
 
   it('keeps the answer when alias learning fails after the response', async () => {

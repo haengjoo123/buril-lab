@@ -559,11 +559,15 @@ function buildDeterministicContent(
     const missingInputs = decision.missingFields.length > 0
       ? decision.missingFields
       : ['폐액의 주된 상태 또는 적용 폐액 스트림']
+    // The app sends whole sentences; the names added on the server are single terms.
+    const isSentence = (text: string) => /[.!?]$/.test(text)
     return {
-      summary: `${missingInputs[0]} 정보를 확인하면 적합한 처리 위치를 안내할 수 있습니다.`,
+      summary: isSentence(missingInputs[0])
+        ? missingInputs[0]
+        : `${missingInputs[0]} 정보를 확인하면 적합한 처리 위치를 안내할 수 있습니다.`,
       destination,
       steps: [
-        `다음 정보를 확인하세요: ${missingInputs.join(', ')}`,
+        `다음 정보를 확인하세요: ${missingInputs.join(missingInputs.some(isSentence) ? ' ' : ', ')}`,
         '확인 전까지 현재 용기를 밀폐하고 다른 폐기물과 분리해 두세요.',
         '기관 정책과 SDS에서 지정한 보호구를 확인하기 전에는 용기를 열거나 옮겨 붓지 마세요.',
       ],

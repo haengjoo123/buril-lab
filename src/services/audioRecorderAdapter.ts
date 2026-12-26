@@ -112,19 +112,27 @@ export function createAudioRecorderAdapter(): AudioRecorderAdapter {
       })
 
       const mimeType = pickSupportedMimeType()
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream)
-      const analysisSession = createAudioAnalysisSession(stream)
+      let recorder: MediaRecorder
+      let analysisSession: ReturnType<typeof createAudioAnalysisSession> | undefined
 
       const chunks: BlobPart[] = []
-      recorder.addEventListener('dataavailable', (event) => {
-        if (event.data.size > 0) {
-          chunks.push(event.data)
-        }
-      })
-
-      recorder.start()
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream)
+        analysisSession = createAudioAnalysisSession(stream)
+        recorder.addEventListener('dataavailable', (event) => {
+          if (event.data.size > 0) {
+            chunks.push(event.data)
+          }
+        })
+        recorder.start()
+      } catch (error) {
+        // Nothing would stop the microphone later, because no session exists yet.
+        stopStreamTracks(stream)
+        void analysisSession?.audioContext?.close().catch(() => undefined)
+        throw error
+      }
       activeSession = {
         ...analysisSession,
         chunks,
