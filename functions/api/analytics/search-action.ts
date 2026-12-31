@@ -47,6 +47,9 @@ export const onRequestPost = async (context: {
   } catch {
     return analyticsJson({ error: 'A valid JSON body is required.' }, { status: 400 })
   }
+  if (!body || typeof body !== 'object') {
+    return analyticsJson({ error: 'A valid JSON body is required.' }, { status: 400 })
+  }
   if (!isUuid(body.actionId) || !isUuid(body.eventId)) {
     return analyticsJson({ error: 'actionId and eventId must be UUIDs.' }, { status: 400 })
   }

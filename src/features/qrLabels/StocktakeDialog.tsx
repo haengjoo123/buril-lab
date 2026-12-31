@@ -4,6 +4,7 @@ import { CameraOff, CheckCircle2, CircleDashed, Download, MapPin, ScanLine, X } 
 import { qrCopy } from './copy';
 import { parseQrLink, spaceFor } from './qrPayload';
 import { useQrScan } from './useQrScan';
+import { isoDate } from '../hazardRegister/hazardRegister';
 import {
     recordScan,
     setManualConfirmation,
@@ -90,7 +91,7 @@ export const StocktakeDialog: React.FC<StocktakeDialogProps> = ({ items, locatio
                 [viaHeader]: row.confirmation ? (row.confirmation.via === 'scan' ? copy.viaScan : copy.viaManual) : '',
                 [atHeader]: row.confirmation ? new Date(row.confirmation.at).toLocaleString() : '',
             }));
-            const stamp = new Date().toISOString().slice(0, 10);
+            const stamp = isoDate(new Date());
             await downloadRowsAsXlsx(rows, copy.sheetName, `buril-stocktake-${stamp}.xlsx`);
         } catch (error) {
             console.error('Failed to export the stocktake:', error);

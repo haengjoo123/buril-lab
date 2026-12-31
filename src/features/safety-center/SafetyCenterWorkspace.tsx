@@ -71,6 +71,7 @@ import { AppSelect } from '../../components/AppSelect';
 import { useLabStore } from '../../store/useLabStore';
 import { labService } from '../../services/labService';
 import { CustomDialog } from '../../components/CustomDialog';
+import { useAdaptiveDialog } from '../../hooks/useAdaptiveDialog';
 import { OPERATOR_CONTACT_EMAIL } from '../../config/operator';
 import { formatAuditActionName, formatAuditEntityName } from '../../utils/auditLogFormatting';
 import { escapeHtml } from '../../utils/html';
@@ -163,12 +164,14 @@ function getCreateCenterErrorMessage(error: unknown): string {
   return i18n.t('sc_err_save_request');
 }
 
+const dateLocale = () => (i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US');
+
 function formatDate(value?: string | null): string {
   if (!value) return '-';
-  return new Date(value).toLocaleDateString('ko-KR');
+  return new Date(value).toLocaleDateString(dateLocale());
 }
 
-const formatDateTime = (value?: string | null): string => formatMediumDateTime(value, 'ko-KR');
+const formatDateTime = (value?: string | null): string => formatMediumDateTime(value, dateLocale());
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
@@ -1211,7 +1214,8 @@ function LabsPage({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
-  const selectedLab = candidates[0] ?? null;
+  const [selectedLabId, setSelectedLabId] = useState<string | null>(null);
+  const selectedLab = candidates.find((candidate) => candidate.lab_id === selectedLabId) ?? candidates[0] ?? null;
   const approvedCount = candidates.filter((candidate) => candidate.link_status === 'approved').length;
   const requestedCount = candidates.filter((candidate) => candidate.link_status === 'requested').length;
 
@@ -1269,8 +1273,14 @@ function LabsPage({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {candidates.map((candidate) => (
-                  <tr key={candidate.lab_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                    <td className="px-4 py-3 font-normal text-slate-900 dark:text-slate-100">{candidate.lab_name}</td>
+                  <tr
+                    key={candidate.lab_id}
+                    onClick={() => setSelectedLabId(candidate.lab_id)}
+                    className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                  >
+                    <td className="px-4 py-3 font-normal text-slate-900 dark:text-slate-100">
+                      <button type="button" aria-pressed={selectedLab?.lab_id === candidate.lab_id} className="text-left">{candidate.lab_name}</button>
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {candidate.institution_name ?? '-'} · {candidate.research_field ?? candidate.institution_type ?? t('sc_field_not_entered')}
                     </td>
@@ -2199,13 +2209,15 @@ function RequestDraftModal({
   // The edited copy lives here, so typing does not re-render the page behind the dialog.
   const [draft, setDraft] = useState(initialDraft);
   const [source, setSource] = useState(initialDraft);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useAdaptiveDialog(dialogRef, onClose);
   if (source !== initialDraft) {
     setSource(initialDraft);
     setDraft(initialDraft);
   }
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/40 p-4">
-      <div className="w-full max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+    <div className="adaptive-overlay fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/40 p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('sc_create_inspection_request')} tabIndex={-1} className="w-full max-w-xl rounded-lg border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-medium text-slate-950 dark:text-white">{t('sc_create_inspection_request')}</h2>

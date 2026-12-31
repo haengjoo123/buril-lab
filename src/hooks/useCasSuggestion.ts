@@ -86,7 +86,7 @@ export function useCasSuggestion({
     const [appliedSuggestion, setAppliedSuggestion] = useState<CasResolveItemResult | null>(null);
     const [debouncedLookupVersion, setDebouncedLookupVersion] = useState(0);
     const lastResolvedKeyRef = useRef('');
-    const lastDismissedKeyRef = useRef('');
+    const [dismissedKey, setDismissedKey] = useState('');
     const lookupRequestIdRef = useRef(0);
 
     const nameKey = useMemo(() => normalizeLookupName(inputName), [inputName]);
@@ -106,17 +106,17 @@ export function useCasSuggestion({
         if (!enabled) return 'idle';
         if (activeAppliedSuggestion) return 'applied';
         if (!nameKey || casValue) return 'idle';
-        if (lastDismissedKeyRef.current === nameKey) return 'dismissed';
+        if (dismissedKey === nameKey) return 'dismissed';
         if (checkingNameKey === nameKey) return 'checking';
         if (canDisplaySuggestion(suggestion)) return 'suggestion';
         if (suggestion?.status === 'skipped') return 'idle';
         return suggestion ? 'unavailable' : 'idle';
-    }, [activeAppliedSuggestion, casValue, checkingNameKey, enabled, nameKey, suggestion]);
+    }, [activeAppliedSuggestion, casValue, checkingNameKey, dismissedKey, enabled, nameKey, suggestion]);
 
     const runLookup = useCallback(async () => {
         if (!enabled) return;
         if (!nameKey || casValue) return;
-        if (lastDismissedKeyRef.current === nameKey) return;
+        if (dismissedKey === nameKey) return;
         // A lookup for this name is already running; its answer will be used.
         if (checkingNameKey === nameKey) return;
         if (
@@ -160,20 +160,20 @@ export function useCasSuggestion({
                 setCheckingNameKey((current) => current === requestNameKey ? null : current);
             }
         }
-    }, [brand, capacity, casValue, checkingNameKey, enabled, inputName, nameKey, productNumber, resolvedSuggestionEntry, sourceType]);
+    }, [brand, capacity, casValue, checkingNameKey, dismissedKey, enabled, inputName, nameKey, productNumber, resolvedSuggestionEntry, sourceType]);
 
     useEffect(() => {
         if (!enabled) return;
         if (debouncedLookupVersion === 0) return;
         if (!nameKey || casValue || state === 'applied') return;
-        if (lastDismissedKeyRef.current === nameKey) return;
+        if (dismissedKey === nameKey) return;
 
         const timer = window.setTimeout(() => {
             void runLookup();
         }, 500);
 
         return () => window.clearTimeout(timer);
-    }, [casValue, debouncedLookupVersion, enabled, nameKey, runLookup, state]);
+    }, [casValue, debouncedLookupVersion, dismissedKey, enabled, nameKey, runLookup, state]);
 
     const markNameInputChanged = useCallback(() => {
         if (!enabled) return;
@@ -185,7 +185,7 @@ export function useCasSuggestion({
     }, [runLookup]);
 
     const dismissSuggestion = useCallback(() => {
-        lastDismissedKeyRef.current = nameKey;
+        setDismissedKey(nameKey);
     }, [nameKey]);
 
     const applySuggestion = useCallback((candidate?: CasResolveCandidateOption) => {

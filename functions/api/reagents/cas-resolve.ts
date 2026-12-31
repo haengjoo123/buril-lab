@@ -632,11 +632,12 @@ export const onRequestPost = async (context: {
   request: Request
   env: Env
 }) => {
-  const body = await context.request.json() as {
+  // A broken or empty body has no items and gets the 400 below.
+  const body = await context.request.json().catch(() => null) as {
     items?: CasResolveItemInput[]
-  }
+  } | null
 
-  const items = (Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : []).map((item) => ({
+  const items = (Array.isArray(body?.items) ? body.items.slice(0, MAX_ITEMS) : []).map((item) => ({
     ...item,
     inputName: typeof item?.inputName === 'string' ? item.inputName.trim().slice(0, MAX_NAME_LENGTH) : '',
   }))

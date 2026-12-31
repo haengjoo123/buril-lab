@@ -141,7 +141,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
     tolerance: 20,
     rgb: "#008000",
   });
-  const [url, setUrl] = useState(""),
+  const [loadedUrl, setUrl] = useState(""),
     [error, setError] = useState(""),
     [tool, setTool] = useState("select"),
     [selected, setSelected] = useState(""),
@@ -163,6 +163,8 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
     // What the last history entry was for: typing in one field adds to that
     // entry instead of making a new one for every character.
     group = useRef("");
+  // Undoing the first upload leaves no picture to show.
+  const url = d.asset ? loadedUrl : "";
   useEffect(() => {
     let alive = true;
     if (!d.asset) return;
@@ -944,6 +946,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
         }))
         .filter((entry) => entry.values.length > 0);
   const exportPNG = async () => {
+    setError("");
     try {
       const svg = svgRef.current;
       if (!svg) return;
@@ -968,6 +971,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
     }
   };
   const exportPDF = async () => {
+    setError("");
     try {
       // The statistics shown under the table, for kinds measured twice or more.
       const stats = groups.flatMap((entry) => {
@@ -1697,7 +1701,7 @@ export default function ImageTool({ gel = false }: { gel?: boolean }) {
               />
             )}{" "}
             {selectedShape.points.length === 2 &&
-              !["line", "angle", "count"].includes(selectedShape.kind) &&
+              !["line", "angle", "count", "text"].includes(selectedShape.kind) &&
               (["width", "height"] as const).map((key, i) => (
                 <Field
                   key={key}

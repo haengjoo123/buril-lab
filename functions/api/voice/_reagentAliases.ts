@@ -288,25 +288,27 @@ export async function generateAliasesForMatch(
   })
 
   const pubchem = await fetchPubChemAliases(match.casNumber || match.name)
+  const koshaName = await fetchKoshaKoreanNameByCas(env, match.casNumber || pubchem?.casNumber)
+  // The Korean name comes before the many English synonyms, or the limit would cut it.
   const referenceTerms = [
     ...seeds,
+    koshaName,
     pubchem?.canonicalName,
     ...(pubchem?.synonyms || []),
     pubchem?.casNumber,
   ]
   const referenceAliases = filterUsefulAliases(referenceTerms)
-  // Later names would be cut by the same limit, so KOSHA and the paid model call are skipped.
+  // Later names would be cut by the same limit, so the paid model call is skipped.
   if (referenceAliases.length >= MAX_GENERATED_ALIASES) return referenceAliases
 
-  const koshaName = await fetchKoshaKoreanNameByCas(env, match.casNumber || pubchem?.casNumber)
   const openAIAliases = await generateOpenAIAliasesForMatch(
     env,
     match,
-    [...referenceTerms, koshaName].filter((value): value is string => Boolean(value)),
+    referenceTerms.filter((value): value is string => Boolean(value)),
     safetyIdentifier,
   )
 
-  return filterUsefulAliases([...referenceTerms, koshaName, ...openAIAliases])
+  return filterUsefulAliases([...referenceTerms, ...openAIAliases])
 }
 
 export function buildLegacyVoiceCandidates(matches: VoiceMatch[]) {

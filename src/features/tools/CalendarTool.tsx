@@ -1,6 +1,7 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useContext, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
+  ToolContext,
   useText,
   useToolData,
   useUndo,
@@ -34,6 +35,7 @@ import {
   spanDays,
 } from "./calendar";
 import DeviceToggle from "./DeviceToggle";
+import { deviceEnabled, setDeviceEnabled } from "./notifications";
 import { localDateInput } from "./clock";
 const DAY = 86_400_000;
 const two = (n: number) => String(n).padStart(2, "0");
@@ -161,6 +163,7 @@ function ExceptionField({
 export default function CalendarTool() {
   const t = useText(),
     exportName = useExportName();
+  const { owner } = useContext(ToolContext)!.repo;
   const [d, set] = useToolData<{ events: CalendarEvent[] }>({ events: [] });
   const [undoBar, offerUndo] = useUndo();
   const [view, setView] = useState("month"),
@@ -890,18 +893,23 @@ export default function CalendarTool() {
             <button
               onClick={() => {
                 const index = d.events.findIndex((e) => e.id === selected),
-                  removed = d.events[index];
+                  removed = d.events[index],
+                  alerted = deviceEnabled(owner, selected);
+                if (alerted) setDeviceEnabled(owner, selected, false);
                 set({ ...d, events: d.events.filter((e) => e.id !== selected) });
                 setSelected("");
                 offerUndo(
                   t("일정을 삭제했습니다.", "Event deleted."),
-                  () =>
+                  () => {
+                    if (alerted && removed)
+                      setDeviceEnabled(owner, removed.id, true);
                     set((old) => {
                       if (!removed || old.events.some((e) => e.id === removed.id)) return old;
                       const events = [...old.events];
                       events.splice(Math.min(index, events.length), 0, removed);
                       return { ...old, events };
-                    })
+                    });
+                  }
                 );
               }}
             >

@@ -12,16 +12,16 @@ export type CenterSection = 'dashboard' | 'labs' | 'risks' | 'requests' | 'expor
 
 export const SAFETY_CENTER_NAV_ITEMS: Array<{
   section: CenterSection;
-  label: string;
+  labelKey: `sc_nav_${CenterSection}`;
   path: string;
   Icon: LucideIcon;
 }> = [
-  { section: 'dashboard', label: '대시보드', path: '/center', Icon: ShieldCheck },
-  { section: 'labs', label: '연구실 연결', path: '/center/labs', Icon: Building2 },
-  { section: 'risks', label: '위험 상세', path: '/center/risks', Icon: AlertTriangle },
-  { section: 'requests', label: '점검 요청', path: '/center/requests', Icon: ClipboardCheck },
-  { section: 'exports', label: '내보내기', path: '/center/exports', Icon: Download },
-  { section: 'settings', label: '센터 설정', path: '/center/settings', Icon: Settings },
+  { section: 'dashboard', labelKey: 'sc_nav_dashboard', path: '/center', Icon: ShieldCheck },
+  { section: 'labs', labelKey: 'sc_nav_labs', path: '/center/labs', Icon: Building2 },
+  { section: 'risks', labelKey: 'sc_nav_risks', path: '/center/risks', Icon: AlertTriangle },
+  { section: 'requests', labelKey: 'sc_nav_requests', path: '/center/requests', Icon: ClipboardCheck },
+  { section: 'exports', labelKey: 'sc_nav_exports', path: '/center/exports', Icon: Download },
+  { section: 'settings', labelKey: 'sc_nav_settings', path: '/center/settings', Icon: Settings },
 ];
 
 export function getSafetyCenterSectionFromPath(pathname: string): CenterSection {

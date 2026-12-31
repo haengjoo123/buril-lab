@@ -70,7 +70,10 @@ export const MemberManagementPanel: React.FC = () => {
     }, []);
 
     const loadMembers = useCallback(() => {
-        if (!currentLabId) return;
+        if (!currentLabId) {
+            setIsLoading(false);
+            return;
+        }
         loadSeqRef.current += 1;
         const seq = loadSeqRef.current;
         const isCurrentLoad = () => loadSeqRef.current === seq;

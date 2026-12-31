@@ -56,6 +56,8 @@ npm run build:ios
 
 ## 4. First TestFlight Upload
 
+> The `iOS TestFlight` workflow is currently deferred: it takes no inputs and always stops with an error. The inputs below describe the release flow for when it is enabled again.
+
 - In GitHub Actions, run `iOS TestFlight` with:
   - `bootstrap_signing`: `true`
   - `marketing_version`: current release version, for example `1.0.0`

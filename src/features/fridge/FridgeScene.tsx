@@ -204,6 +204,13 @@ export const FridgeScene = React.memo(function FridgeScene({ children, compatMar
     // Show "fit view" only when there is something to fit back from: a hand-moved camera or a focused shelf.
     const isCameraOffFit = manualCameraStateId === cameraStateId || shelfFocusTarget != null;
     const isPlaceMode = mode === 'PLACE';
+    const orbitControlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+    // The prop below follows one render later; until then a quick drag of a bottle would also turn the camera.
+    useEffect(() => useFridgeStore.subscribe((state) => {
+        if (orbitControlsRef.current) {
+            orbitControlsRef.current.enableRotate = state.mode !== 'PLACE' && !state.draggedItem;
+        }
+    }), []);
     const isTouchPlacementSelection = isPlaceMode && isCoarsePointer && !!draggedTemplate;
 
     const focusedShelfY = shelfLayout.find(row => row.shelf.id === focusedShelfId)?.y;
@@ -406,6 +413,7 @@ export const FridgeScene = React.memo(function FridgeScene({ children, compatMar
                         frames={30}
                     />
                     <OrbitControls
+                        ref={orbitControlsRef}
                         makeDefault
                         minPolarAngle={isTopDownView ? 0 : Math.PI / 6}
                         maxPolarAngle={Math.PI / 2}

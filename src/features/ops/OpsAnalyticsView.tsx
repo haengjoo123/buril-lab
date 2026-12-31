@@ -105,9 +105,9 @@ function asPercent(value: number | undefined): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—'
 }
 
+/** The Korean calendar day: the export range is read as Korean dates wherever the operator is. */
 function dateInputValue(date: Date): string {
-  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return shifted.toISOString().slice(0, 10)
+  return new Date(date.getTime() + 9 * 60 * 60_000).toISOString().slice(0, 10)
 }
 
 function startOfKstDate(value: string): string {

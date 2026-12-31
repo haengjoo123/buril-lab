@@ -37,16 +37,18 @@ export const MsdsModal: React.FC<MsdsModalProps> = ({ chemical, isOpen, onClose 
 
     // Prevent body scroll when modal is open
     useEffect(() => {
-        if (isOpen) {
-            document.body.style.overflow = 'hidden';
-            loadMsdsData();
-        } else {
-            document.body.style.overflow = 'auto';
-        }
+        if (!isOpen) return;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
         return () => {
-            document.body.style.overflow = 'auto';
+            document.body.style.overflow = previousOverflow;
         };
-    }, [isOpen, chemical]);
+    }, [isOpen]);
+
+    // The parent replaces `chemical` when a detail such as the pH arrives; only another substance needs a new load.
+    useEffect(() => {
+        if (isOpen) loadMsdsData();
+    }, [isOpen, chemical.id, chemical.koshaId, chemical.casNumber]);
 
     const loadMsdsData = async () => {
         setLoading(true);

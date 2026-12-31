@@ -553,8 +553,10 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
     const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
     const exportMenuRef = useRef<HTMLDivElement>(null);
     const exportDialogRef = useRef<HTMLDivElement>(null);
+    const auditDialogRef = useRef<HTMLDivElement>(null);
     useAdaptiveDialog(exportMenuRef, () => setIsExportMenuOpen(false), isExportMenuOpen);
     useAdaptiveDialog(exportDialogRef, () => setIsExportDialogOpen(false), isExportDialogOpen);
+    useAdaptiveDialog(auditDialogRef, () => setViewingAuditLogForId(null), viewingAuditLogForId !== null);
     const [exportFormat, setExportFormat] = useState<ExportFormat>('excel');
     const [exportScope, setExportScope] = useState<ExportScope>('30d');
     const [customExportStartDate, setCustomExportStartDate] = useState('');
@@ -695,26 +697,6 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
             });
         });
     }, [exportScope, isExportDialogOpen]);
-
-    useEffect(() => {
-        if (!voidId || isVoiding) return;
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setVoidId(null);
-                setVoidReason('');
-                setVoidError(null);
-                return;
-            }
-
-            if (event.key === 'Tab' && voidDialogRef.current) {
-                wrapTabFocus(event, voidDialogRef.current, 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])');
-            }
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [isVoiding, voidId]);
 
     const { createdAfter, createdBefore } = useMemo(
         () => getLogDateFilters(activeTab, dateRange),
@@ -1063,6 +1045,24 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
         clearRecordLinkParams(['correct']);
     }, [clearRecordLinkParams, isVoiding]);
 
+    useEffect(() => {
+        if (!voidId || isVoiding) return;
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                closeVoidDialog();
+                return;
+            }
+
+            if (event.key === 'Tab' && voidDialogRef.current) {
+                wrapTabFocus(event, voidDialogRef.current, 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])');
+            }
+        };
+
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [closeVoidDialog, isVoiding, voidId]);
+
     const handleVoid = async () => {
         if (!voidId || isVoiding) return;
         const targetLog = logs.find((log) => log.id === voidId)
@@ -1129,7 +1129,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
                 const approximate = log.amount_is_approximate
                     ? (i18n.language.startsWith('ko') ? '약 ' : 'Approx. ')
                     : '';
-                return `${approximate}${log.total_amount_value.toLocaleString()} ${log.total_amount_unit}`;
+                return `${approximate}${log.total_amount_value.toLocaleString(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US')} ${log.total_amount_unit}`;
             }
         }
         if (log.total_volume_ml) return `${log.total_volume_ml} mL`;
@@ -2090,7 +2090,7 @@ export const WasteLogView: React.FC<WasteLogViewProps> = ({
             {viewingAuditLogForId && (
                 <div className="adaptive-overlay fixed inset-0 z-50 flex items-center justify-center p-4">
                     <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setViewingAuditLogForId(null)} />
-                    <div className="relative bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+                    <div ref={auditDialogRef} role="dialog" aria-modal="true" aria-label={t('audit_item_origin_history')} tabIndex={-1} className="relative bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
                         <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
                             <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
                                 <History className="w-4 h-4" /> {t('audit_item_origin_history')}

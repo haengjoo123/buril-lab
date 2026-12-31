@@ -301,9 +301,9 @@ export function buildReagentLabelScanResponse(input: unknown): ReagentLabelScanR
   if (!isRecord(input)) throw new Error('Invalid scan response.')
 
   const nestedContainer = readRawField(input, 'containerType')
-  const container = nestedContainer.value
-    ? nestedContainer
-    : readRawField(input, 'suggestedContainerType')
+  const suggestedContainer = readRawField(input, 'suggestedContainerType')
+  // Without a type in either place, keep the confidence the model gave.
+  const container = nestedContainer.value || !suggestedContainer.value ? nestedContainer : suggestedContainer
   const fields: ReagentLabelFieldSnapshots = {
     name: validateTextField(readRawField(input, 'name'), 300),
     casNumber: validateCasField(readRawField(input, 'casNumber')),

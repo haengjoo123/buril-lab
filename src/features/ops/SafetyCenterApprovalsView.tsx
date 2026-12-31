@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { Building2, CheckCircle2, Clock, ExternalLink, FileText, Loader2, MailCheck, MailWarning, RefreshCw, Search, XCircle } from 'lucide-react'
@@ -100,7 +100,8 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
   const statusParam = searchParams.get('status')
   const statusFilter = parseStatusFilter(statusParam)
   const [keyword, setKeyword] = useState('')
-  const [openingDocumentId, setOpeningDocumentId] = useState<string | null>(null)
+  const [openingDocumentIds, setOpeningDocumentIds] = useState<ReadonlySet<string>>(new Set())
+  const confirmTargetRef = useRef<ConfirmTarget | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null)
   /** Rejection form in the confirm dialog; reset whenever the dialog opens or closes. */
   const [rejectReason, setRejectReason] = useState<SafetyCenterReviewReason | null>(null)
@@ -207,6 +208,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
 
   /** Opens the confirm dialog for a request, or closes it with null. Either way the rejection form starts empty. */
   function changeConfirmTarget(target: ConfirmTarget | null) {
+    confirmTargetRef.current = target
     setConfirmTarget(target)
     setRejectReason(null)
     setRejectNote('')
@@ -218,8 +220,10 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
     nextStatus: ConfirmTarget['nextStatus'],
     review?: SafetyCenterRejectReview,
   ) {
+    const openedFor = confirmTargetRef.current
     const updatedItem = await changeStatus(item, nextStatus, () => void applyConfirmedChange(item, nextStatus, review), review)
-    changeConfirmTarget(null)
+    // A retry runs without a dialog; one opened for another request meanwhile must stay.
+    if (openedFor && confirmTargetRef.current === openedFor && openedFor.item.id === item.id) changeConfirmTarget(null)
     if (!updatedItem) return
 
     showToast(t(nextStatus === 'rejected' ? 'ops_centers_toast_rejected' : 'ops_centers_toast_pending', {
@@ -248,7 +252,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
       // The placeholder text is optional; the tab still receives the document URL.
     }
 
-    setOpeningDocumentId(item.id)
+    setOpeningDocumentIds((current) => new Set(current).add(item.id))
 
     try {
       const { url } = await getSafetyCenterVerificationDocumentUrl(item.id)
@@ -258,7 +262,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
       documentWindow.close()
       reportActionError(documentError, DOCUMENT_ROLE, () => void handleOpenDocument(item), () => showToast(t('ops_centers_document_link_failed'), { tone: 'error' }))
     } finally {
-      setOpeningDocumentId(null)
+      setOpeningDocumentIds((current) => new Set([...current].filter((id) => id !== item.id)))
     }
   }
 
@@ -368,7 +372,7 @@ export function SafetyCenterApprovalsView({ onItemsChange }: SafetyCenterApprova
         {filteredItems.map((item) => {
           const updatingStatus = updatingById[item.id]
           const isUpdating = Boolean(updatingStatus)
-          const isOpeningDocument = openingDocumentId === item.id
+          const isOpeningDocument = openingDocumentIds.has(item.id)
           const hasVerificationDocument = Boolean(item.verification_document_path)
           const waitingDays = item.status === 'pending' ? getWaitingDays(item.created_at, loadedAt) : null
           const isWaitingLong = waitingDays !== null && waitingDays > APPROVAL_WAIT_WARNING_DAYS

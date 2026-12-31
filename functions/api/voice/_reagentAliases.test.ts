@@ -38,16 +38,17 @@ describe('bounded optional voice reference lookups', () => {
     }
   })
 
-  it('asks neither KOSHA nor the model once PubChem fills the alias limit', async () => {
+  it('keeps the KOSHA name and skips the model once PubChem fills the alias limit', async () => {
     const synonyms = Array.from({ length: 12 }, (_, index) => `Synonym ${index + 1}`)
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json(propertyBody))
       .mockResolvedValueOnce(Response.json({ InformationList: { Information: [{ Synonym: synonyms }] } }))
+      .mockResolvedValueOnce(new Response(koshaBody))
     vi.stubGlobal('fetch', fetchMock)
     const env = { KOSHA_API_KEY: 'test-only-kosha', OPENAI_API_KEY: 'test-key' }
     const aliases = await generateAliasesForMatch(env, referenceMatch, '0'.repeat(64))
-    expect(aliases).toEqual(['Water', '7732-18-5', ...synonyms.slice(0, 8)])
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(aliases).toEqual(['Water', '7732-18-5', '정제수', ...synonyms.slice(0, 7)])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('aborts a stalled header request at the deadline and falls back to existing names', async () => {

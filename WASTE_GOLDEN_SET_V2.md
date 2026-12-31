@@ -33,12 +33,13 @@ KOSHA가 1차 근거다. PubChem은 현재 분석기 입력 재현에 필요한 
 # 외부 KOSHA/PubChem를 조회해 스냅샷을 새로 만들 때만 실행 (CI 금지)
 npm run golden:generate
 
-# KOSHA 15항/규제정보 지문을 저장된 행에 갱신 (CI 금지)
-npm run golden:refresh-evidence
+# KOSHA 15항/규제정보 지문을 저장된 행에 갱신 (CI 금지). 검토한 정답도 바뀔 수 있다
+V2_OVERWRITE_REVIEWED=1 npm run golden:refresh-evidence
 
 # 저장된 근거만 사용해 물질군·정답을 다시 판정 (네트워크 없음)
-# labelRevisions가 있는 행과 공통 시약 층은 건드리지 않는다
-npm run golden:reclassify
+# 주의: 검토를 마친 정답도 고쳐 쓴다(labelRevisions가 있는 행과 공통 시약 층은 제외).
+# 정말 다시 판정할 때만 V2_OVERWRITE_REVIEWED=1을 붙여 실행한다
+V2_OVERWRITE_REVIEWED=1 npm run golden:reclassify
 
 # 2026-10-19 AI 보조 재검토 결정을 적용 (네트워크 없음, 코호트 크기 assert)
 npm run golden:apply-ai-review

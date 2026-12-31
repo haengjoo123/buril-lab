@@ -598,3 +598,23 @@ describe("ICS import that takes what it can", () => {
     });
   });
 });
+
+describe("a repeat at a time the clock skips", () => {
+  // New York goes from 02:00 to 03:00 on 14 March 2027, so 02:30 has no exact instant.
+  it.each(["2027-03-14T06:30:00.000Z", "2027-03-14T07:30:00.000Z"])(
+    "stays out when it was excluded as %s",
+    (excluded) => {
+      const weekly = timed("2027-03-07T07:30:00.000Z", "2027-03-07T08:00:00.000Z", {
+        timezone: NEW_YORK,
+        repeat: "weekly",
+        exceptions: [excluded],
+      });
+      const days = occurrences(
+        weekly,
+        dayStart("2027-03-01", NEW_YORK),
+        dayStart("2027-03-29", NEW_YORK)
+      ).map((e) => dateKey(e.start, NEW_YORK));
+      expect(days).toEqual(["2027-03-07", "2027-03-21", "2027-03-28"]);
+    }
+  );
+});

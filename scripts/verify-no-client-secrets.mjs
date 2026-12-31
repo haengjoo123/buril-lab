@@ -46,7 +46,7 @@ const envFiles = readdirSync(root)
   ))
 
 const serverOnlyNamePatterns = [
-  /^(?:VITE_)?(?:GEMINI|GOOGLE_VISION|KOSHA|OPENAI|ANTHROPIC)_API_KEY$/i,
+  /^(?:VITE_)?(?:GEMINI|GOOGLE_VISION|KOSHA|KECO|OPENAI|ANTHROPIC)_API_KEY$/i,
   /^(?:VITE_)?OPENAI_SAFETY_HMAC_SECRET$/i,
   /^(?:VITE_)?LAB_JOIN_RATE_LIMIT_SECRET$/i,
   /^(?:VITE_)?SUPABASE_SERVICE_ROLE_KEY$/i,

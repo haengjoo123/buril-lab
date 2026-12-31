@@ -143,7 +143,7 @@ function parseBearerJwt(authHeader: string | null): { header: string; token: str
 
 function resolveAction(request: Request): OperatorActionPolicy | null {
   try {
-    return OPERATOR_ACTIONS[new URL(request.url).pathname] || null
+    return OPERATOR_ACTIONS[new URL(request.url).pathname.replace(/\/+$/, '')] || null
   } catch {
     return null
   }
