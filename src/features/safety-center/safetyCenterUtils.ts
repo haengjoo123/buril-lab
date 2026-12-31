@@ -209,8 +209,8 @@ function scoreRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
     flags.push('hazard');
     hazardCategories.forEach((category) => flags.push(HAZARD_FLAG_BY_CATEGORY[category]));
   }
-  if (expiry?.level === 'expired' || expiry?.level === 'critical') flags.push('expired');
-  else if (expiry?.level === 'warning') flags.push('expiring');
+  if (expiry?.level === 'expired') flags.push('expired');
+  else if (expiry?.level === 'critical' || expiry?.level === 'warning') flags.push('expiring');
   if (isMissingCas) flags.push('missing_cas');
   if (isLowRemaining) flags.push('low_remaining');
   if (ghsDataNeedsReview) flags.push('ghs_data_review');
@@ -222,8 +222,9 @@ function scoreRiskItem(item: SafetyCenterRiskItem): RiskItemAssessment {
   const overlapBonus = Math.min(10, Math.max(0, hazardCategories.length - 1) * 5);
   const hazardScore = Math.min(70, highestHazardScore + overlapBonus);
   const operationalScore = (
-    (flags.includes('expired') ? 25 : 0)
-    + (flags.includes('expiring') ? 12 : 0)
+    // The last days before the date weigh as much as a passed one.
+    (expiry?.level === 'expired' || expiry?.level === 'critical' ? 25 : 0)
+    + (expiry?.level === 'warning' ? 12 : 0)
     + (flags.includes('low_remaining') ? 8 : 0)
   );
   const dataQualityScore = (

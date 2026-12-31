@@ -176,12 +176,15 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
         values.some((value) => typeof value === 'string' && patterns.some((pattern) => pattern.test(value)))
     );
 
-    const isMoveActivity = (item: Pick<CabinetActivityFeedItem, 'reason' | 'memo' | 'itemName'>) => (
-        includesAny([item.reason, item.memo, item.itemName], [/이동/i, /move/i])
+    // Not the item's name: "Photoresist" is no photo change.
+    const isMoveActivity = (item: Pick<CabinetActivityFeedItem, 'reason' | 'memo'>) => (
+        includesAny([item.reason, item.memo], [/이동/i, /move/i])
     );
 
     const isPhotoActivity = (item: Pick<CabinetActivityFeedItem, 'reason' | 'memo' | 'itemName'>) => (
-        includesAny([item.reason, item.memo, item.itemName], [/사진/i, /photo/i, /image/i])
+        // Photo changes made here are logged under this title, in the language of whoever made them.
+        ['ko', 'en'].some((lng) => item.itemName === t('cabinet_card_change_photo', { lng }))
+        || includesAny([item.reason, item.memo], [/사진/i, /photo/i, /image/i])
     );
 
     const mapAuditLogToFeedItem = (log: AuditLog): CabinetActivityFeedItem => {
@@ -208,7 +211,7 @@ export function CabinetListView({ onSelectCabinet }: CabinetListViewProps) {
             isPhotoChange: log.entity_type === 'cabinet_photo'
                 || (log.entity_type === 'cabinet' && (diffKeys.includes('image_url') || diffKeys.includes('image_path')
                     || Boolean(getTextField(log.after_data, ['image_url', 'image_path'])))),
-            isMove: diffKeys.includes('cabinet_id') || includesAny([log.location_context, beforeName, afterName], [/이동/i, /move/i]),
+            isMove: diffKeys.includes('cabinet_id') || includesAny([log.location_context], [/이동/i, /move/i]),
         };
 
         return {

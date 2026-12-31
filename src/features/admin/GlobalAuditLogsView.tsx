@@ -178,8 +178,7 @@ export const GlobalAuditLogsView: React.FC = () => {
             useLabStore.getState().currentLabId,
         );
 
-        setLogs([]);
-        setSelectedAuditLogId(null);
+        // A lab change has already emptied the list; loading more keeps what is on screen.
         setLoadError(null);
         if (!currentLabId) {
             setLoadedLabId(currentLabId);
@@ -289,7 +288,7 @@ export const GlobalAuditLogsView: React.FC = () => {
     const isAuditLoading = isLoading || loadedLabId !== currentLabId;
 
     const renderAuditContent = () => {
-        if (isAuditLoading) {
+        if (isAuditLoading && logs.length === 0) {
             return (
                 <div className="flex items-center justify-center p-8">
                     <Loader2 className="w-8 h-8 text-red-500 animate-spin" aria-label={t('loading')} />
@@ -578,6 +577,7 @@ export const GlobalAuditLogsView: React.FC = () => {
                 {logs.length >= limit && (
                     <button
                         onClick={() => setLimit(l => l + 50)}
+                        disabled={isAuditLoading}
                         className="w-full py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-blue-600 font-medium"
                     >
                         {t('audit_load_more')}

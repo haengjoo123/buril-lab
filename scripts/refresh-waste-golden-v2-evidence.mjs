@@ -9,6 +9,9 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { requireKoshaBulkCollectionPermission } from './kosha-bulk-collection-guard.mjs';
 
+if (process.env.V2_OVERWRITE_REVIEWED !== '1') {
+    throw new Error('This rewrites reviewed answers in the golden set. Set V2_OVERWRITE_REVIEWED=1 only if that is intended.');
+}
 requireKoshaBulkCollectionPermission();
 
 const root = process.cwd();

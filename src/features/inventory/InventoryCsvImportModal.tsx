@@ -822,6 +822,7 @@ const LegacyInventoryCsvImportModal: React.FC<InventoryCsvImportModalProps> = ({
         if (allSucceeded && importedCount > 0 && !pendingReview) {
             setStep('success');
             setTimeout(() => {
+                resetState();
                 onClose();
                 onImported();
             }, 1500);

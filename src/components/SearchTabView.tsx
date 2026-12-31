@@ -428,7 +428,8 @@ export function SearchTabView({
     let isMounted = true;
 
     const loadRecentWasteLogs = async () => {
-      if (!showRecentWasteLogs) {
+      // The desktop search screen has no place for them.
+      if (!showRecentWasteLogs || isDesktopSearch) {
         setRecentWasteLogs([]);
         setTodayWasteSummary(null);
         setWasteLogsError(false);
@@ -444,7 +445,7 @@ export function SearchTabView({
         startOfToday.setHours(0, 0, 0, 0);
         const [{ logs }, todayLogs] = await Promise.all([
           fetchWasteLogs(3, 0, { sortBy: 'created_at', sortOrder: 'desc', withCount: false }),
-          fetchWasteLogs(100, 0, {
+          fetchWasteLogs(1000, 0, {
             sortBy: 'created_at',
             sortOrder: 'desc',
             createdAfter: startOfToday.toISOString(),
@@ -480,13 +481,13 @@ export function SearchTabView({
     return () => {
       isMounted = false;
     };
-  }, [showRecentWasteLogs, currentLabId]);
+  }, [showRecentWasteLogs, isDesktopSearch, currentLabId]);
 
   const formatWasteLogDate = (isoDate: string): string => {
     const date = new Date(isoDate);
     if (Number.isNaN(date.getTime())) return '';
 
-    return new Intl.DateTimeFormat('ko-KR', {
+    return new Intl.DateTimeFormat(i18n.language.startsWith('ko') ? 'ko-KR' : 'en-US', {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',

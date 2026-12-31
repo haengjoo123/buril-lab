@@ -29,8 +29,10 @@ export async function prepareDocument(source: ImportSource, file: Blob): Promise
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
   const assets = `${import.meta.env.BASE_URL}pdfjs/`
-  const pdfDocument = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false,
-    cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/`, wasmUrl: `${assets}wasm/` }).promise
+  const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false,
+    cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/`, wasmUrl: `${assets}wasm/` })
+  // A file that cannot be read has no document to destroy, but its worker is already running.
+  const pdfDocument = await loadingTask.promise.catch(async (error: unknown) => { await loadingTask.destroy(); throw error })
   try {
     if (pdfDocument.numPages > IMPORT_LIMITS.pages) throw new Error(i18n.t('inv_err_pdf_pages'))
     const grids: ImportSource['grids'] = []

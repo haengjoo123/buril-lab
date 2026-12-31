@@ -54,7 +54,7 @@ function ReloadPrompt() {
                     {/* Content */}
                     <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-white/90 leading-snug">
-                            {offlineReady ? t('pwa_offline_ready') : t('pwa_new_content')}
+                            {needRefresh ? t('pwa_new_content') : t('pwa_offline_ready')}
                         </p>
 
                         {needRefresh && (

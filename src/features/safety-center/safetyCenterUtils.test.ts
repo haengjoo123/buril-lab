@@ -80,6 +80,18 @@ describe('Safety Center risk scoring v2', () => {
     expect(unlabeled.flags).not.toContain('expired');
   });
 
+  it('calls a bottle in its last days expiring, not expired, at the same weight', () => {
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const [last, passed] = [soon, '2000-01-01'].map((expiry_date) => assessRiskItem(createRiskItem({
+      expiry_date,
+      manufacturer_date_type: 'expiry',
+    })));
+
+    expect(last.flags).toContain('expiring');
+    expect(last.flags).not.toContain('expired');
+    expect(last.score).toBe(passed.score);
+  });
+
   it('scores corrosive H-codes from the GHS payload', () => {
     const assessment = assessRiskItem(createRiskItem({
       inventory_name: 'Hydrochloric acid',

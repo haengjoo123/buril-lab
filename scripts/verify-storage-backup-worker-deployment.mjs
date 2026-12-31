@@ -360,7 +360,7 @@ function verifyWorkerBindings(raw, target) {
         item,
         ['name', 'namespace_id', 'type'],
         [],
-        'Staging runtime-config KV binding',
+        'Backup Worker runtime-config KV binding',
       )
       if (item.type !== 'kv_namespace' || item.namespace_id !== target.runtimeConfigKvId) {
         throw new Error('The backup Worker has the wrong runtime-config KV binding.')
@@ -368,21 +368,21 @@ function verifyWorkerBindings(raw, target) {
       continue
     }
     if (item.name === 'CABINET_BACKUPS') {
-      requireExactKeys(item, ['bucket_name', 'name', 'type'], [], 'Staging R2 binding')
+      requireExactKeys(item, ['bucket_name', 'name', 'type'], [], 'Backup Worker R2 binding')
       if (item.type !== 'r2_bucket' || item.bucket_name !== target.backupBucket) {
         throw new Error('The backup Worker has the wrong private R2 binding.')
       }
       continue
     }
     if (item.name === 'SUPABASE_SERVICE_ROLE_KEY') {
-      requireExactKeys(item, ['name', 'type'], [], 'Staging Supabase secret binding')
+      requireExactKeys(item, ['name', 'type'], [], 'Backup Worker Supabase secret binding')
       if (item.type !== 'secret_text') {
         throw new Error('The backup Worker Supabase binding is not secret text.')
       }
       continue
     }
 
-    requireExactKeys(item, ['name', 'text', 'type'], [], `Staging plain-text binding ${item.name}`)
+    requireExactKeys(item, ['name', 'text', 'type'], [], `Backup Worker plain-text binding ${item.name}`)
     if (
       item.type !== 'plain_text'
       || item.text !== target.plainTextBindings[item.name]
@@ -500,7 +500,7 @@ function verifyWorkerSchedules(raw, target) {
         || !Number.isFinite(Date.parse(schedule[key]))
       )
     ) {
-      throw new Error('The Staging backup Worker Cron metadata is malformed.')
+      throw new Error('The backup Worker Cron metadata is malformed.')
     }
   }
 }

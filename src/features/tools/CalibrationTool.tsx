@@ -574,6 +574,7 @@ export default function CalibrationTool() {
   const svgImage = async () => {
     const svg = plotRef.current;
     if (!svg) return;
+    setError("");
     try {
       const out = await canvasPng(await svgCanvas(svg, 1440, 1050));
       if (out) await download(out, exportName("png"), "image/png");
@@ -1691,6 +1692,7 @@ export default function CalibrationTool() {
                 disabled={!f}
                 onClick={async () => {
                   if (!f) return;
+                  setError("");
                   try {
                     await report({
                       title: t("검량선 보고서", "Calibration report"),

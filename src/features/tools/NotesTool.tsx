@@ -169,7 +169,10 @@ export default function NotesTool() {
     note = notes.find((doc) => doc.id === activeId),
     usedTags = tagCounts(notes),
     // A tag that no note carries any more cannot be switched off in the list.
-    activeTag = usedTags.some((entry) => entry.tag === tagFilter)
+    // The list shows one spelling of a tag, and it may change with the notes.
+    activeTag = usedTags.some(
+      (entry) => entry.tag.toLowerCase() === tagFilter.toLowerCase()
+    )
       ? tagFilter
       : "",
     shown = sortNotes(
@@ -234,8 +237,10 @@ export default function NotesTool() {
               {usedTags.map(({ tag, count }) => (
                 <button
                   key={tag}
-                  aria-pressed={activeTag === tag}
-                  onClick={() => setTagFilter(activeTag === tag ? "" : tag)}
+                  aria-pressed={activeTag.toLowerCase() === tag.toLowerCase()}
+                  onClick={() => setTagFilter(
+                      activeTag.toLowerCase() === tag.toLowerCase() ? "" : tag
+                    )}
                 >
                   {tag}
                   <small>{count}</small>

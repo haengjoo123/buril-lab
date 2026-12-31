@@ -413,6 +413,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
             ]);
             if (!isCurrentRequest()) return;
             setItems(applyQuickUsageOverrides(fetchedItems, quickOverridesRef.current, requestStartedAt));
+            setHazardRetryGeneration((generation) => generation + 1);
             setLocations(fetchedLocations);
             setCabinets(fetchedCabinets);
             setLoadedLabId(token.labId);
@@ -828,12 +829,17 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
         void recoverMissingCasNumbers();
     }, [currentLabId, items]);
 
+    // A quantity click changes `items` but not the substances; the running lookup must go on then.
+    const hazardCasList = useMemo(
+        () => Array.from(new Set(items.map((item) => normalizeGhsCas(item.cas_number)).filter(Boolean))).join('\n'),
+        [items],
+    );
+
     useEffect(() => {
         if (!userId) return;
         const allCandidates = Array.from(new Map(
-            items
-                .map((item) => {
-                    const cas = normalizeGhsCas(item.cas_number);
+            hazardCasList.split('\n')
+                .map((cas) => {
                     const key = buildInventoryHazardEntryKey(userId, currentLabId, cas);
                     return cas && key ? [key, { cas, key } satisfies InventoryHazardRequestEntry] as const : null;
                 })
@@ -956,8 +962,8 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
     }, [
         clearInventoryHazardRuntime,
         currentLabId,
+        hazardCasList,
         hazardRetryGeneration,
-        items,
         markInventoryHazardRuntime,
         t,
         touchInventoryHazardSnapshots,
@@ -1476,7 +1482,7 @@ export const InventoryListView: React.FC<InventoryListViewProps> = ({ userId, on
                 [t('inventory_cas_number')]: item.cas_number || '',
                 [t('inventory_quantity')]: item.quantity,
                 [t('inventory_capacity')]: item.capacity || '',
-                [t('inventory_csv_table_storage')]: item.storage_type === 'cabinet' ? storageLabelOf(item) : (item.storage_location_name || t('inventory_loc_other')),
+                [t('inventory_csv_table_storage')]: storageLabelOf(item),
                 [t('manufacturer_date_type_label')]: t(getManufacturerDateLabelKey(item.manufacturer_date_type)),
                 [t('manufacturer_date_label')]: getTrackedManufacturerDate(item) || '',
                 [t('inventory_received_date')]: item.received_date || '',

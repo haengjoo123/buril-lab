@@ -437,7 +437,8 @@ export default function EquationTool() {
                   label={t("그래프로 볼 변수", "Variable to plot")}
                   value={sweep.name}
                   onChange={setSwept}
-                  options={sweep.variables}
+                  // As pairs: a variable may share its name with a word the list translates.
+                  options={sweep.variables.map((name) => [name, name] as const)}
                 />
               )}
               <ChartFrame

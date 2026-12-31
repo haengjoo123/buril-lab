@@ -6,6 +6,7 @@ beforeEach(async () => { await i18n.changeLanguage('ko'); });
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CartItem, ChemicalEnrichmentResult, DisposalCategory } from '../types';
 import { analyzeWasteBatch, createEmptyWasteBatch, createWasteComponentFromAnalysis } from '../utils/wasteBatch';
+import { searchHistoryService } from '../services/searchHistoryService';
 import { useWasteStore } from './useWasteStore';
 
 class MemoryStorage implements Storage {
@@ -1429,5 +1430,31 @@ describe('useWasteStore component material form', () => {
         expect(cart).toHaveLength(2);
         expect(cart[0].materialForm).toBeUndefined();
         expect(cart[1].materialForm).toBe('neat');
+    });
+});
+
+describe('search history that arrives late', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    async function load(during: () => void) {
+        const batch = createEmptyWasteBatch({ id: 'b', scopeKey: 'user-1:personal', userId: 'user-1' });
+        useWasteStore.setState({ batch, recentSearches: [] });
+        let answer: (list: string[]) => void = () => undefined;
+        vi.spyOn(searchHistoryService, 'getRecentSearches').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+        vi.spyOn(searchHistoryService, 'addSearch').mockResolvedValue(undefined);
+        vi.spyOn(searchHistoryService, 'removeSearch').mockResolvedValue(undefined);
+        const loading = useWasteStore.getState().loadSearchHistory();
+        during();
+        answer(['Ethanol', 'acetone']);
+        await loading;
+        return useWasteStore.getState().recentSearches;
+    }
+
+    it('follows a search made while it was loading', async () => {
+        expect(await load(() => useWasteStore.getState().addSearchHistory('Acetone'))).toEqual(['Acetone', 'Ethanol']);
+    });
+
+    it('does not bring back a search removed while it was loading', async () => {
+        expect(await load(() => useWasteStore.getState().removeSearchHistory('Ethanol'))).toEqual([]);
     });
 });

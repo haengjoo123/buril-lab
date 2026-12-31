@@ -554,7 +554,7 @@ export async function report({
   if (svg) {
     const clone = svg.cloneNode(true) as SVGSVGElement;
     clone
-      .querySelectorAll("[data-handle]")
+      .querySelectorAll("[data-handle], [data-preview]")
       .forEach((handle) => handle.remove());
     clone.style.color = "#172238";
     const view = svg.viewBox.baseVal,

@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+if (process.env.V2_OVERWRITE_REVIEWED !== '1') {
+    throw new Error('This rewrites reviewed answers in the golden set. Set V2_OVERWRITE_REVIEWED=1 only if that is intended.');
+}
+
 const directory = path.join(process.cwd(), 'data', 'waste-golden-set-v2');
 const dataPath = path.join(directory, 'materials.json');
 const manifestPath = path.join(directory, 'source-manifest.json');

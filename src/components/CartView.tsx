@@ -279,6 +279,8 @@ interface SolventClassConflict {
     resolution: CustomSolventResolution;
 }
 
+const PREDICTED_PH_AUTHORIZE_DELAY_MS = 400;
+
 export const CartView: React.FC<CartViewProps> = ({
     onClose,
     onDisposed,
@@ -672,7 +674,8 @@ export const CartView: React.FC<CartViewProps> = ({
             };
         }
 
-        void authorizePredictedPhForWasteBatch(batch)
+        // One request after the typing stops, not one per keystroke.
+        const timer = window.setTimeout(() => void authorizePredictedPhForWasteBatch(batch)
             .then((authorization) => {
                 if (!active || getPredictedPhForRouting(authorization.prediction) === undefined) return;
                 setPredictedPhAuthorization({
@@ -683,10 +686,11 @@ export const CartView: React.FC<CartViewProps> = ({
             .catch((error) => {
                 // Failing closed leaves the measured-pH field visible.
                 console.warn('Predicted pH could not be server-authorized:', error);
-            });
+            }), PREDICTED_PH_AUTHORIZE_DELAY_MS);
 
         return () => {
             active = false;
+            window.clearTimeout(timer);
         };
     }, [batch, locallyRoutablePredictedPh, phPrediction, requiresMixingState]);
 

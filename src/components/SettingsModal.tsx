@@ -1,6 +1,7 @@
 import { useAdaptiveDialog } from '../hooks/useAdaptiveDialog';
 import React from 'react';
 import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { RotateCcw, ShieldCheck, X, Globe, MessageSquarePlus, Bug, Lightbulb, MessageCircle, Send, CheckCircle2, UserMinus, KeyRound, Moon, Sun, LogOut } from 'lucide-react';
 import { useWasteStore } from '../store/useWasteStore';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +13,7 @@ import { useThemeMode } from '../hooks/useThemeMode';
 import type { FeedbackType } from '../types/feedback';
 import type { AppTab } from '../hooks/useAppUiState';
 import { useLabStore } from '../store/useLabStore';
-import { getNewPasswordErrorKey } from '../utils/authOutcome';
+import { classifyAuthError, getAuthErrorMessageKey, getNewPasswordErrorKey } from '../utils/authOutcome';
 import { buildFeedbackInsert } from '../utils/feedbackPayload';
 import { analyticsService } from '../services/analyticsService';
 import { clearSearchAnalyticsSession } from '../services/searchAnalyticsService';
@@ -68,6 +69,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
         inputPlaceholder?: string;
         isConfirmLoading?: boolean;
     }>({ isOpen: false, type: 'alert', title: '', description: '' });
+
+    // The store version of the installed app; a browser has none of its own.
+    const [appVersion, setAppVersion] = React.useState('1.0.0');
+    React.useEffect(() => {
+        if (!Capacitor.isNativePlatform()) return;
+        CapacitorApp.getInfo().then(({ version }) => setAppVersion(version)).catch(() => undefined);
+    }, []);
 
     const [deleteInputValue, setDeleteInputValue] = React.useState('');
     const [showPasswordChange, setShowPasswordChange] = React.useState(false);
@@ -180,9 +188,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
 
         setIsChangingPassword(true);
         try {
-            const { error } = await updatePassword(accountPassword);
-            if (error) {
-                setPasswordChangeError(error);
+            const outcome = await updatePassword(accountPassword);
+            if (outcome.error) {
+                const kind = classifyAuthError(outcome);
+                setPasswordChangeError(t(kind === 'generic' ? 'settings_password_change_error' : getAuthErrorMessageKey(kind)));
                 return;
             }
 
@@ -393,13 +402,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
                             <div className="flex bg-white dark:bg-slate-900 rounded-lg p-1 border border-gray-200 dark:border-slate-700">
                                 <button
                                     onClick={() => changeLanguage('ko')}
-                                    className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${i18n.language === 'ko' ? 'bg-blue-100 text-blue-700 shadow-sm dark:bg-blue-900 dark:text-blue-300' : 'text-gray-400 dark:text-gray-600 hover:text-gray-600'}`}
+                                    className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${i18n.language.startsWith('ko') ? 'bg-blue-100 text-blue-700 shadow-sm dark:bg-blue-900 dark:text-blue-300' : 'text-gray-400 dark:text-gray-600 hover:text-gray-600'}`}
                                 >
                                     {t('settings_language_option_ko')}
                                 </button>
                                 <button
                                     onClick={() => changeLanguage('en')}
-                                    className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${i18n.language === 'en' ? 'bg-blue-100 text-blue-700 shadow-sm dark:bg-blue-900 dark:text-blue-300' : 'text-gray-400 dark:text-gray-600 hover:text-gray-600'}`}
+                                    className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${i18n.language.startsWith('en') ? 'bg-blue-100 text-blue-700 shadow-sm dark:bg-blue-900 dark:text-blue-300' : 'text-gray-400 dark:text-gray-600 hover:text-gray-600'}`}
                                 >
                                     {t('settings_language_option_en')}
                                 </button>
@@ -625,7 +634,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isAuthenticated: a
                             {t('settings_terms_of_service')}
                         </a>
                     </div>
-                    <span>{t('app_title')} v1.0.0</span>
+                    <span>{t('app_title')} v{appVersion}</span>
                 </div>
             </div>
 

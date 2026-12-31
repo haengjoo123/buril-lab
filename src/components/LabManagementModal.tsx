@@ -376,7 +376,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
             } else if (err.code === '23505') {
                 setError(t('lab_mgmt_already_joined'));
             } else {
-                setError(err.message || t('lab_leave_error'));
+                setError(err.message || t('lab_join_error'));
             }
         } finally {
             setIsLoading(false);
@@ -420,7 +420,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
             savedTimerRef.current = window.setTimeout(() => setSettingsSaved(false), SAVED_FEEDBACK_MS);
         } catch (err: any) {
             const passwordIssue = labPasswordIssueFromError(err);
-            setError(passwordIssue ? passwordIssueMessage(passwordIssue) : (err.message || t('admin_role_change_error')));
+            setError(passwordIssue ? passwordIssueMessage(passwordIssue) : (err.message || t('error_save_generic')));
         } finally {
             setIsLoading(false);
         }
@@ -436,7 +436,7 @@ export const LabManagementModal: React.FC<LabManagementModalProps> = ({ onClose,
             await labService.requestLabDeletion(currentLabId);
             setPendingDialog({ kind: 'deleteQueued' });
         } catch (err: any) {
-            setError(err.message || t('admin_remove_error'));
+            setError(err.message || t('lab_delete_request_error'));
         } finally {
             setIsLoading(false);
         }

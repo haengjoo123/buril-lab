@@ -72,6 +72,8 @@ npm run build:ios
 
 ## 5. TestFlight Workflow
 
+> The `iOS TestFlight` workflow is currently deferred: it takes no inputs and always stops with an error. The inputs below describe the release flow for when it is enabled again.
+
 Open GitHub > Actions > iOS TestFlight > Run workflow.
 
 Inputs:

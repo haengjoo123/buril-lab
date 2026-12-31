@@ -227,7 +227,8 @@ export const analyticsService = {
             Boolean(input.brandName?.trim()) ||
             Boolean(input.capacityText?.trim()) ||
             Boolean(input.casNumber?.trim()) ||
-            Boolean(input.productId);
+            Boolean(input.productId) ||
+            input.eventType === 'cas_suggestion_dismissed';
 
         if (!hasSignal) return;
 
@@ -355,10 +356,9 @@ export const analyticsService = {
             storageType: input.storageType,
             sourceItemType: input.sourceItemType,
             sourceItemId: input.sourceItemId,
-            brandName: input.chemicalName,
             casNumber: input.casNumber,
             casInputMethod: 'suggestion_dismissed',
-            metadata: input.metadata,
+            metadata: { ...input.metadata, ...(input.chemicalName?.trim() ? { chemicalName: input.chemicalName.trim() } : {}) },
         });
     },
 };

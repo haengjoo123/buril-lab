@@ -65,6 +65,9 @@ const FOCUSABLE_SELECTOR = [
     '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+/** How long the "not a Burillab label" notice stays after such a code was read. */
+const FOREIGN_QR_NOTICE_MS = 4000;
+
 /** Longest side of the photo sent for label OCR; limits upload size and processing time. */
 const MAX_UPLOAD_SIDE = 1024;
 
@@ -126,6 +129,15 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
         onClose();
     }, [onClose, stopCamera]);
     useAdaptiveDialog(dialogRef, closeScanner, true, false);
+    // The parent may pass a new onClose on every render; that must not run the focus effect again.
+    const closeScannerRef = useRef(closeScanner);
+    useEffect(() => { closeScannerRef.current = closeScanner; }, [closeScanner]);
+
+    useEffect(() => {
+        if (!foreignQr) return;
+        const timer = window.setTimeout(() => setForeignQr(false), FOREIGN_QR_NOTICE_MS);
+        return () => window.clearTimeout(timer);
+    }, [foreignQr]);
 
     useQrScan(
         () => webcamRef.current?.video,
@@ -154,7 +166,7 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
-                closeScanner();
+                closeScannerRef.current();
                 return;
             }
 
@@ -189,7 +201,7 @@ export const Scanner: React.FC<ScannerProps> = ({ onScan, onClose, onManualInput
             document.removeEventListener('keydown', handleKeyDown);
             previouslyFocused?.focus();
         };
-    }, [closeScanner]);
+    }, []);
 
     useEffect(() => {
         if (state !== 'result' || !scanResult) return;

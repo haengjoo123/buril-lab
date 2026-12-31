@@ -609,6 +609,14 @@ export function occurrences(
   const wall = wallTime(+start, event.timezone),
     day = new Date(wall).getUTCDate(),
     until = event.until ? new Date(event.until) : null;
+  // A time skipped by a clock change has no exact instant, and a file's excluded
+  // date may have been read one hour apart from ours.
+  const excluded = (at: Date, local: Date) =>
+    event.exceptions.length > 0 &&
+    (event.exceptions.includes(at.toISOString()) ||
+      event.exceptions.includes(
+        new Date(zonedInstant(+local, event.timezone)).toISOString()
+      ));
   let i = firstStep(event.repeat, wall, from);
   for (i -= i % every; i < 10000 * every; i++) {
     const local = new Date(wall);
@@ -620,7 +628,7 @@ export function occurrences(
     }
     const d = new Date(zonedInstant(+local, event.timezone, 3));
     if (d > to || (until && d > until)) break;
-    if (d >= from && !event.exceptions.includes(d.toISOString()))
+    if (d >= from && !excluded(d, local))
       result.push({
         ...event,
         start: d.toISOString(),
@@ -628,7 +636,7 @@ export function occurrences(
       });
     if (event.repeat === "none") break;
     // The group has its occurrence: on to the next one.
-    if (every > 1 && !event.exceptions.includes(d.toISOString()))
+    if (every > 1 && !excluded(d, local))
       i += every - 1 - (i % every);
   }
   return result;

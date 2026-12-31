@@ -234,7 +234,8 @@ export class ToolRepository {
       item.status = "error";
       this.error = "Local storage failed";
       this.emit();
-      throw e;
+      // A caller shows or keeps this message; the browser's own words would replace it.
+      throw Error(this.error, { cause: e });
     }
   }
   async init() {

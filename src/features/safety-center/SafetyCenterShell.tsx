@@ -22,7 +22,7 @@ interface SafetyCenterShellProps {
 
 function getHeaderTitle(section: ReturnType<typeof getSafetyCenterSectionFromPath>): string {
   if (section === 'dashboard') return i18n.t('sc_integrated_dashboard');
-  return SAFETY_CENTER_NAV_ITEMS.find((item) => item.section === section)?.label ?? i18n.t('sc_center_title');
+  return i18n.t(`sc_nav_${section}`);
 }
 
 export function SafetyCenterShell({
@@ -76,7 +76,7 @@ export function SafetyCenterShell({
                     aria-current={isCurrent ? 'page' : undefined}
                   >
                     <Icon className="h-5 w-5 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{t(item.labelKey)}</span>
                   </button>
                 );
               })}
@@ -175,7 +175,7 @@ export function SafetyCenterShell({
                       aria-current={isCurrent ? 'page' : undefined}
                     >
                       <Icon className="h-4 w-4" />
-                      {item.label}
+                      {t(item.labelKey)}
                     </button>
                   );
                 })}

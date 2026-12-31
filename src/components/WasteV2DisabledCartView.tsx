@@ -87,7 +87,7 @@ export function WasteV2DisabledCartView({
             <section className="rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-900">
               <p className="text-xs font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">{t('compat_title')}</p>
               {warnings.map((warning) => (
-                <p key={warning.ruleId} className="mt-2 text-red-700 dark:text-red-300">
+                <p key={`${warning.ruleId}:${warning.chemicalA}:${warning.chemicalB}`} className="mt-2 text-red-700 dark:text-red-300">
                   {warning.chemicalA} + {warning.chemicalB}: {t(warning.messageKey as never)}
                 </p>
               ))}

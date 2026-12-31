@@ -830,6 +830,9 @@ export interface WasteState {
 const initialScopeKey = buildScopeKey(null, null);
 const initialBatch = createEmptyWasteBatch({ scopeKey: initialScopeKey });
 
+/** Counts removals from the search history, so a list read before one is not shown after it. */
+let searchHistoryRemovals = 0;
+
 export const useWasteStore = create<WasteState>((set, get) => ({
     scopeKey: initialScopeKey,
     batch: initialBatch,
@@ -1374,14 +1377,17 @@ export const useWasteStore = create<WasteState>((set, get) => ({
     recentSearches: [],
     loadSearchHistory: async () => {
         const { batch, recentSearches } = get();
+        const removals = searchHistoryRemovals;
         if (!batch.userId) return;
         // Over-fetch so case-only duplicates ("Sodium acetate"/"sodium acetate") don't shrink the list.
         const history = await searchHistoryService.getRecentSearches(10);
-        // Account changes and local edits replace the list, invalidating a pending read.
-        if (get().batch.userId !== batch.userId || get().recentSearches !== recentSearches) return;
+        // An account change or a removal makes this answer outdated.
+        if (get().batch.userId !== batch.userId || removals !== searchHistoryRemovals) return;
+        // Searches made while it was loading come first.
+        const added = get().recentSearches !== recentSearches ? get().recentSearches : [];
         const seen = new Set<string>();
         set({
-            recentSearches: history.filter((item) => {
+            recentSearches: [...added, ...history].filter((item) => {
                 const key = item.trim().toLowerCase();
                 if (!key || seen.has(key)) return false;
                 seen.add(key);
@@ -1402,12 +1408,14 @@ export const useWasteStore = create<WasteState>((set, get) => ({
         searchHistoryService.addSearch(normalized).catch(console.error);
     },
     removeSearchHistory: (query) => {
+        searchHistoryRemovals += 1;
         set((state) => ({
             recentSearches: state.recentSearches.filter((item) => item !== query),
         }));
         searchHistoryService.removeSearch(query).catch(console.error);
     },
     clearSearchHistory: () => {
+        searchHistoryRemovals += 1;
         set({ recentSearches: [] });
         return searchHistoryService.clearHistory().catch(console.error);
     },

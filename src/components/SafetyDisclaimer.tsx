@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useAdaptiveDialog } from '../hooks/useAdaptiveDialog';
 import { ShieldAlert, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -38,6 +39,7 @@ export function hasCurrentSafetyAcknowledgement(storage: Pick<Storage, 'getItem'
 export const SafetyDisclaimer: React.FC = () => {
     const [isOpen, setIsOpen] = useState(false);
     const [isClosing, setIsClosing] = useState(false);
+    const dialogRef = useRef<HTMLDivElement>(null);
     const { t, i18n } = useTranslation();
 
     useEffect(() => {
@@ -73,6 +75,9 @@ export const SafetyDisclaimer: React.FC = () => {
         }, 300); // Wait for animation
     };
 
+    // Known to back navigation and focus handling, but only the button closes it.
+    useAdaptiveDialog(dialogRef, () => undefined, isOpen);
+
     if (!isOpen) return null;
 
     // Content defined here for simplicity instead of dictionary
@@ -95,13 +100,13 @@ export const SafetyDisclaimer: React.FC = () => {
 
     return (
         <div className={`adaptive-overlay fixed inset-0 z-[100] flex items-center justify-center p-5 bg-black/70 backdrop-blur-sm duration-300 ${isClosing ? 'animate-out fade-out opacity-0' : 'animate-in fade-in'}`}>
-            <div className={`w-full max-w-[400px] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden p-6 duration-300 ${isClosing ? 'animate-out zoom-out-95 scale-95 opacity-0' : 'animate-in zoom-in-95'}`}>
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="safety-disclaimer-title" tabIndex={-1} className={`outline-none w-full max-w-[400px] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden p-6 duration-300 ${isClosing ? 'animate-out zoom-out-95 scale-95 opacity-0' : 'animate-in zoom-in-95'}`}>
 
                 <div className="flex flex-col items-center text-center mb-6">
                     <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mb-4">
                         <ShieldAlert className="w-8 h-8 text-red-600 dark:text-red-500" />
                     </div>
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-white leading-tight">
+                    <h2 id="safety-disclaimer-title" className="text-xl font-bold text-slate-900 dark:text-white leading-tight">
                         {t('disclaimer_title')}
                     </h2>
                 </div>

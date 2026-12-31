@@ -7,6 +7,7 @@ import type { ToolDocument } from "./registry";
 import type { ToolRepository } from "./repository";
 import type { CalendarEvent } from "./calendar";
 import CalendarTool from "./CalendarTool";
+import { deviceEnabled, setDeviceEnabled } from "./notifications";
 
 const exported = vi.hoisted(() => ({
   files: [] as { text: unknown; fileName: string }[],
@@ -557,6 +558,20 @@ describe("calendar ICS import and export", () => {
       element.querySelector('[aria-label="Dismiss import result"]')!
     );
     expect(element.querySelector(".tool-calendar-x-report")).toBeNull();
+  });
+
+  it("stops the device alert of a deleted event and brings it back with undo", async () => {
+    const { element } = await mount([event()]);
+    setDeviceEnabled("owner", "e1", true);
+    await click(
+      [...element.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Seminar")
+      )!
+    );
+    await click(button(element, "Delete event"));
+    expect(deviceEnabled("owner", "e1")).toBe(false);
+    await click(button(element, "Undo"));
+    expect(deviceEnabled("owner", "e1")).toBe(true);
   });
 
   it("undoes an import, and says when a file has no events", async () => {

@@ -136,6 +136,8 @@ export const WastePolicySettingsPanel: React.FC<WastePolicySettingsPanelProps> =
         try {
             await upsertLabWasteStreamOverrideV2({ labId, streamCode, ...fields });
             await loadPolicy(streamCode);
+            // Only the re-read failed; the form already shows what was saved.
+            if (done === 'save') setError(null);
             setMessage(t(done === 'save' ? 'waste_policy_saved' : 'waste_policy_reset_done'));
             setJustDone(done);
         } catch (submitError) {

@@ -1,4 +1,5 @@
 import { useAdaptiveLayout } from '../../hooks/useAdaptiveLayout';
+import { useTranslation } from 'react-i18next';
 import { Camera, CheckCircle2, Eye, X } from 'lucide-react';
 import type { OnboardingMissionKey } from '../../store/useOnboardingStore';
 
@@ -37,7 +38,8 @@ export function MobileOnboardingSheet({
 }: MobileOnboardingSheetProps) {
     const { activeRegion } = useAdaptiveLayout();
     const progressPercent = Math.round((completedCount / totalCount) * 100);
-    const isKorean = document.documentElement.lang === 'ko';
+    const { i18n } = useTranslation();
+    const isKorean = i18n.language.startsWith('ko');
     const SecondaryIcon = mission === 'search' ? Camera : Eye;
     const shouldDockAtTop = mission === 'disposal' && hasSearchResult;
 

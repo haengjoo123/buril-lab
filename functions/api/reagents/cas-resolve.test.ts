@@ -60,3 +60,14 @@ describe('POST /api/reagents/cas-resolve', () => {
     expect(body.items.map((item) => item.status)).toEqual(['skipped', 'skipped', 'match'])
   })
 })
+
+describe('cas-resolve request body', () => {
+  it.each(['{broken', 'null', ''])('answers 400 to %j', async (body) => {
+    const { onRequestPost } = await import('./cas-resolve')
+    const response = await onRequestPost({
+      request: new Request('https://example.test/api/reagents/cas-resolve', { method: 'POST', body }),
+      env: {},
+    })
+    expect(response.status).toBe(400)
+  })
+})

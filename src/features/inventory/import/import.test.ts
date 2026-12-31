@@ -151,6 +151,8 @@ describe('source readers', () => {
   it('detects delimiter outside quoted commas and preserves Korean text encodings', () => {
     expect(detectImportDelimiter('시약명;수량;메모\nA;2;"x,y"')).toBe(';')
     expect(detectImportDelimiter('시약명\t수량\nA\t2')).toBe('\t')
+    // Read with a comma, the quote below never closes.
+    expect(detectImportDelimiter('name;size;memo\nA;2;x,"y')).toBe(';')
     expect(decodeImportText(new Uint8Array([0xff, 0xfe, 0x41, 0, 0x2c, 0, 0x42, 0])).text).toBe('A,B')
     expect(decodeImportText(new Uint8Array([0x41, 0, 0x2c, 0, 0x42, 0]))).toMatchObject({ text: 'A,B', uncertain: true, encoding: 'utf-16le' })
     const korean = decodeImportText(new Uint8Array([0xbd, 0xc3, 0xbe, 0xe0]))

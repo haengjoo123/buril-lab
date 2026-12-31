@@ -57,6 +57,13 @@ describe('reagent label scan validation', () => {
     })
   })
 
+  it('keeps the confidence of a container type the model could not name', () => {
+    const result = buildReagentLabelScanResponse({
+      fields: createConfidentFields({ containerType: { value: null, confidence: 0.4 } }),
+    })
+    expect(result.fieldSnapshots.containerType.confidence).toBe(0.4)
+  })
+
   it('rejects a bad CAS checksum, malformed capacity, and impossible date', () => {
     const result = buildReagentLabelScanResponse({
       fields: createConfidentFields({

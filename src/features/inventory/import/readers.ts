@@ -41,7 +41,10 @@ export function decodeImportText(bytes: Uint8Array, requested?: string) {
 }
 export function detectImportDelimiter(text: string): string {
   const candidates = [',', '\t', ';', '|'].map(delimiter => {
-    const rows = parseCsvText(text, delimiter).filter(row => row.some(Boolean)).slice(0, 50)
+    let parsed: string[][]
+    // With the wrong delimiter a valid file can look like it has an unclosed quote.
+    try { parsed = parseCsvText(text, delimiter) } catch { return { delimiter, score: -1 } }
+    const rows = parsed.filter(row => row.some(Boolean)).slice(0, 50)
     const widths = rows.map(row => row.length).filter(n => n > 1)
     const frequencies = new Map<number, number>()
     for (const width of widths) frequencies.set(width, (frequencies.get(width) || 0) + 1)
